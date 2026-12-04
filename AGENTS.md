@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Game architecture
+- The game lives in src/game: engine.ts (canvas engine class, no React), zanpakuto.ts (roster data), BleachGame.tsx (React HUD). Why: keeps the 60fps loop out of React renders; HUD polls engine.snapshot() every 100ms.
+- Engine is constructed only inside useEffect. Why: canvas/window are browser-only and the route is SSR'd.
