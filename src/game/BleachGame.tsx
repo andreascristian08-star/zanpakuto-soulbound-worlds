@@ -8,6 +8,8 @@ import { Game, ITEM_DESC, ITEM_NAME, STATION_NAME, TOOLS, recipes, type AbilityI
 import { iconRects, type IconId } from "./icons";
 import { HAIR_COLORS, HAIR_STYLES, ROBES, SASHES, SKINS, bodyRects, defaultLook, randomLook, type Look } from "./look";
 import { ELEMENT_COLOR, ELEMENT_EFFECT, ZANPAKUTO, type Zanpakuto } from "./zanpakuto";
+import { condText, holds } from "./story";
+import { Banner, DialogLayer, Journal, Tracker } from "./StoryUI";
 
 const ABILITY_KEYS: { id: AbilityId; key: string; label: string }[] = [
   { id: "wave", key: "Q", label: "Signature" }, { id: "byakurai", key: "X", label: "Byakurai" }, { id: "shakkaho", key: "Z", label: "Shakkaho" },
@@ -17,9 +19,10 @@ const ABILITY_KEYS: { id: AbilityId; key: string; label: string }[] = [
 const PASSIVES: { id: AbilityId; label: string }[] = [
   { id: "shikai", label: "Shikai" }, { id: "pick2", label: "Digger's Gloves" }, { id: "armor", label: "Reinforced Shihakusho" }, { id: "haori", label: "Captain's Haori" },
   { id: "charm", label: "Soul Charm" }, { id: "edge1", label: "Tempered Edge I" }, { id: "edge2", label: "Tempered Edge II" }, { id: "edge3", label: "Tempered Edge III" },
+  { id: "edge4", label: "Spirit King's Edge" }, { id: "royal", label: "Royal Guard Shihakusho" },
 ];
 const TABS: { id: RecipeCat | "all"; label: string }[] = [
-  { id: "all", label: "All" }, { id: "basics", label: "Basics" }, { id: "tools", label: "Tools" }, { id: "blocks", label: "Blocks" }, { id: "furniture", label: "Doors & furniture" }, { id: "gear", label: "Gear" }, { id: "kido", label: "Kido" }, { id: "zanpakuto", label: "Zanpakuto" },
+  { id: "all", label: "All" }, { id: "basics", label: "Basics" }, { id: "tools", label: "Tools" }, { id: "blocks", label: "Blocks" }, { id: "furniture", label: "Doors & furniture" }, { id: "gear", label: "Gear" }, { id: "kido", label: "Kido" }, { id: "zanpakuto", label: "Zanpakuto" }, { id: "realms", label: "Realms & bosses" },
 ];
 const slotName = (s: Slot) => (s === "sword" ? "Zanpakuto" : s === "pick" ? "Soul Pick" : ITEM_NAME[s]);
 const countable = (s: Slot): s is Item => s !== "sword" && s !== "pick" && !TOOLS[s];
@@ -231,7 +234,7 @@ export function BleachGame() {
         )}
         <div className="mt-10 grid grid-cols-2 gap-x-6 gap-y-1 text-left font-pixel text-sm text-muted-foreground sm:grid-cols-3">
           <span>A/D · move</span><span>Space · jump (twice in air)</span><span>1–0 / wheel · hotbar</span>
-          <span>Click · use, 3-hit combo</span><span>E · inventory &amp; forge</span><span>B · recipe book</span><span>S · drop through platforms</span><span>Q X Z C ⇧ H R V F · abilities</span>
+          <span>Click · use, 3-hit combo</span><span>E · inventory &amp; forge</span><span>B · recipe book</span><span>S · drop through platforms</span><span>T · talk, read, use portals</span><span>J · journal &amp; quests</span><span>Q X Z C ⇧ H R V F · abilities</span>
         </div>
       </div>
     </div>
@@ -256,13 +259,15 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
   const [bookTab, setBookTab] = useState<RecipeCat | "all">("all");
   const [query, setQuery] = useState("");
   const [pickId, setPickId] = useState("bench");
+  const [journal, setJournal] = useState(false);
   const info = (r: Recipe, sn: Snapshot) => {
     const learned = r.ability ? sn.unlocked.includes(r.ability) : !!r.item && !!TOOLS[r.item.item] && sn.inv[r.item.item] > 0;
     const need = r.requires && !sn.unlocked.includes(r.requires) ? (recs.find((q) => q.ability === r.requires)?.name ?? "an earlier power") : null;
     const max = Math.min(...(Object.entries(r.cost) as [Item, number][]).map(([k, v]) => Math.floor(sn.inv[k] / v)));
     const far = !!r.station && !sn.near[r.station];
-    const why = learned ? "" : need ? `Learn ${need} first` : max <= 0 ? "Missing materials" : far && r.station ? `Stand near a ${STATION_NAME[r.station]}` : "";
-    return { learned, max, why, ok: !learned && !why, have: !learned && !need && max > 0 };
+    const gate = r.needs && !holds(sn.story, r.needs) ? condText(r.needs) : "";
+    const why = learned ? "" : gate ? `First: ${gate}` : need ? `Learn ${need} first` : max <= 0 ? "Missing materials" : far && r.station ? `Stand near a ${STATION_NAME[r.station]}` : "";
+    return { learned, max, why, ok: !learned && !why, have: !learned && !need && !gate && max > 0 };
   };
 
   const save = async () => {
@@ -305,8 +310,11 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
     const first = setTimeout(() => void saveRef.current(), 3000);
     const kd = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if (k === "escape") { setOpen(false); setHeld(null); setBook(false); return; }
+      if (k === "escape") { setOpen(false); setHeld(null); setBook(false); setJournal(false); g.closeDialog(); return; }
       if (e.target instanceof HTMLInputElement) return;
+      if (g.dialog) return; // a conversation is open: the buttons on screen drive it
+      if (k === "t") { setOpen(false); setBook(false); setJournal(false); g.interact(); return; }
+      if (k === "j") { setJournal((o) => !o); return; }
       if (k === " ") e.preventDefault();
       if (k === "b") { setBook((o) => !o); return; }
       if (k === "e") { setOpen((o) => !o); setHeld(null); return; }
@@ -406,11 +414,14 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
             <div className="text-white/70">{snap.place}{snap.depth > 0 ? ` · depth ${snap.depth}` : ""}</div>
             <div className="font-display text-lg" style={{ color: col }}>{z.blade}{snap.bankai ? " · BANKAI" : ""}{snap.hollow > 0 ? ` · MASK ${Math.ceil(snap.hollow)}s` : ""}</div>
             <canvas ref={miniRef} width={128} height={80} aria-label="Minimap" className="ml-auto h-[120px] w-[192px] rounded-sm border-2 border-white/25 [image-rendering:pixelated]" />
+            <Tracker snap={snap} />
           </div>
+          <Banner note={snap.note} />
+          {snap.prompt && <div className="pointer-events-none absolute bottom-[4.75rem] left-1/2 -translate-x-1/2 rounded-sm border border-white/30 bg-black/70 px-3 py-1 text-sm" data-testid="prompt"><span className="text-primary">T</span> · {snap.prompt}</div>}
           {/* boss bar */}
           {snap.boss && (
             <div className="absolute left-1/2 top-20 w-[min(32rem,60vw)] -translate-x-1/2 text-center">
-              <div className="font-display text-xl text-[#ff5468] drop-shadow-[0_1px_0_#000]">Vasto Lorde</div>
+              <div className="font-display text-xl text-[#ff5468] drop-shadow-[0_1px_0_#000]">{snap.boss.name}</div>
               <div className="h-4 w-full rounded-sm border-2 border-white/30 bg-black/70"><div className="h-full bg-[#d7263d]" style={{ width: `${(snap.boss.hp / snap.boss.max) * 100}%` }} /></div>
             </div>
           )}
@@ -445,6 +456,7 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
             <div className="flex gap-2">
               <button onClick={() => { setOpen((o) => !o); setHeld(null); }} className={BTN}>Inventory (E){ready > 0 ? ` · ${ready} to forge` : ""}</button>
               <button onClick={() => setBook((o) => !o)} className={BTN}>Recipe book (B)</button>
+              <button onClick={() => setJournal((o) => !o)} className={BTN}>Journal (J)</button>
               {userId && <button onClick={() => void save()} className={BTN}>Save</button>}
               <button onClick={() => { if (g) g.sfx.muted = !g.sfx.muted; }} className={BTN}>{snap.muted ? "Sound off" : "Sound on"}</button>
               <button onClick={() => void quit()} className={BTN}>{userId ? "Save & quit" : "Quit"}</button>
@@ -509,7 +521,7 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
                     </div>
                   ))}
                 </div>
-                <p className="mt-3 text-xs text-white/50">Stone sometimes drops Coal and Iron Ore, and dirt drops Clay. A Workbench makes tools, doors and blocks; a Furnace smelts bars, glass and bricks. Reishi Shards (blue) are in caves, Spirit Crystals (purple) deep below. Pink Soul Hearts raise your life. Hollows drop Mask Fragments; Menos Grande drop Menos Cores. Hueco Mundo lies far to the west, the Frozen Peaks to the east. Hollows with yellow eyes have not seen you yet; red eyes are hunting you.</p>
+                <p className="mt-3 text-xs text-white/50">Stone sometimes drops Coal and Iron Ore, and dirt drops Clay. A Workbench makes tools, doors and blocks; a Furnace smelts bars, glass and bricks. Reishi Shards (blue) are in caves, Spirit Crystals (purple) deep below. Pink Soul Hearts raise your life. Hollows drop Mask Fragments; Menos drop Menos Cores. The Pale Dunes lie far to the west, the Frozen Peaks to the east. Green dots on the map are people: press T next to one to talk. Hueco Mundo and Soul Society are other realms, reached by portals: see the Journal (J). Hollows with yellow eyes have not seen you yet; red eyes are hunting you.</p>
               </div>
             </div>
           )}
@@ -584,6 +596,8 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
               </div>
             </div>
           )}
+          {journal && !snap.dialog && <Journal snap={snap} onClose={() => setJournal(false)} />}
+          {g && <DialogLayer snap={snap} game={g} />}
         </>
       )}
     </div>

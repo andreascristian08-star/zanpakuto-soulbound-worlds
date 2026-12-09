@@ -151,6 +151,39 @@ const BUILD: Record<IconId, () => Rect[]> = {
   candy: () => art([
     "..o..........o..", ".oCo.oooooo.oCo.", ".oCCoCCLLCCoCCo.", ".oCCCCLLCCCCCCo.", ".oCCCCLCCCCCCCo.", ".oCCoCCCCCCoCCo.", ".oCo.oooooo.oCo.", "..o..........o..",
   ], { C: "#4fd67a", L: "#d6ffe2" }, 4),
+  garganta: () => art([
+    "......oo........", ".....oKKo.......", "....oPKKo..o....", "...oPKKKKooKo...", "..oPKKKKKKKKPo..", "..oKKKKKKKKKKo..", ".oPKKKKKKKKKPo..", ".oKKKKKKKKKKKKo.",
+    ".oPKKKKKKKKKKPo.", "..oKKKKKKKKKKo..", "..oPKKKKKKKKPo..", "...oKKKoKKKKo...", "...oPKo.oKKPo...", "....oo...oKo....", "..........o.....",
+  ], { K: "#0a0410", P: "#a45cff" }),
+  senkaimon: () => art([
+    "oooooooooooooooo", "oRRRRRRRRRRRRRRo", "oooooooooooooooo", "oWoPPPPkkPPPPoWo", "oWoPPPPkkPPPPoWo", "oWokkkkkkkkkkoWo", "oWoPPPPkkPPPPoWo", "oWoPPPPkkPPPPoWo",
+    "oWoPPPPkkPPPPoWo", "oWokkkkkkkkkkoWo", "oWoPPPPkkPPPPoWo", "oWoPPPPkkPPPPoWo", "oWoPPPPkkPPPPoWo", "oWokkkkkkkkkkoWo", "oWoPPPPkkPPPPoWo", "oooooooooooooooo",
+  ], { R: "#c8102e", P: "#f1ead8", k: "#7d5129", W: "#8a5a2f" }),
+  moon: () => gem("#cfd6ff"), whitewall: () => block("#ecebe4", "brick"),
+  relic: () => art([
+    ".......oo.......", "......oRRo......", "......oRRo......", ".....oGGGGo.....", "....oGLGGGGo....", "....oGLGGGDo....", "...oGGLGGGDGo...", "...oGGGGGGDGo...", "..oGGGGGGGGDGo..", "..oooooooooooo..", "......oGGo......", ".......oo.......",
+  ], { G: "#d9b44a", L: "#fff2b0", D: "#a8802a", R: "#c8102e" }, 2),
+  gillian: () => art([
+    "....oooooo......", "...oWWWWWWo.....", "..oWWWWWWWWo....", "..oWooWWooWo....", "..oWoYWWoYWo....", "..oWWWWWWWWoo...", "..oWWWWWWWWWWoo.", "..oWWWWWWWWWWWWo", "..oWWWWWWWWoooo.", "..oWoWoWoWWo....", "..oWoWoWoWWo....", "...oWWWWWWo.....", "....oooooo......",
+  ], { W: "#f5f5f5", Y: "#ffd23c" }, 1),
+  horn: () => art([
+    "............oo..", "...........oWWo.", "..........oWWo..", ".........oWWHo..", "........oWWHo...", ".......oWWHo....", "......oWWHo.....", ".....oWWHHo.....", "....oWWHHo......", "...oRRRHo.......", "..oWWHHo........", "..oWHHo.........", "...ooo..........",
+  ], { W: "#f1ead8", H: "#c9c0a4", R: "#c8102e" }, 1),
+  sigil: () => art([
+    "...oooooooooo...", "...oPPPPPPPPo...", "...oPPPRRPPPo...", "...oPPRPPRPPo...", "...oPPRPPRPPo...", "...oPPPRRPPPo...", "...oPPPPRPPPo...", "...oPRRRRRRPo...", "...oPPPPRPPPo...", "...oPPPRPRPPo...", "...oPPRPPPRPo...", "...oPPPPPPPPo...", "...oooooooooo...",
+  ], { P: "#f1ead8", R: "#a45cff" }, 1),
+  butterfly: () => art([
+    "..oo........oo..", ".oKKo......oKKo.", ".oKPKo....oKPKo.", ".oKPPKo..oKPPKo.", "..oKPPKooKPPKo..", "...oKKKKKKKKo...", "....oKKooKKo....", "...oKKKKKKKKo...", "..oKPPKooKPPKo..", "..oKPKo..oKPKo..", "...oKo....oKo...", "....o......o....",
+  ], { K: "#1a1a22", P: "#b45cff" }, 2),
+  thread: () => art([
+    "....oooooooo....", "...oWWWWWWWWo...", "....oooooooo....", "....oCLCCCCo....", "....oCCLCCDo....", "....oCLCCCCo....", "....oCCLCCDo....", "....oCLCCCCo....", "....oCCLCCDo....", "....oooooooo....", "...oWWWWWWWWo...", "....oooooooo....",
+  ], { W: "#a8743f", C: "#7fe6ff", L: "#eaffff", D: "#2f9fd0" }, 2),
+  seal: () => art([
+    ".....oooooo.....", "...ooGGGGGGoo...", "..oGGLLGGGGGGo..", ".oGGLGGRRGGGGGo.", ".oGLGGRGGRGGGGo.", ".oGGGGRGGRGGGDo.", ".oGGGGGRRGGGDDo.", ".oGGGGRGGRGGDGo.", "..oGGGRGGRGDGo..", "...ooGGRRGGoo...", ".....oooooo.....",
+  ], { G: "#d9b44a", L: "#fff2b0", D: "#a8802a", R: "#8a1020" }, 2),
+  parcel: () => art([
+    "......o..o......", ".....oPo.oPo....", "......oPoPo.....", "...ooooPPoooo...", "..oPPPPppPPPPo..", "..oPPPppppPPPo..", "..oPPppPPppPPo..", "..oPppPPPPppPo..", "..oPPPPPPPPPPo..", "..oPPPPPPPPPPo..", "..oooooooooooo..",
+  ], { P: "#8a4fd0", p: "#c9a6ff" }, 3),
   scroll: () => art([
     "..oooooooooooo..", ".oYYYYYYYYYYYYo.", ".oyyyyyyyyyyyyo.", "..oPPPPPPPPPPo..", "..oPkkkkPPkkPo..", "..oPPPPPPPPPPo..", "..oPkkPkkkkkPo..", "..oPPPPPPPPPPo..", "..oPkkkkkPkkPo..", "..oPPPPPPPPPPo..", ".oYYYYYYYYYYYYo.", ".oyyyyyyyyyyyyo.", "..oooooooooooo..",
   ], { Y: "#d9b44a", y: "#a8802a", P: "#f1ead8", k: "#5a4a3a" }, 1),

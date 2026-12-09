@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Game, recipes } from "../game/engine";
+import { Game, recipes, type SaveData } from "../game/engine";
+import { BOSSES, NPCS, QUESTS } from "../game/story";
 import { ZANPAKUTO } from "../game/zanpakuto";
 
 const fakeCanvas = () => ({ getContext: () => ({}), width: 0, height: 0, style: {} }) as unknown as HTMLCanvasElement;
@@ -11,11 +12,13 @@ describe("game engine", () => {
     g.vw = 640; g.vh = 400;
     for (const r of recipes(z)) if (r.ability) g.unlocked.add(r.ability);
     g.time = 0.9; g.day = 4; g.invasion = true;
+    g.story.quests["rift"] = { s: "done", n: 0 };
     g.give("bait", 1);
     g.sel = g.hotbar.indexOf("bait");
     g.mouse = { x: 700, y: 300, down: true };
     g.update(1 / 60);
-    expect(g.enemies.some((e) => e.kind === "boss")).toBe(true);
+    expect(g.enemies.some((e) => e.kind === "grande")).toBe(true);
+    expect(g.snapshot().boss?.name).toBe("Menos Grande");
     g.sel = 0;
     const ids = ["wave", "byakurai", "shakkaho", "rikujo", "shunpo", "kaido", "bankai", "hollow", "final"] as const;
     for (let i = 0; i < 6000; i++) {
@@ -154,5 +157,134 @@ describe("game engine", () => {
   it("every recipe makes something that has a picture", async () => {
     const { iconRects } = await import("../game/icons");
     for (const r of recipes(z)) if (r.item) expect(iconRects(r.item.item).length).toBeGreaterThan(3);
+  });
+
+  const use = (g: Game, item: "bait" | "horn") => { g.give(item, 1); g.sel = g.hotbar.indexOf(item); g.mouse = { x: 0, y: 0, down: false }; g.update(1 / 60); g.mouse.down = true; g.update(1 / 60); g.mouse.down = false; };
+  const body = (x: number, y: number) => ({ x, y, w: 12, h: 28, vx: 0, vy: 0, ground: false });
+
+  it("bosses can only be called in story order, in their own realm", () => {
+    expect(BOSSES.map((b) => b.id)).toEqual(["menos", "vasto"]);
+    const g = new Game(fakeCanvas(), z, 21);
+    g.time = 0.9;
+    use(g, "bait");
+    expect(g.enemies.some((e) => e.boss)).toBe(false); // the crater quest comes first
+    expect(g.inv.bait).toBe(1);
+    use(g, "horn");
+    expect(g.enemies.some((e) => e.boss)).toBe(false); // the Vasto Lorde waits for the Menos Grande to fall
+    g.story.quests["rift"] = { s: "done", n: 0 };
+    g.time = 0.5; g.sel = g.hotbar.indexOf("bait"); g.mouse.down = true; g.update(1 / 60); g.mouse.down = false; g.update(1 / 60);
+    expect(g.enemies.some((e) => e.boss)).toBe(false); // only at night
+    g.time = 0.9; g.cds = {}; g.mouse.down = true; g.update(1 / 60);
+    const boss = g.enemies.find((e) => e.boss === "menos");
+    expect(boss?.max).toBe(BOSSES[0]!.hp);
+    boss!.hp = 0; g.updateEnemies(1 / 60);
+    expect(g.story.bosses).toEqual(["menos"]);
+    g.story.realms.push("hueco");
+    use(g, "horn");
+    expect(g.enemies.some((e) => e.boss)).toBe(false); // right order now, but wrong realm
+  });
+
+  it("a quest is taken once, finished once and pays once, and that survives saving", () => {
+    const g = new Game(fakeCanvas(), z, 22);
+    expect(g.accept("rift")).toBe(false); // nobody to take it from
+    g.dialog = { kind: "talk", id: "urahara" };
+    expect(g.accept("rift")).toBe(true);
+    expect(g.accept("rift")).toBe(false);
+    expect(g.complete("rift")).toBe(false); // crater not found yet
+    g.story.found.push("living:rift");
+    const before = g.inv.shard;
+    expect(g.complete("rift")).toBe(true);
+    expect(g.inv.shard).toBe(before + 8);
+    expect(g.complete("rift")).toBe(false);
+    expect(g.accept("rift")).toBe(false);
+    const h = new Game(fakeCanvas(), z, 22, JSON.parse(JSON.stringify(g.serialize())) as SaveData);
+    h.dialog = { kind: "talk", id: "urahara" };
+    expect(h.story.quests["rift"]?.s).toBe("done");
+    expect(h.accept("rift")).toBe(false);
+    expect(h.inv.shard).toBe(before + 8);
+  });
+
+  it("kill quests count the right enemies and hand-ins take the materials", () => {
+    const g = new Game(fakeCanvas(), z, 23);
+    g.dialog = { kind: "talk", id: "uryu" };
+    g.accept("pride");
+    g.mkEnemy("hollow", g.p.x + 300, g.p.y).hp = 0;
+    g.updateEnemies(1 / 60);
+    expect(g.story.quests["pride"]?.n).toBe(1);
+    g.dialog = { kind: "talk", id: "chad" };
+    g.accept("weight");
+    g.give("crystal", 7);
+    expect(g.complete("weight")).toBe(false);
+    g.give("crystal", 3);
+    expect(g.complete("weight")).toBe(true);
+    expect(g.inv.crystal).toBe(2);
+    expect(g.inv.thread).toBe(1);
+  });
+
+  it("quest materials come from quests and nowhere else", () => {
+    const only = ["sigil", "butterfly", "thread", "seal"];
+    for (const r of recipes(z)) if (r.item) expect(only).not.toContain(r.item.item);
+    for (const b of BOSSES) for (const [item] of b.drops) expect(only).not.toContain(item);
+    for (const item of only) expect(QUESTS.some((q) => q.reward.some(([i]) => i === item))).toBe(true);
+    const rs = recipes(z);
+    expect(rs.find((r) => r.id === "garganta")!.cost.sigil).toBe(1);
+    expect(rs.find((r) => r.id === "senkaimon")!.cost.butterfly).toBe(2);
+    expect(rs.find((r) => r.id === "royal")!.cost.thread).toBeGreaterThan(0);
+    expect(rs.find((r) => r.id === "edge4")!.cost.seal).toBe(1);
+  });
+
+  it("realms stay locked until their boss falls, and a portal carries you there and back", () => {
+    const g = new Game(fakeCanvas(), z, 24);
+    const tx = Math.floor(g.p.x / 16), ty = Math.floor(g.p.y / 16);
+    g.give("sigil", 1); g.give("gillian", 1); g.give("deepstone", 20); g.give("crystal", 10);
+    g.set(tx + 2, ty, 10);
+    g.craft(recipes(z).find((r) => r.id === "garganta")!);
+    expect(g.inv.garganta).toBe(0); // cannot even be forged before the Menos Grande
+    g.set(tx + 1, ty, 48);
+    expect(g.travel("hueco")).toBe(false);
+    g.story.bosses.push("menos");
+    expect(g.travelBlock("soul")).not.toBeNull();
+    const home = [g.p.x, g.p.y];
+    expect(g.travel("hueco")).toBe(true);
+    expect(g.realm).toBe("hueco");
+    expect(g.story.realms).toContain("hueco");
+    expect(g.portalNear()).toBe(48); // a way back is waiting
+    expect(g.hits(g.p)).toBe(false);
+    const bx = Math.floor(g.p.x / 16) + 4, by = g.top[bx] ?? 0, was = g.get(bx, by);
+    g.breakTile(bx, by, was);
+    const h = new Game(fakeCanvas(), z, 24, JSON.parse(JSON.stringify(g.serialize())) as SaveData);
+    expect(h.realm).toBe("hueco");
+    expect(h.get(bx, by)).toBe(0);
+    expect(h.get(tx + 1, ty)).toBe(0); // the living world is not loaded on top of it
+    expect(h.travel("living")).toBe(true);
+    expect([h.p.x, h.p.y]).toEqual(home);
+    expect(h.get(tx + 1, ty)).toBe(48);
+  });
+
+  it("everyone stands somewhere open, and the key people are always there", () => {
+    for (const seed of [31, 32, 33]) {
+      const g = new Game(fakeCanvas(), z, seed);
+      for (const realm of ["living", "hueco", "soul"] as const) {
+        if (realm !== "living") g.swap(realm);
+        const here = g.npcs.map((n) => n.id);
+        for (const def of NPCS) if (def.realm === realm && def.key) expect(here).toContain(def.id);
+        for (const n of g.npcs) {
+          expect(g.hits(body(n.x, n.y)), `${n.id} in ${realm} seed ${seed}`).toBe(false);
+          expect(g.hits(body(n.x, n.y + 2)), `${n.id} floats`).toBe(true);
+        }
+        expect(g.hits(body(g.spawn.x, g.spawn.y))).toBe(false);
+      }
+    }
+  });
+
+  it("a world saved before this expansion still loads, keeps its changes and gains the new places", () => {
+    const g = new Game(fakeCanvas(), z, 41);
+    const idx = 200 * 900 + 100;
+    const old = { ...g.serialize(), v: 1, deco: undefined, realm: undefined, realms: undefined, story: undefined, at: undefined, beds: undefined, diff: [idx, 0] } as unknown as SaveData;
+    const h = new Game(fakeCanvas(), z, 41, JSON.parse(JSON.stringify(old)) as SaveData);
+    expect(h.tiles[idx]).toBe(0);
+    expect(h.npcs.some((n) => n.id === "urahara")).toBe(true);
+    const k = new Game(fakeCanvas(), z, 41, JSON.parse(JSON.stringify(h.serialize())) as SaveData);
+    expect(Array.from(k.tiles)).toEqual(Array.from(h.tiles));
   });
 });

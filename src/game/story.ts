@@ -1,0 +1,307 @@
+// Story data: realms, bosses, people, quests and lore. Everything here is plain data plus small pure
+// helpers, so a new boss, person, quest or realm is added by appending an entry, not by editing the engine.
+import type { Item } from "./engine";
+import type { Look } from "./look";
+
+export type Realm = "living" | "hueco" | "soul";
+export type BossId = "menos" | "vasto";
+export type SiteKind = "house" | "sky" | "cave" | "ruin" | "deepruin" | "rift" | "camp" | "village" | "gate" | "hall" | "barracks" | "lab" | "arrival";
+export type Foe = "hollow" | "flyer" | "leaper" | "caster" | "menos" | "adjuchas" | "brute" | "any";
+
+/** A condition on story progress. Every field given must hold. */
+export interface Cond { boss?: BossId; quest?: string; realm?: Realm; met?: string }
+export interface StoryState {
+  quests: Record<string, { s: "active" | "done"; n: number }>;
+  bosses: BossId[]; lore: string[]; met: string[]; known: string[]; realms: Realm[]; found: string[];
+}
+export const newStory = (): StoryState => ({ quests: {}, bosses: [], lore: [], met: [], known: [], realms: ["living"], found: [] });
+export const holds = (s: StoryState, c?: Cond) =>
+  !c || ((!c.boss || s.bosses.includes(c.boss)) && (!c.quest || s.quests[c.quest]?.s === "done") && (!c.realm || s.realms.includes(c.realm)) && (!c.met || s.met.includes(c.met)));
+
+// ---------------------------------------------------------------- realms
+export interface RealmDef { name: string; blurb: string; via: Item | null; needs?: Cond; discover: string; lore?: string }
+export const REALMS: Record<Realm, RealmDef> = {
+  living: { name: "The Living World", blurb: "Forests, peaks and pale dunes where the living and the dead brush past each other.", via: null, discover: "" },
+  hueco: { name: "Hueco Mundo", blurb: "An endless white desert under a sky that never sees the sun. Home of the Hollows.", via: "garganta", needs: { boss: "menos" },
+    discover: "The Garganta closes behind you. White sand, a black sky, and a moon that does not move.", lore: "desert" },
+  soul: { name: "Soul Society", blurb: "The Seireitei: white walls, tiled roofs and the thirteen squads who guard the cycle of souls.", via: "senkaimon", needs: { boss: "vasto" },
+    discover: "Paper doors slide open onto stone paths and falling petals. You stand before the Seireitei.", lore: "seireitei" },
+};
+export const REALM_ORDER: Realm[] = ["living", "hueco", "soul"];
+
+// ---------------------------------------------------------------- bosses
+/** Bosses are fought in this order. Change hp/dmg/attack numbers here; the engine reads them when the boss appears. */
+export interface BossDef {
+  id: BossId; name: string; title: string; realm: Realm; kind: "grande" | "boss"; summon: Item;
+  needs?: Cond; night?: boolean; surface?: boolean;
+  hp: number; dmg: number; atk: Record<string, number>;
+  hint: string; intro: string; defeat: string; drops: [Item, number][]; lore?: string;
+}
+export const BOSSES: BossDef[] = [
+  {
+    id: "menos", name: "Menos Grande", title: "The giant behind the sky", realm: "living", kind: "grande", summon: "bait",
+    needs: { quest: "rift" }, night: true, surface: true,
+    hp: 2600, dmg: 28, atk: { speed: 24, ceroCharge: 1.5, ceroTime: 0.9, ceroDmg: 30, stompDmg: 24, summons: 2, rest: 2.2 },
+    hint: "Hollow Bait draws it out. It can only tear through the sky at night, above ground.",
+    intro: "The sky splits open. A white mask leans through the tear... the Menos Grande has come!",
+    defeat: "The Menos Grande crumbles into light. The tear it came through leads somewhere.",
+    drops: [["gillian", 1], ["core", 4], ["crystal", 10], ["mask", 12]], lore: "menos_fall",
+  },
+  {
+    id: "vasto", name: "Vasto Lorde", title: "King of the white desert", realm: "hueco", kind: "boss", summon: "horn",
+    hp: 3200, dmg: 34, atk: {},
+    hint: "It answers only a Hollow King's Horn, and only on its own sands.",
+    intro: "A crushing reiatsu descends... the Vasto Lorde has come!",
+    defeat: "The Vasto Lorde is purified! It left a Hogyoku Fragment.",
+    drops: [["hogyoku", 1], ["core", 2], ["crystal", 15], ["mask", 20]], lore: "vasto_fall",
+  },
+];
+export const bossById = (id: BossId) => BOSSES.find((b) => b.id === id);
+/** What still stands between the player and summoning this boss, in order. Empty when it can be fought. */
+export function bossBlockers(s: StoryState, b: BossDef): string[] {
+  const out: string[] = [];
+  for (const e of BOSSES) { if (e.id === b.id) break; if (!s.bosses.includes(e.id)) out.push(`Defeat the ${e.name}`); }
+  if (!holds(s, b.needs)) out.push(condText(b.needs));
+  if (!s.realms.includes(b.realm)) out.push(`Reach ${REALMS[b.realm].name}`);
+  return out;
+}
+
+// ---------------------------------------------------------------- lore
+export interface LoreDef { id: string; title: string; text: string; when?: Cond }
+export const LORE: LoreDef[] = [
+  { id: "worlds", title: "Three worlds", text: "The Living World is where souls are born. Soul Society is where they rest. Hueco Mundo is where the ones who lost their way go to feed. Soul reapers keep the three in balance." },
+  { id: "hollows", title: "What a Hollow is", text: "A soul left too long with its regrets loses its heart. A hole opens in its chest and a white mask grows over what it was. A zanpakuto does not kill a Hollow: it washes it clean and sends it on." },
+  { id: "rift", title: "Scorched ground", text: "The earth here is fused black. Something pressed against the sky from the other side until it cracked. Whatever it was, it was tall enough to look down on the treetops." },
+  { id: "menos", title: "The Menos Grande", text: "Hundreds of starving Hollows devour each other until one body holds them all: a Menos Grande. It wears black, hides behind a white mask, and fires a blast called a Cero." },
+  { id: "menos_fall", title: "After the giant", text: "A Menos never comes alone. If one could reach the Living World, the wall between the worlds is thinning, and the tear it used can be opened again from this side.", when: { boss: "menos" } },
+  { id: "balance", title: "Stone of the first reapers", text: "\"For every soul sent on, one returns. Should the scales tip, the worlds will fold into one another.\" The carving is older than any building nearby." },
+  { id: "konso", title: "The burial rite", text: "A carving of a sword hilt pressed to a forehead. Konso: the rite that sends a wandering soul to Soul Society before it can turn Hollow." },
+  { id: "village", title: "The empty village", text: "Bowls still on the tables. Nobody ran: they simply stopped being here. Hollows do not leave bodies behind." },
+  { id: "king", title: "The one above", text: "\"The king sleeps so that the three worlds may stay apart. Do not wake him.\" Someone has scratched the last line out.", when: { boss: "vasto" } },
+  { id: "desert", title: "The white desert", text: "Hueco Mundo has no day. The sand is the dust of masks, the trees are quartz, and everything that lives here eats something else that lives here." },
+  { id: "arrancar", title: "Arrancar", text: "A Hollow that tears off its own mask becomes an Arrancar: it gains a sword and a human face, and sometimes remembers how to be kind." },
+  { id: "forest", title: "The Menos Forest", text: "Under the sand the quartz trees grow thick, and the Menos gather there in the dark by the hundreds. A soul reaper who falls in rarely climbs out." },
+  { id: "noches", title: "Las Noches", text: "\"Here a lord of Hollows built a roof so that he might hang a false sun under it.\" The domed palace on the horizon has been empty for a long time." },
+  { id: "vasto_fall", title: "The Hogyoku fragment", text: "The Vasto Lorde was guarding it. A splinter of something that grants what the heart nearby wants most. No Hollow made this.", when: { boss: "vasto" } },
+  { id: "seireitei", title: "The Seireitei", text: "The Court of Pure Souls. Thirteen squads, each with a captain, sworn to guard the cycle. The walls are Sekkiseki: reiatsu cannot pass through them." },
+  { id: "gotei", title: "The Thirteen Court Guard Squads", text: "Each squad has its duty: the Fourth heals, the Twelfth researches, the First commands. The Head Captain has held them together for a thousand years." },
+  { id: "sokyoku", title: "Words on the wall", text: "\"What was sealed beneath the court was sealed by all thirteen. It will take fewer to let it out.\" The plaster around the carving is newer than the rest.", when: { boss: "vasto" } },
+];
+export const loreById = (id: string) => LORE.find((l) => l.id === id);
+/** Stone tablets found in each realm show these, in order. */
+export const TABLETS: Record<Realm, string[]> = { living: ["balance", "konso", "king"], hueco: ["noches", "forest", "arrancar"], soul: ["sokyoku", "gotei"] };
+
+// ---------------------------------------------------------------- quests
+export type Objective =
+  | { kind: "kill"; foe: Foe; n: number; realm?: Realm }
+  | { kind: "collect"; item: Item; n: number }
+  | { kind: "visit"; place: string }
+  | { kind: "boss"; boss: BossId }
+  | { kind: "talk" }
+  | { kind: "deliver"; item: Item };
+export interface QuestDef {
+  id: string; npc: string; title: string; desc: string; goal: string; obj: Objective;
+  /** Who to report to when it is not the giver. */
+  to?: string;
+  /** Show the way to the place in the quest tracker. */
+  guide?: boolean;
+  when?: Cond; offer: string; done: string; reward: [Item, number][]; lore?: string; knows?: string[];
+}
+export const QUESTS: QuestDef[] = [
+  { id: "rift", npc: "urahara", title: "A Tear in the Sky", desc: "Something scorched the ground not far from here. Find the crater and see what did it.", goal: "Find the scorched crater", obj: { kind: "visit", place: "living:rift" }, guide: true,
+    offer: "My instruments keep twitching toward a patch of burnt ground. I would go myself, but the shop won't mind itself. Take a look for me?",
+    done: "Fused black, you say? Then it is what I feared: a Menos Grande has been leaning on the sky. Better we choose when it comes through. Here: this is how Hollow Bait is made.",
+    reward: [["shard", 8], ["torch", 10]], lore: "menos" },
+  { id: "giant", npc: "urahara", title: "The Giant Behind the Sky", desc: "Make Hollow Bait and use it above ground at night. Put down what answers.", goal: "Defeat the Menos Grande", obj: { kind: "boss", boss: "menos" }, when: { quest: "rift" },
+    offer: "Craft the bait, wait for nightfall, stand under open sky and crush it in your hand. Then try very hard not to stand in front of its mouth.",
+    done: "You actually did it. Take this sigil: with the giant's mask it will hold a Garganta open. The white desert is on the other side.",
+    reward: [["sigil", 1], ["elixir", 2]], lore: "menos_fall" },
+  { id: "friend", npc: "urahara", title: "A Friend in High Places", desc: "Yoruichi keeps a house on an island in the sky. Climb up and say hello.", goal: "Find Yoruichi on her sky island", obj: { kind: "talk" }, to: "yoruichi",
+    offer: "An old friend of mine lives above the clouds. Follow the wooden steps up. She likes people who do not look down.",
+    done: "Kisuke sent you? Then you climbed all that way for a hello. Hello. Have some candy.", reward: [["candy", 3]], knows: ["yoruichi"] },
+  { id: "second", npc: "yoruichi", title: "Step Like Lightning", desc: "There is a second island up here, long abandoned. Reach it.", goal: "Reach the abandoned sky island", obj: { kind: "visit", place: "living:skyruin" },
+    offer: "You climb well enough. There is another island, with nobody on it and no steps I would trust. Show me you can get there.",
+    done: "Good feet. This thread is spun from reishi: no Hollow drops it and no rock holds it. Somebody will make you something fine out of it.", reward: [["thread", 1], ["candy", 3]] },
+  { id: "pride", npc: "uryu", title: "Pride of the Quincy", desc: "Purify a dozen Hollows. Uryu is keeping count.", goal: "Defeat 12 Hollows", obj: { kind: "kill", foe: "any", n: 12 },
+    offer: "A soul reaper. Wonderful. Let us see whether you are any use: a dozen Hollows. I will know if you lie.",
+    done: "Twelve. Adequate. Take these, and do not thank me.", reward: [["shard", 12], ["elixir", 2]] },
+  { id: "lunch", npc: "orihime", title: "Lunch for Sado", desc: "Carry Orihime's parcel to Sado, who trains in a cave underground.", goal: "Bring the parcel to Sado", obj: { kind: "deliver", item: "parcel" }, to: "chad",
+    offer: "Sado has been training underground for days and I just know he is not eating! Could you take him this? It is red bean paste and leek. And a little wasabi.",
+    done: "...From Inoue. Thank you. I will eat it. All of it. Here, I found these while digging.", reward: [["crystal", 6], ["candy", 2]], knows: ["chad"] },
+  { id: "weight", npc: "chad", title: "The Weight Below", desc: "Sado wants Spirit Crystals from the deep to test his arm against.", goal: "Bring 8 Spirit Crystals", obj: { kind: "collect", item: "crystal", n: 8 },
+    offer: "My arm changes when Hollows are near. I want to understand it. Bring me crystals from deep down. Eight.",
+    done: "These hum when I hold them. Good. Abuelo taught me to repay a kindness. This thread came from someone who is gone now.", reward: [["thread", 1]] },
+  { id: "memento", npc: "isshin", title: "Something Left Behind", desc: "Old ruins sometimes hold a Lost Memento. Bring one back.", goal: "Find a Lost Memento in a ruin", obj: { kind: "collect", item: "relic", n: 1 },
+    offer: "People leave things in old places. Bring me a memento from a ruin, will you? Call it a doctor's curiosity.",
+    done: "Ha! Look at that. Older than it looks, like me. For your trouble.", reward: [["elixir", 3], ["crystal", 5]] },
+  { id: "ruins", npc: "tessai", title: "Echoes in Stone", desc: "Find an old ruin standing on the surface.", goal: "Discover an ancient ruin", obj: { kind: "visit", place: "living:ruin" },
+    offer: "There are stones in this land carved by the first soul reapers. Find one and read it, and you will fight with a clearer head.",
+    done: "You read it? Then you know what is at stake. Take these.", reward: [["candy", 4], ["shard", 10]] },
+  { id: "tag", npc: "nel", title: "Eternal Tag", desc: "The Adjuchas prowling the dunes keep chasing Nel. Thin them out.", goal: "Defeat 6 Adjuchas", obj: { kind: "kill", foe: "adjuchas", n: 6 },
+    offer: "Nel is playing eternal tag! But the big white ones don't play nice. If you made six of them go away, Nel could stop running. Pwease?",
+    done: "They're gone! Nel found this fluttering by. It doesn't belong here. Maybe it wants to go home with you.", reward: [["butterfly", 1], ["elixir", 2]], lore: "arrancar" },
+  { id: "graves", npc: "ashido", title: "Graves of the Menos Forest", desc: "Ashido marks his fallen friends with Moonstone. Bring him ten.", goal: "Bring 10 Moonstone", obj: { kind: "collect", item: "moon", n: 10 },
+    offer: "My squad fell down here a long time ago. I mark where each of them lies. I have run out of stone.",
+    done: "That is all of them marked. A Hell Butterfly found me once and I could not follow it. Take it. And this thread, from my captain's sash.", reward: [["butterfly", 1], ["thread", 1]], lore: "forest" },
+  { id: "outpost", npc: "pesche", title: "The Great Desert Survey", desc: "Find a ruin out on the white sands.", goal: "Discover a ruin in Hueco Mundo", obj: { kind: "visit", place: "hueco:ruin" },
+    offer: "I, Pesche, am surveying this desert! It is very large and I am very busy. Find me a ruin so I can say I found it.",
+    done: "Magnificent work by me! Your share of the glory.", reward: [["moon", 6], ["candy", 3]] },
+  { id: "bigones", npc: "dondo", title: "Too Many Big Ones", desc: "Purify three Menos wandering Hueco Mundo.", goal: "Defeat 3 Menos", obj: { kind: "kill", foe: "menos", n: 3 },
+    offer: "The big ones keep steppin' on our camp, don'tcha know! Three of 'em. Three!",
+    done: "No more steppin'! Take these, we got lots, don'tcha know.", reward: [["core", 2], ["crystal", 8]] },
+  { id: "greeting", npc: "jidanbo", title: "A Proper Greeting", desc: "City manners: present yourself to the Head Captain in the great hall.", goal: "Speak with the Head Captain", obj: { kind: "talk" }, to: "yamamoto",
+    offer: "In the city we have rules! A guest greets the master of the house. The Head Captain sits in the great hall at the centre.",
+    done: "The gatekeeper sent you. Then you have manners, at least.", reward: [["elixir", 2]], knows: ["yamamoto"] },
+  { id: "trial", npc: "yamamoto", title: "Trial of the Head Captain", desc: "Huge Hollows gather outside the walls at night. Cut down ten.", goal: "Defeat 10 Huge Hollows", obj: { kind: "kill", foe: "brute", n: 10 },
+    offer: "You walked through a gate that was not opened for you. Prove you are a soul reaper and not a thief. Ten of the beasts outside my walls.",
+    done: "Hm. This seal marks you as one who may bear arms within the court. It cannot be bought and it cannot be found.", reward: [["seal", 1]], lore: "gotei" },
+  { id: "medicine", npc: "unohana", title: "Medicine for the Fourth", desc: "The Fourth Squad needs Spirit Crystals for its remedies.", goal: "Bring 10 Spirit Crystals", obj: { kind: "collect", item: "crystal", n: 10 },
+    offer: "Our stores are low and the wounded do not wait. Ten crystals would be a kindness.",
+    done: "Thank you. Do take care of yourself out there. I would so hate to see you in my ward.", reward: [["thread", 1], ["elixir", 4]] },
+  { id: "specimen", npc: "mayuri", title: "Specimen Retrieval", desc: "Mayuri wants two Lost Mementos for study.", goal: "Bring 2 Lost Mementos", obj: { kind: "collect", item: "relic", n: 2 },
+    offer: "You found my laboratory. How irritating. Since you are here: two mementos from the old ruins. Intact.",
+    done: "Acceptable. Take this and stop touching things.", reward: [["thread", 1], ["crystal", 12]] },
+  { id: "sealed", npc: "byakuya", title: "What Lies Beneath", desc: "Something is wrong under the Twelfth Squad. Find the hidden laboratory below the court.", goal: "Find the laboratory under the Seireitei", obj: { kind: "visit", place: "soul:lab" },
+    offer: "The ground beneath the Twelfth hums at night. It is not my place to pry. It could be yours.",
+    done: "A laboratory, behind Sekkiseki. So. You have my thanks, and the seal of my house.", reward: [["seal", 1]] },
+  { id: "fireworks", npc: "kukaku", title: "Fireworks for the Gate", desc: "Carry Kukaku's parcel to Jidanbo at the west gate.", goal: "Bring the parcel to Jidanbo", obj: { kind: "deliver", item: "parcel" }, to: "jidanbo",
+    offer: "That big lug at the west gate has a birthday. Take him this. Don't drop it. Seriously, do not drop it.",
+    done: "For me? From Kukaku? ...It's ticking. I love it!", reward: [["thread", 1], ["bomb", 6]], knows: ["jidanbo"] },
+];
+export const questById = (id: string) => QUESTS.find((q) => q.id === id);
+export const reportTo = (q: QuestDef) => q.to ?? q.npc;
+/** How far along a quest is: `have` of `need`. */
+export function questProgress(q: QuestDef, s: StoryState, inv: Record<Item, number>): { have: number; need: number } {
+  const o = q.obj;
+  if (o.kind === "kill") return { have: Math.min(o.n, s.quests[q.id]?.n ?? 0), need: o.n };
+  if (o.kind === "collect") return { have: Math.min(o.n, inv[o.item]), need: o.n };
+  if (o.kind === "visit") return { have: s.found.includes(o.place) ? 1 : 0, need: 1 };
+  if (o.kind === "boss") return { have: s.bosses.includes(o.boss) ? 1 : 0, need: 1 };
+  if (o.kind === "deliver") return { have: Math.min(1, inv[o.item]), need: 1 };
+  return { have: 1, need: 1 };
+}
+export const questReady = (q: QuestDef, s: StoryState, inv: Record<Item, number>) => { const p = questProgress(q, s, inv); return p.have >= p.need; };
+/** Quests taken and not yet handed in. */
+export const questsActive = (s: StoryState) => QUESTS.filter((q) => s.quests[q.id]?.s === "active");
+/** Quests this person can hand out right now. */
+export const questsOffered = (npc: string, s: StoryState) => QUESTS.filter((q) => q.npc === npc && !s.quests[q.id] && holds(s, q.when));
+/** Active quests that end at this person. */
+export const questsDue = (npc: string, s: StoryState) => QUESTS.filter((q) => reportTo(q) === npc && s.quests[q.id]?.s === "active");
+
+export function condText(c?: Cond): string {
+  if (!c) return "";
+  const out: string[] = [];
+  if (c.boss) out.push(`Defeat the ${bossById(c.boss)?.name ?? "boss"}`);
+  if (c.quest) out.push(`Finish "${questById(c.quest)?.title ?? c.quest}"`);
+  if (c.realm) out.push(`Reach ${REALMS[c.realm].name}`);
+  if (c.met) out.push(`Meet ${npcById(c.met)?.name ?? c.met}`);
+  return out.join(", ");
+}
+
+// ---------------------------------------------------------------- people
+export interface Line { text: string; when?: Cond }
+export interface Topic { id: string; label: string; text: string; when?: Cond; lore?: string; knows?: string[] }
+export interface NpcDef {
+  id: string; name: string; title: string; realm: Realm; site: SiteKind; look: Look; trait: string;
+  /** Always present. Others appear in a world with this chance (default 0.7). */
+  key?: boolean; chance?: number;
+  /** Greetings: the last one whose condition holds is used. */
+  greet: Line[]; topics: Topic[];
+}
+const L = (hair: string, style: number, skin: string, robe: string, sash: string): Look => ({ hair, style, skin, robe, sash });
+export const NPCS: NpcDef[] = [
+  { id: "urahara", name: "Kisuke Urahara", title: "Shopkeeper", realm: "living", site: "house", key: true, look: L("#f1d67a", 1, "#f8dcc0", "#173a2a", "#e9e6dc"), trait: "Cheerful, evasive, three steps ahead.",
+    greet: [
+      { text: "Welcome, welcome! A brand-new soul reaper with a blade that hasn't told you its secrets yet. Lucky me." },
+      { text: "Back already? The ground has not stopped humming since you looked at that crater.", when: { quest: "rift" } },
+      { text: "The one who put down a Menos Grande! I should start charging you more.", when: { boss: "menos" } },
+      { text: "You smell of white sand. How is the desert? Dreadful? I thought so.", when: { realm: "hueco" } },
+      { text: "A Vasto Lorde, gone. Soul Society will have felt that. Expect a gate to matter soon.", when: { boss: "vasto" } },
+    ],
+    topics: [
+      { id: "worlds", label: "What are the three worlds?", text: "Here, where the living live. Soul Society, where souls rest. And Hueco Mundo, where the hungry ones go. You, my friend, are the broom that keeps them tidy.", lore: "worlds" },
+      { id: "hollows", label: "What is a Hollow?", text: "A soul that lost its heart and grew a mask over the hole. Cut the mask and you free what is underneath. Yellow eyes have not seen you. Red eyes have.", lore: "hollows" },
+      { id: "others", label: "Who else is out here?", text: "Yoruichi keeps a house in the sky. Sado trains in a cave. Others drift through: some worlds have them, some do not. Ask around.", knows: ["yoruichi", "chad"] },
+      { id: "garganta", label: "How do I reach Hueco Mundo?", text: "A Garganta: a tear held open by force. You need the mask of the giant that made the tear, and a sigil only I can cut. Forge it at your shrine.", when: { boss: "menos" } },
+      { id: "senkaimon", label: "And Soul Society?", text: "Through a Senkaimon. It needs Hell Butterflies to guide you, and they only come to those the desert's lost souls trust. And nothing opens until the desert's king is gone.", when: { realm: "hueco" } },
+    ] },
+  { id: "yoruichi", name: "Yoruichi Shihoin", title: "Goddess of Flash", realm: "living", site: "sky", key: true, look: L("#3d2a55", 3, "#8a5a3c", "#e8712a", "#16161a"), trait: "Playful, quick, hard to impress.",
+    greet: [
+      { text: "Well. Somebody found the stairs." },
+      { text: "The giant fell, I felt it from up here. Not bad for someone who walks everywhere.", when: { boss: "menos" } },
+    ],
+    topics: [
+      { id: "sky", label: "Why live up here?", text: "Hollows look down for their food. Very few look up. And the view is good." },
+      { id: "kisuke", label: "About Urahara", text: "He used to run the Twelfth Squad's research. Then he made something he should not have and we both left in a hurry. Do not ask him what.", when: { boss: "menos" } },
+    ] },
+  { id: "orihime", name: "Orihime Inoue", title: "Kind Heart", realm: "living", site: "house", key: true, look: L("#e8712a", 2, "#f8dcc0", "#e9e6dc", "#3fa0ff"), trait: "Warm, dreamy, cooks alarming food.",
+    greet: [{ text: "Oh! A visitor! Are you hungry? I made too much again." }, { text: "Everyone felt that huge thing fall. Thank you for keeping us safe.", when: { boss: "menos" } }],
+    topics: [{ id: "town", label: "Is it safe here?", text: "The doors keep the Hollows out. Mostly they only come at night. I leave a lamp on so nobody feels alone." }] },
+  { id: "chad", name: "Yasutora Sado", title: "Gentle Giant", realm: "living", site: "cave", key: true, look: L("#7a4a2a", 1, "#8a5a3c", "#1c2450", "#16161a"), trait: "Quiet. Says what he means.",
+    greet: [{ text: "...Hello." }, { text: "You fought the giant. I heard it. ...Good.", when: { boss: "menos" } }],
+    topics: [{ id: "deep", label: "What is down here?", text: "Blue shards near the top. Purple crystals lower. At the bottom, black stone nothing breaks. I tried." }] },
+  { id: "uryu", name: "Uryu Ishida", title: "The Last Quincy", realm: "living", site: "house", chance: 0.75, look: L("#1a1a22", 1, "#f8dcc0", "#e9e6dc", "#3fa0ff"), trait: "Proud, precise, secretly helpful.",
+    greet: [{ text: "A soul reaper. I suppose it was only a matter of time." }, { text: "So the bait worked on a Menos. Remind me never to hand you anything dangerous.", when: { boss: "menos" } }],
+    topics: [{ id: "bait", label: "About Hollow Bait", text: "A Quincy tool. Crush it and every Hollow nearby comes running. Use it under a thin sky at night and something much larger may answer." }] },
+  { id: "isshin", name: "Isshin Kurosaki", title: "Clinic Doctor", realm: "living", site: "house", chance: 0.65, look: L("#1a1a22", 0, "#f1c9a5", "#e9e6dc", "#16161a"), trait: "Loud, silly, sharper than he lets on.",
+    greet: [{ text: "A patient! No? A customer! No? Well, sit down anyway." }, { text: "I knew a captain once who would have liked how you handled that Menos.", when: { boss: "menos" } }],
+    topics: [{ id: "past", label: "You know a lot about soul reapers.", text: "Do I? Must be all the reading. A doctor hears things. ...Keep your guard up in the desert, kid.", when: { boss: "menos" } }] },
+  { id: "tessai", name: "Tessai Tsukabishi", title: "Kido Master", realm: "living", site: "ruin", chance: 0.6, look: L("#1a1a22", 3, "#c98f62", "#1c2450", "#e9e6dc"), trait: "Solemn, formal, enormous.",
+    greet: [{ text: "Tread respectfully. These stones were set by the first of our kind." }],
+    topics: [{ id: "kido", label: "About Kido", text: "Hado destroys, Bakudo binds, Kaido mends. All three are forged at a Zanpakuto Shrine with Reishi Shards. Begin with Byakurai." }] },
+  { id: "nel", name: "Nelliel", title: "Lost Child of the Desert", realm: "hueco", site: "camp", key: true, look: L("#3fae6a", 2, "#f8dcc0", "#3fae6a", "#e9e6dc"), trait: "Tiny, cheerful, far older than she seems.",
+    greet: [{ text: "A soul weaper! Don't eat Nel! ...Oh. You're not gonna eat Nel?" }, { text: "The scawy king is gone! Nel can pway outside now!", when: { boss: "vasto" } }],
+    topics: [
+      { id: "mask", label: "Your mask is broken.", text: "Nel is an Awwancar. Nel took her mask off a long time ago. Then somebody bwoke the west of it. Nel doesn't wemember who.", lore: "arrancar" },
+      { id: "king", label: "Who rules this desert?", text: "The Vasto Lorde. It only comes when it hears a King's Horn. Nel has seen Hollows make one from masks and moonstone and Menos cores." },
+    ] },
+  { id: "ashido", name: "Ashido Kano", title: "Forgotten Soul Reaper", realm: "hueco", site: "cave", key: true, look: L("#b3202c", 2, "#f1c9a5", "#17171d", "#f2f2f2"), trait: "Worn down, dutiful, still counting.",
+    greet: [{ text: "A shihakusho. A real one. How many years has it been up there?" }, { text: "The Vasto Lorde is dead? Then my squad can rest. Go home, while there is a home.", when: { boss: "vasto" } }],
+    topics: [{ id: "why", label: "Why stay down here?", text: "Every Menos I cut down here is one that never climbs to the Living World. Someone has to stand at the bottom.", lore: "forest" }] },
+  { id: "pesche", name: "Pesche Guatiche", title: "Self-proclaimed Guardian", realm: "hueco", site: "camp", chance: 0.7, look: L("#e9e9f0", 4, "#e9e6dc", "#e9e6dc", "#3d2a55"), trait: "Dramatic and proud of it.",
+    greet: [{ text: "Halt! You stand before Pesche, guardian of this dune! This dune here. Not that one." }],
+    topics: [{ id: "noches", label: "What is the dome on the horizon?", text: "Las Noches! A palace with a fake sun inside. Nobody is home any more. We checked. From far away.", lore: "noches" }] },
+  { id: "dondo", name: "Dondochakka", title: "Big Brother of the Sands", realm: "hueco", site: "ruin", chance: 0.6, look: L("#f1d67a", 4, "#f1d67a", "#3a2a4f", "#c8102e"), trait: "Huge, weepy, loyal.",
+    greet: [{ text: "Waaah! A soul reaper! ...You're not here to purify us? Whew, don'tcha know." }],
+    topics: [{ id: "menos", label: "Where do the Menos come from?", text: "Up from the forest under the sand, don'tcha know. Little ones eat little ones till there's a big one." }] },
+  { id: "jidanbo", name: "Jidanbo Ikkanzaka", title: "Keeper of the West Gate", realm: "soul", site: "gate", key: true, look: L("#1a1a22", 3, "#c98f62", "#17171d", "#c8102e"), trait: "Booming, honourable, fond of rules.",
+    greet: [{ text: "Ho! A traveller from the Living World, at MY gate! Nobody has got past me in three hundred years. ...But you came by Senkaimon, so it is allowed." }],
+    topics: [{ id: "walls", label: "About the walls", text: "Sekkiseki, top to bottom. Inside them no Hollow walks. Outside, at night, the big ones come sniffing. Stay in after dark if you are soft.", lore: "seireitei" }] },
+  { id: "yamamoto", name: "Genryusai Yamamoto", title: "Head Captain", realm: "soul", site: "hall", key: true, look: L("#e9e9f0", 4, "#f1c9a5", "#17171d", "#e9e6dc"), trait: "Ancient, immovable, speaks like a verdict.",
+    greet: [
+      { text: "So. The one who slew a Menos and a Vasto Lorde with a borrowed blade. Stand straight." },
+      { text: "You carry the court's seal. Then hear this: something older than this court is stirring beneath it. When it is time, you will be called.", when: { quest: "trial" } },
+    ],
+    topics: [
+      { id: "gotei", label: "What is this place?", text: "The Thirteen Court Guard Squads. We do not guard the living, nor the dead. We guard the balance between them.", lore: "gotei" },
+      { id: "stir", label: "What is stirring?", text: "That is not yet yours to know. Grow stronger. The answer will come looking for you.", when: { quest: "trial" } },
+    ] },
+  { id: "unohana", name: "Retsu Unohana", title: "Captain of the Fourth", realm: "soul", site: "barracks", key: true, look: L("#1a1a22", 2, "#f8dcc0", "#17171d", "#e9e6dc"), trait: "Gentle voice, unsettling smile.",
+    greet: [{ text: "Welcome to the Fourth Squad. Please do not bleed on the floor." }],
+    topics: [{ id: "heal", label: "About healing", text: "Kaido mends what a blade opens. A campfire and a quiet moment will do the rest. Do rest, won't you." }] },
+  { id: "byakuya", name: "Byakuya Kuchiki", title: "Captain of the Sixth", realm: "soul", site: "barracks", key: true, look: L("#1a1a22", 2, "#f8dcc0", "#17171d", "#f2f2f2"), trait: "Cold, exact, bound by duty.",
+    greet: [{ text: "An outsider in the court. State your business briefly." }, { text: "You found it. I will not forget the service.", when: { quest: "sealed" } }],
+    topics: [{ id: "law", label: "About the court's law", text: "Law is what remains when feeling fails. Without it the three worlds would have folded together long ago." }] },
+  { id: "mayuri", name: "Mayuri Kurotsuchi", title: "Captain of the Twelfth", realm: "soul", site: "lab", key: true, look: L("#2f6f8f", 4, "#e9e6dc", "#17171d", "#d9b44a"), trait: "Brilliant, rude, alarming.",
+    greet: [{ text: "You broke through Sekkiseki to get in here. I am almost impressed. Almost." }],
+    topics: [{ id: "lab", label: "What are you studying?", text: "The Hogyoku fragment you are carrying, obviously. No? Not carrying one? Then come back when you are interesting." }] },
+  { id: "kukaku", name: "Kukaku Shiba", title: "Fireworks Master", realm: "soul", site: "house", chance: 0.8, look: L("#1a1a22", 0, "#f1c9a5", "#b3202c", "#e9e6dc"), trait: "Loud, generous, short fuse.",
+    greet: [{ text: "Oi! Wipe your feet. This is a respectable house of explosives." }],
+    topics: [{ id: "rukon", label: "Life outside the walls", text: "Out here in the Rukongai nobody guards us but us. Hollows come at night. I make sure they regret it." }] },
+];
+export const npcById = (id: string) => NPCS.find((n) => n.id === id);
+export const greeting = (n: NpcDef, s: StoryState) => { let t = n.greet[0]?.text ?? "..."; for (const g of n.greet) if (holds(s, g.when)) t = g.text; return t; };
+
+// ---------------------------------------------------------------- chapters
+export interface Chapter { id: string; title: string; text: string; done: Cond }
+export const CHAPTERS: Chapter[] = [
+  { id: "c1", title: "A blade without a name", text: "You woke with a zanpakuto in your hand. A shopkeeper named Urahara lives close by: find his house and talk to him.", done: { met: "urahara" } },
+  { id: "c2", title: "A tear in the sky", text: "Urahara's instruments point at a patch of scorched ground. Find the crater.", done: { quest: "rift" } },
+  { id: "c3", title: "The giant behind the sky", text: "Craft Hollow Bait and use it above ground at night to draw out the Menos Grande.", done: { boss: "menos" } },
+  { id: "c4", title: "The road to the white desert", text: "Bring word to Urahara, then forge a Garganta at a Zanpakuto Shrine and step through.", done: { realm: "hueco" } },
+  { id: "c5", title: "King of the sands", text: "Earn the trust of the desert's lost souls, forge a Hollow King's Horn and face the Vasto Lorde.", done: { boss: "vasto" } },
+  { id: "c6", title: "The gate of souls", text: "With two Hell Butterflies to guide you, forge a Senkaimon and cross to Soul Society.", done: { realm: "soul" } },
+  { id: "c7", title: "The court of pure souls", text: "Present yourself to the Head Captain in the great hall and earn the court's seal.", done: { quest: "trial" } },
+];
+export const chapterOf = (s: StoryState) => { const i = CHAPTERS.findIndex((c) => !holds(s, c.done)); return { index: i < 0 ? CHAPTERS.length : i, chapter: i < 0 ? null : CHAPTERS[i] ?? null }; };
+export const EPILOGUE = "The Head Captain says something old is stirring under the court. For now, the three worlds are quiet. This story is not over.";
