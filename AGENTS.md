@@ -39,3 +39,9 @@ use the editor.
 - The player sprite comes only from bodyRects() in src/game/look.ts, used by the engine and the creator preview. Why: one source keeps the preview identical to the in-game character.
 - Enemy pursuit goes through Game.sees() (range + line of sight); non-boss enemies wander otherwise. Why: owner rule, covered by src/test/engine.test.ts.
 - New tile or item ids are appended, never renumbered, and generate() is left unchanged. Why: saves store tile ids and a diff against the generated map.
+- Item pixel art lives only in src/game/icons.ts (iconRects); the HUD, drops, held items and tiles in TILE_ART all draw from it. Why: an item must look the same in the menu and in the world.
+- Every Item needs an entry in ITEMS, ITEM_NAME, ITEM_COLOR, ITEM_DESC and icons.ts BUILD. Why: the Record types fail the typecheck otherwise, and inventory is built from ITEMS.
+- Digging tools are entries in TOOLS, resolved through toolOf(); block-to-tool matching is TOOL_CLASS. Why: one place decides dig speed and tier gates, covered by src/test/engine.test.ts.
+- A recipe names its crafting station in Recipe.station (none = by hand); Game.nearStation() checks it. Why: the forge list and recipe book read the same field.
+- Doors are in DOORS and SOLID; only Game.hits() lets the player through them. Why: enemies, shots and sight must still be blocked.
+- window.__game is set in dev only, for browser checks to set up scenes. Why: there is no other way to reach the engine from a test page.

@@ -1,18 +1,30 @@
 import { ELEMENT_COLOR, type Element, type Zanpakuto } from "./zanpakuto";
 import { bodyRects, defaultLook, type Look } from "./look";
+import { iconRects } from "./icons";
 
 export const TS = 16;
 export const WW = 900;
 export const WH = 260;
 
 const AIR = 0, DIRT = 1, GRASS = 2, STONE = 3, LOG = 4, LEAF = 5, SHARD = 6, CRYSTAL = 7, SEKKI = 8, PLANK = 9, SHRINE = 10, TORCH = 11,
-  SAND = 12, SANDSTONE = 13, SNOW = 14, ICE = 15, HEART = 16, CHEST = 17, QUARTZ = 18, PINE = 19, DARK = 20, SAKURA = 21, LANTERN = 22, BRICK = 23;
-const SOLID = new Set([DIRT, GRASS, STONE, SHARD, CRYSTAL, SEKKI, PLANK, SAND, SANDSTONE, SNOW, ICE, DARK, BRICK]);
+  SAND = 12, SANDSTONE = 13, SNOW = 14, ICE = 15, HEART = 16, CHEST = 17, QUARTZ = 18, PINE = 19, DARK = 20, SAKURA = 21, LANTERN = 22, BRICK = 23,
+  BENCH = 24, FURNACE = 25, GLASS = 26, SANDBRICK = 27, SNOWBRICK = 28, ICEBRICK = 29, CLAYBRICK = 30, DEEPBRICK = 31, IRONBLOCK = 32, SHARDBLOCK = 33, CRYSTALBLOCK = 34,
+  ROOFTILE = 35, SHOJI = 36, QUARTZBLOCK = 37, PLATFORM = 38, FENCE = 39, DOOR = 40, IRONDOOR = 41, SHOJIDOOR = 42, BED = 43, CAMPFIRE = 44, BOOKSHELF = 45, PAPERLAMP = 46;
+const SOLID = new Set([DIRT, GRASS, STONE, SHARD, CRYSTAL, SEKKI, PLANK, SAND, SANDSTONE, SNOW, ICE, DARK, BRICK,
+  GLASS, SANDBRICK, SNOWBRICK, ICEBRICK, CLAYBRICK, DEEPBRICK, IRONBLOCK, SHARDBLOCK, CRYSTALBLOCK, ROOFTILE, SHOJI, QUARTZBLOCK, DOOR, IRONDOOR, SHOJIDOOR]);
+const DOORS = new Set([DOOR, IRONDOOR, SHOJIDOOR]);
+type ToolKind = "pick" | "axe" | "shovel";
+/** Which tool suits a block; anything not listed is pickaxe work. */
+const TOOL_CLASS: Record<number, ToolKind> = {};
+for (const t of [LOG, LEAF, PLANK, CHEST, QUARTZ, PINE, SAKURA, BENCH, SHOJI, PLATFORM, FENCE, DOOR, SHOJIDOOR, BED, CAMPFIRE, BOOKSHELF]) TOOL_CLASS[t] = "axe";
+for (const t of [DIRT, GRASS, SAND, SNOW]) TOOL_CLASS[t] = "shovel";
 const FOLIAGE = new Set([LEAF, PINE, SAKURA]);
-const HARD: Record<number, number> = { 1: 0.25, 2: 0.3, 3: 0.6, 4: 0.5, 5: 0.08, 6: 1, 7: 1.6, 8: 2.6, 9: 0.35, 10: 0.5, 11: 0.05, 12: 0.2, 13: 0.5, 14: 0.2, 15: 0.45, 16: 0.6, 17: 0.4, 18: 0.5, 19: 0.08, 20: 0.9, 21: 0.08, 22: 0.1, 23: 0.7 };
+const HARD: Record<number, number> = { 1: 0.25, 2: 0.3, 3: 0.6, 4: 0.5, 5: 0.08, 6: 1, 7: 1.6, 8: 2.6, 9: 0.35, 10: 0.5, 11: 0.05, 12: 0.2, 13: 0.5, 14: 0.2, 15: 0.45, 16: 0.6, 17: 0.4, 18: 0.5, 19: 0.08, 20: 0.9, 21: 0.08, 22: 0.1, 23: 0.7, 24: 0.4, 25: 0.7, 26: 0.15, 27: 0.6, 28: 0.3, 29: 0.45, 30: 0.7, 31: 0.9, 32: 1.2, 33: 0.8, 34: 1, 35: 0.6, 36: 0.2, 37: 0.6, 38: 0.15, 39: 0.2, 40: 0.4, 41: 1.2, 42: 0.25, 43: 0.3, 44: 0.3, 45: 0.35, 46: 0.1 };
 const TILE_COLOR: Record<number, string> = {
   1: "#6b4428", 2: "#6b4428", 3: "#6c6f78", 4: "#5a3a22", 5: "#2f7a3a", 6: "#5d6470", 7: "#3b3550", 8: "#24222c", 9: "#a8743f",
   12: "#e6e2d6", 13: "#b3ac9b", 14: "#eef4fa", 15: "#9fd3ee", 18: "#cfd3da", 19: "#1f5a45", 20: "#2c2838", 21: "#f3a6c8", 23: "#8b8f9a",
+  24: "#a8743f", 25: "#7c8089", 26: "#bfe9f5", 27: "#d8cfae", 28: "#e6eef6", 29: "#9fd3ee", 30: "#b5533c", 31: "#3a3550", 32: "#c3c9d4", 33: "#3aa9d8", 34: "#a070e8",
+  35: "#3d5a78", 36: "#f1ead8", 37: "#e4e7ee", 38: "#a8743f", 39: "#a8743f", 40: "#a8743f", 41: "#c3c9d4", 42: "#f1ead8", 43: "#8a2638", 44: "#ff8a2b", 45: "#a8743f", 46: "#d7263d",
 };
 const WALL_COLOR: Record<number, string> = { 1: "#3a2616", 2: "#2d2f37", 3: "#5c3d22", 4: "#6a6557", 5: "#17141f" };
 
@@ -23,28 +35,65 @@ function tint(hex: string, f: number) {
 }
 const SHADES: Record<number, string[]> = {};
 for (const k of Object.keys(TILE_COLOR)) { const col = TILE_COLOR[Number(k)] ?? "#f0f"; SHADES[Number(k)] = [tint(col, 0.9), col, tint(col, 1.07)]; }
-const MINI: Record<number, number[]> = { 2: [88, 185, 71], 6: [95, 212, 255], 7: [198, 155, 255], 10: [230, 30, 60], 11: [255, 190, 60], 16: [255, 93, 143], 17: [230, 190, 80], 22: [120, 230, 255] };
+const MINI: Record<number, number[]> = { 2: [88, 185, 71], 6: [95, 212, 255], 7: [198, 155, 255], 10: [230, 30, 60], 11: [255, 190, 60], 16: [255, 93, 143], 17: [230, 190, 80], 22: [120, 230, 255], 44: [255, 138, 43], 46: [255, 196, 90] };
 for (const k of Object.keys(TILE_COLOR)) { const n = parseInt((TILE_COLOR[Number(k)] ?? "#000").slice(1), 16); if (!MINI[Number(k)]) MINI[Number(k)] = [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 
-export type Item = "dirt" | "stone" | "wood" | "planks" | "torch" | "shrine" | "shard" | "crystal" | "mask" | "core" | "sekki" | "sand" | "snow" | "bait" | "hogyoku" | "lantern" | "brick" | "elixir" | "candy";
+export const ITEMS = ["dirt", "stone", "wood", "planks", "torch", "shrine", "shard", "crystal", "mask", "core", "sekki", "sand", "snow", "bait", "hogyoku", "lantern", "brick", "elixir", "candy",
+  "coal", "iron", "ironbar", "clay", "sandstone", "ice", "deepstone", "quartz", "glass", "sandbrick", "snowbrick", "icebrick", "claybrick", "deepbrick", "ironblock", "shardblock", "crystalblock",
+  "rooftile", "shoji", "quartzblock", "platform", "fence", "bench", "furnace", "bed", "campfire", "bookshelf", "paperlamp", "door", "irondoor", "shojidoor", "bomb",
+  "pick_stone", "pick_iron", "pick_reishi", "pick_crystal", "axe_stone", "axe_iron", "axe_reishi", "shovel_stone", "shovel_iron", "shovel_reishi"] as const;
+export type Item = (typeof ITEMS)[number];
 export const ITEM_NAME: Record<Item, string> = {
   dirt: "Dirt", stone: "Stone", wood: "Wood", planks: "Planks", torch: "Torch", shrine: "Zanpakuto Shrine",
   shard: "Reishi Shard", crystal: "Spirit Crystal", mask: "Hollow Mask Fragment", core: "Menos Core", sekki: "Sekkiseki",
   sand: "White Sand", snow: "Snow", bait: "Hollow Bait", hogyoku: "Hogyoku Fragment",
   lantern: "Reishi Lantern", brick: "Stone Brick", elixir: "Healing Elixir", candy: "Soul Candy",
+  coal: "Coal", iron: "Iron Ore", ironbar: "Iron Bar", clay: "Clay", sandstone: "Sandstone", ice: "Ice", deepstone: "Deepstone", quartz: "Quartz",
+  glass: "Glass", sandbrick: "Sandstone Brick", snowbrick: "Snow Brick", icebrick: "Ice Brick", claybrick: "Red Brick", deepbrick: "Deepstone Brick", ironblock: "Iron Plating",
+  shardblock: "Reishi Block", crystalblock: "Crystal Block", rooftile: "Roof Tile", shoji: "Shoji Wall", quartzblock: "Quartz Pillar", platform: "Wood Platform", fence: "Fence",
+  bench: "Workbench", furnace: "Furnace", bed: "Futon", campfire: "Campfire", bookshelf: "Bookshelf", paperlamp: "Paper Lantern",
+  door: "Wooden Door", irondoor: "Iron Door", shojidoor: "Shoji Door", bomb: "Kido Bomb",
+  pick_stone: "Stone Pickaxe", pick_iron: "Iron Pickaxe", pick_reishi: "Reishi Pickaxe", pick_crystal: "Crystal Pickaxe",
+  axe_stone: "Stone Axe", axe_iron: "Iron Axe", axe_reishi: "Reishi Axe", shovel_stone: "Stone Shovel", shovel_iron: "Iron Shovel", shovel_reishi: "Reishi Shovel",
 };
 export const ITEM_COLOR: Record<Item, string> = {
   dirt: "#6b4428", stone: "#6c6f78", wood: "#5a3a22", planks: "#a8743f", torch: "#ffb02b", shrine: "#c8102e",
   shard: "#5fd4ff", crystal: "#c69bff", mask: "#f5f5f5", core: "#ff2b4a", sekki: "#3a3846",
   sand: "#e6e2d6", snow: "#eef4fa", bait: "#ff7a2b", hogyoku: "#7b5cff",
   lantern: "#7fe6ff", brick: "#8b8f9a", elixir: "#ff5d8f", candy: "#7dffa0",
+  coal: "#2b2b33", iron: "#8a7a70", ironbar: "#c3c9d4", clay: "#b98a78", sandstone: "#b3ac9b", ice: "#9fd3ee", deepstone: "#2c2838", quartz: "#e4e7ee",
+  glass: "#bfe9f5", sandbrick: "#d8cfae", snowbrick: "#e6eef6", icebrick: "#9fd3ee", claybrick: "#b5533c", deepbrick: "#3a3550", ironblock: "#c3c9d4",
+  shardblock: "#3aa9d8", crystalblock: "#a070e8", rooftile: "#3d5a78", shoji: "#f1ead8", quartzblock: "#e4e7ee", platform: "#a8743f", fence: "#a8743f",
+  bench: "#a8743f", furnace: "#7c8089", bed: "#8a2638", campfire: "#ff8a2b", bookshelf: "#a8743f", paperlamp: "#d7263d",
+  door: "#a8743f", irondoor: "#c3c9d4", shojidoor: "#f1ead8", bomb: "#2f3340",
+  pick_stone: "#9aa3b0", pick_iron: "#dfe3ea", pick_reishi: "#5fd4ff", pick_crystal: "#c69bff",
+  axe_stone: "#9aa3b0", axe_iron: "#dfe3ea", axe_reishi: "#5fd4ff", shovel_stone: "#9aa3b0", shovel_iron: "#dfe3ea", shovel_reishi: "#5fd4ff",
 };
-const DROP: Record<number, Item> = { 1: "dirt", 2: "dirt", 3: "stone", 4: "wood", 6: "shard", 7: "crystal", 8: "sekki", 9: "planks", 10: "shrine", 11: "torch", 12: "sand", 13: "stone", 14: "snow", 15: "snow", 18: "wood", 20: "stone", 22: "lantern", 23: "brick" };
-const PLACE: Partial<Record<Item, number>> = { dirt: DIRT, stone: STONE, planks: PLANK, torch: TORCH, shrine: SHRINE, sekki: SEKKI, sand: SAND, snow: SNOW, lantern: LANTERN, brick: BRICK };
+export interface Tool { kind: ToolKind; power: number; tier: number; all?: boolean }
+/** Tools dig their own kind of block `power` times faster than the starting Soul Pick, and other blocks at half speed. */
+export const TOOLS: Partial<Record<Item, Tool>> = {
+  pick_stone: { kind: "pick", power: 1.6, tier: 1 }, pick_iron: { kind: "pick", power: 2.4, tier: 2 }, pick_reishi: { kind: "pick", power: 3.4, tier: 3 }, pick_crystal: { kind: "pick", power: 5, tier: 4 },
+  axe_stone: { kind: "axe", power: 2, tier: 1 }, axe_iron: { kind: "axe", power: 3.5, tier: 2 }, axe_reishi: { kind: "axe", power: 5, tier: 3 },
+  shovel_stone: { kind: "shovel", power: 2, tier: 1 }, shovel_iron: { kind: "shovel", power: 3.5, tier: 2 }, shovel_reishi: { kind: "shovel", power: 5, tier: 3 },
+};
+const SOUL_PICK: Tool = { kind: "pick", power: 1, tier: 0, all: true };
+export const toolOf = (s: Slot | null | undefined): Tool | undefined => (s === "pick" ? SOUL_PICK : s && s !== "sword" ? TOOLS[s] : undefined);
+export type Station = "bench" | "furnace" | "shrine";
+export const STATION_NAME: Record<Station, string> = { bench: "Workbench", furnace: "Furnace", shrine: "Zanpakuto Shrine" };
+const DROP: Record<number, Item> = { 1: "dirt", 2: "dirt", 3: "stone", 4: "wood", 6: "shard", 7: "crystal", 8: "sekki", 9: "planks", 10: "shrine", 11: "torch", 12: "sand", 13: "sandstone", 14: "snow", 15: "ice", 18: "quartz", 20: "deepstone", 22: "lantern", 23: "brick",
+  24: "bench", 25: "furnace", 26: "glass", 27: "sandbrick", 28: "snowbrick", 29: "icebrick", 30: "claybrick", 31: "deepbrick", 32: "ironblock", 33: "shardblock", 34: "crystalblock",
+  35: "rooftile", 36: "shoji", 37: "quartzblock", 38: "platform", 39: "fence", 40: "door", 41: "irondoor", 42: "shojidoor", 43: "bed", 44: "campfire", 45: "bookshelf", 46: "paperlamp" };
+/** Tiles drawn from their item's pixel art. */
+const TILE_ART: Record<number, Item> = {};
+for (let t = BENCH; t <= PAPERLAMP; t++) { const it = DROP[t]; if (it && !DOORS.has(t)) TILE_ART[t] = it; }
+const PLACE: Partial<Record<Item, number>> = { dirt: DIRT, stone: STONE, planks: PLANK, torch: TORCH, shrine: SHRINE, sekki: SEKKI, sand: SAND, snow: SNOW, lantern: LANTERN, brick: BRICK,
+  sandstone: SANDSTONE, ice: ICE, deepstone: DARK, glass: GLASS, sandbrick: SANDBRICK, snowbrick: SNOWBRICK, icebrick: ICEBRICK, claybrick: CLAYBRICK, deepbrick: DEEPBRICK, ironblock: IRONBLOCK,
+  shardblock: SHARDBLOCK, crystalblock: CRYSTALBLOCK, rooftile: ROOFTILE, shoji: SHOJI, quartzblock: QUARTZBLOCK, platform: PLATFORM, fence: FENCE, bench: BENCH, furnace: FURNACE,
+  bed: BED, campfire: CAMPFIRE, bookshelf: BOOKSHELF, paperlamp: PAPERLAMP, door: DOOR, irondoor: IRONDOOR, shojidoor: SHOJIDOOR };
 
 export type Slot = "sword" | "pick" | Item;
 export const ITEM_DESC: Record<Slot, string> = {
-  sword: "Your zanpakuto. Click to slash; three hits make a combo.", pick: "Digs blocks, trees, chests and Soul Hearts.",
+  sword: "Your zanpakuto. Click to slash; three hits make a combo.", pick: "Digs anything at a steady pace. Crafted pickaxes, axes and shovels are faster at their own job.",
   dirt: "A block you can place.", stone: "A sturdy block you can place.", wood: "Turn it into planks and torches.", planks: "A building block.",
   torch: "Place it to light up the dark.", shrine: "Place it, then stand near it to forge abilities.",
   shard: "Blue ore from caves. Used for most abilities.", crystal: "Purple ore from deep below. Used for strong abilities.",
@@ -53,21 +102,35 @@ export const ITEM_DESC: Record<Slot, string> = {
   bait: "Use at night to summon the Vasto Lorde.", hogyoku: "Left behind by the Vasto Lorde. Unlocks your final technique.",
   lantern: "A bright light that reaches further than a torch.", brick: "A tough, tidy building block.",
   elixir: "Click to drink: restores 60 life.", candy: "Click to eat: refills your reiatsu.",
+  coal: "Sometimes falls out of stone. Fuel for torches, bars and bombs.", iron: "Sometimes falls out of stone, more often from Deepstone. Smelt it into bars.",
+  ironbar: "Smelted at a Furnace. Makes strong tools.", clay: "Sometimes found when digging dirt. Fire it into bricks and roof tiles.",
+  sandstone: "Hard-packed sand from under Hueco Mundo.", ice: "Clear ice from the Frozen Peaks.", deepstone: "Dark stone from far below.", quartz: "Cut from the white trees of Hueco Mundo.",
+  glass: "A see-through block, smelted from sand.", sandbrick: "A warm desert building block.", snowbrick: "A bright building block.", icebrick: "A frosty building block.",
+  claybrick: "A classic red building block.", deepbrick: "A dark, heavy building block.", ironblock: "Riveted metal plating.",
+  shardblock: "A softly glowing blue block.", crystalblock: "A softly glowing purple block.", rooftile: "Blue-grey tiles for Seireitei roofs.", shoji: "A light paper wall.",
+  quartzblock: "A white fluted pillar.", platform: "Jump up through it, stand on it, hold S to drop down.", fence: "A decorative fence you can walk past.",
+  bench: "Place it, then stand near it to craft tools, doors and blocks.", furnace: "Place it, then stand near it to smelt bars, glass and bricks.",
+  bed: "Place it to make that spot your respawn point.", campfire: "Lights the area and heals you while you stand close.", bookshelf: "Makes a room feel lived in.",
+  paperlamp: "A warm hanging light.", door: "Opens for you, keeps Hollows out. Two blocks tall.", irondoor: "A heavy door that opens only for you.", shojidoor: "A sliding paper door.",
+  bomb: "Click to throw. Blows up blocks and Hollows.",
+  pick_stone: "Mines stone and ore faster than the Soul Pick.", pick_iron: "Mines stone and ore much faster.", pick_reishi: "Very fast, and can break Sekkiseki.", pick_crystal: "The fastest pickaxe there is.",
+  axe_stone: "Chops trees and wooden things twice as fast.", axe_iron: "Chops trees and wooden things very fast.", axe_reishi: "Fells a tree in a blink.",
+  shovel_stone: "Digs dirt, sand and snow twice as fast.", shovel_iron: "Digs dirt, sand and snow very fast.", shovel_reishi: "Tunnels through soft ground in a blink.",
 };
 export interface SaveData {
   v: 1; seed: number; wielder: string; diff: number[]; x: number; y: number; hp: number; rei: number; maxHp: number;
-  inv: Partial<Record<Item, number>>; hotbar: (Slot | null)[]; unlocked: AbilityId[]; time: number; day: number; look?: Look;
+  inv: Partial<Record<Item, number>>; hotbar: (Slot | null)[]; unlocked: AbilityId[]; time: number; day: number; look?: Look; spawn?: [number, number];
 }
 
 export type AbilityId = "shikai" | "wave" | "shunpo" | "byakurai" | "shakkaho" | "rikujo" | "kaido" | "bankai" | "hollow" | "final" | "pick2" | "armor" | "haori" | "edge1" | "edge2" | "edge3" | "charm";
-export type RecipeCat = "basics" | "gear" | "kido" | "zanpakuto";
+export type RecipeCat = "basics" | "tools" | "blocks" | "furniture" | "gear" | "kido" | "zanpakuto";
 export interface Recipe {
   id: string;
   cat: RecipeCat;
   name: string;
   desc: string;
   cost: Partial<Record<Item, number>>;
-  shrine: boolean;
+  station?: Station;
   requires?: AbilityId;
   ability?: AbilityId;
   item?: { item: Item; n: number };
@@ -75,31 +138,67 @@ export interface Recipe {
 
 export function recipes(z: Zanpakuto): Recipe[] {
   return [
-    { id: "planks", cat: "basics", name: "Planks ×4", desc: "Building material", cost: { wood: 1 }, shrine: false, item: { item: "planks", n: 4 } },
-    { id: "torch", cat: "basics", name: "Torch ×3", desc: "Lights up caves", cost: { wood: 1 }, shrine: false, item: { item: "torch", n: 3 } },
-    { id: "brick", cat: "basics", name: "Stone Brick ×4", desc: "A tough, tidy building block", cost: { stone: 2 }, shrine: false, item: { item: "brick", n: 4 } },
-    { id: "lantern", cat: "basics", name: "Reishi Lantern ×2", desc: "Much brighter than a torch", cost: { shard: 2, planks: 1 }, shrine: false, item: { item: "lantern", n: 2 } },
-    { id: "shrine", cat: "basics", name: "Zanpakuto Shrine", desc: "Place it to forge abilities", cost: { stone: 15, planks: 10 }, shrine: false, item: { item: "shrine", n: 1 } },
-    { id: "pick2", cat: "gear", name: "Reishi Pick", desc: "Passive: dig twice as fast", cost: { shard: 6, wood: 4 }, shrine: false, ability: "pick2" },
-    { id: "candy", cat: "gear", name: "Soul Candy ×2", desc: "Eat to refill your reiatsu", cost: { shard: 3 }, shrine: false, item: { item: "candy", n: 2 } },
-    { id: "elixir", cat: "gear", name: "Healing Elixir", desc: "Drink to restore 60 life", cost: { shard: 3, mask: 2 }, shrine: true, item: { item: "elixir", n: 1 } },
-    { id: "armor", cat: "gear", name: "Reinforced Shihakusho", desc: "Passive: take 25% less damage", cost: { shard: 12, mask: 5 }, shrine: true, ability: "armor" },
-    { id: "charm", cat: "gear", name: "Soul Charm", desc: "Passive: pull items from far away, heal faster", cost: { shard: 20, crystal: 4 }, shrine: true, ability: "charm" },
-    { id: "haori", cat: "gear", name: "Captain's Haori", desc: "Passive: take 45% less damage, faster reiatsu", cost: { crystal: 15, mask: 15 }, shrine: true, requires: "armor", ability: "haori" },
-    { id: "bait", cat: "gear", name: "Hollow Bait", desc: "Use at night to summon the Vasto Lorde", cost: { mask: 12, core: 1 }, shrine: true, item: { item: "bait", n: 1 } },
-    { id: "byakurai", cat: "kido", name: "Hado #4: Byakurai", desc: "[X] Piercing lightning beam", cost: { shard: 8, stone: 10 }, shrine: true, ability: "byakurai" },
-    { id: "shakkaho", cat: "kido", name: "Hado #31: Shakkaho", desc: "[Z] Exploding ball of red fire", cost: { shard: 14, mask: 5 }, shrine: true, ability: "shakkaho" },
-    { id: "kaido", cat: "kido", name: "Kaido", desc: "[H] Heal 40 health", cost: { shard: 12, mask: 4 }, shrine: true, ability: "kaido" },
-    { id: "shunpo", cat: "kido", name: "Shunpo", desc: "[Shift] Flash step toward your cursor", cost: { shard: 15, mask: 6 }, shrine: true, ability: "shunpo" },
-    { id: "rikujo", cat: "kido", name: "Bakudo #61: Rikujokoro", desc: "[C] Six rods of light bind enemies near your cursor", cost: { crystal: 6, shard: 10 }, shrine: true, ability: "rikujo" },
-    { id: "shikai", cat: "zanpakuto", name: `Shikai: ${z.blade}`, desc: "Passive: +50% sword damage, longer reach, elemental power", cost: { shard: 10, mask: 3 }, shrine: true, ability: "shikai" },
-    { id: "edge1", cat: "zanpakuto", name: "Tempered Edge I", desc: "Passive: +15% damage", cost: { shard: 12, stone: 20 }, shrine: true, requires: "shikai", ability: "edge1" },
-    { id: "edge2", cat: "zanpakuto", name: "Tempered Edge II", desc: "Passive: another +15% damage", cost: { crystal: 8, mask: 8 }, shrine: true, requires: "edge1", ability: "edge2" },
-    { id: "edge3", cat: "zanpakuto", name: "Tempered Edge III", desc: "Passive: another +15% damage", cost: { crystal: 20, core: 2 }, shrine: true, requires: "edge2", ability: "edge3" },
-    { id: "wave", cat: "zanpakuto", name: z.technique, desc: "[Q] Your zanpakuto's signature technique", cost: { crystal: 10, mask: 10 }, shrine: true, requires: "shikai", ability: "wave" },
-    { id: "hollow", cat: "zanpakuto", name: "Hollowfication", desc: "[V] Mask on for 15s: ×1.6 damage, infinite reiatsu", cost: { mask: 30, core: 1 }, shrine: true, requires: "shikai", ability: "hollow" },
-    { id: "bankai", cat: "zanpakuto", name: `Bankai: ${z.canon ? z.blade : "Awakened Asauchi"}`, desc: "[R] Toggle: ×2.5 damage, faster, drains reiatsu. +50 max reiatsu", cost: { crystal: 25, core: 3 }, shrine: true, requires: "wave", ability: "bankai" },
-    { id: "final", cat: "zanpakuto", name: `Final ${z.technique}`, desc: "[F] A world-splitting blast. Costs 80 reiatsu", cost: { hogyoku: 1, crystal: 30 }, shrine: true, requires: "bankai", ability: "final" },
+    { id: "planks", cat: "basics", name: "Planks ×4", desc: "Building material", cost: { wood: 1 }, item: { item: "planks", n: 4 } },
+    { id: "torch", cat: "basics", name: "Torch ×3", desc: "Lights up caves", cost: { wood: 1 }, item: { item: "torch", n: 3 } },
+    { id: "brick", cat: "basics", name: "Stone Brick ×4", desc: "A tough, tidy building block", cost: { stone: 2 }, item: { item: "brick", n: 4 } },
+    { id: "lantern", cat: "basics", name: "Reishi Lantern ×2", desc: "Much brighter than a torch", cost: { shard: 2, planks: 1 }, item: { item: "lantern", n: 2 } },
+    { id: "shrine", cat: "basics", name: "Zanpakuto Shrine", desc: "Place it to forge abilities", cost: { stone: 15, planks: 10 }, item: { item: "shrine", n: 1 } },
+    { id: "torch2", cat: "basics", name: "Torch ×8", desc: "Coal burns longer than bare wood", cost: { coal: 1, wood: 1 }, item: { item: "torch", n: 8 } },
+    { id: "bench", cat: "basics", name: "Workbench", desc: "Place it to craft tools, doors and blocks", cost: { planks: 8 }, item: { item: "bench", n: 1 } },
+    { id: "furnace", cat: "basics", name: "Furnace", desc: "Place it to smelt bars, glass and bricks", cost: { stone: 20 }, station: "bench", item: { item: "furnace", n: 1 } },
+    { id: "campfire", cat: "basics", name: "Campfire", desc: "Light, and healing while you stand close", cost: { wood: 4, coal: 1 }, item: { item: "campfire", n: 1 } },
+    { id: "ironbar", cat: "basics", name: "Iron Bar", desc: "Smelt ore into metal for strong tools", cost: { iron: 2, coal: 1 }, station: "furnace", item: { item: "ironbar", n: 1 } },
+    { id: "pick_stone", cat: "tools", name: "Stone Pickaxe", desc: "Mines stone and ore 1.6× faster", cost: { stone: 8, wood: 3 }, station: "bench", item: { item: "pick_stone", n: 1 } },
+    { id: "axe_stone", cat: "tools", name: "Stone Axe", desc: "Chops trees and wood 2× faster", cost: { stone: 6, wood: 3 }, station: "bench", item: { item: "axe_stone", n: 1 } },
+    { id: "shovel_stone", cat: "tools", name: "Stone Shovel", desc: "Digs dirt, sand and snow 2× faster", cost: { stone: 4, wood: 3 }, station: "bench", item: { item: "shovel_stone", n: 1 } },
+    { id: "pick_iron", cat: "tools", name: "Iron Pickaxe", desc: "Mines stone and ore 2.4× faster", cost: { ironbar: 5, wood: 3 }, station: "bench", item: { item: "pick_iron", n: 1 } },
+    { id: "axe_iron", cat: "tools", name: "Iron Axe", desc: "Chops trees and wood 3.5× faster", cost: { ironbar: 4, wood: 3 }, station: "bench", item: { item: "axe_iron", n: 1 } },
+    { id: "shovel_iron", cat: "tools", name: "Iron Shovel", desc: "Digs dirt, sand and snow 3.5× faster", cost: { ironbar: 3, wood: 3 }, station: "bench", item: { item: "shovel_iron", n: 1 } },
+    { id: "pick_reishi", cat: "tools", name: "Reishi Pickaxe", desc: "3.4× faster, and breaks Sekkiseki", cost: { shard: 12, ironbar: 3 }, station: "bench", item: { item: "pick_reishi", n: 1 } },
+    { id: "axe_reishi", cat: "tools", name: "Reishi Axe", desc: "Chops trees and wood 5× faster", cost: { shard: 10, ironbar: 2 }, station: "bench", item: { item: "axe_reishi", n: 1 } },
+    { id: "shovel_reishi", cat: "tools", name: "Reishi Shovel", desc: "Digs dirt, sand and snow 5× faster", cost: { shard: 8, ironbar: 2 }, station: "bench", item: { item: "shovel_reishi", n: 1 } },
+    { id: "pick_crystal", cat: "tools", name: "Crystal Pickaxe", desc: "The fastest pickaxe: 5× faster", cost: { crystal: 12, ironbar: 4 }, station: "shrine", item: { item: "pick_crystal", n: 1 } },
+    { id: "bomb", cat: "tools", name: "Kido Bomb ×3", desc: "Throw it to blow up blocks and Hollows", cost: { coal: 2, shard: 1 }, station: "bench", item: { item: "bomb", n: 3 } },
+    { id: "glass", cat: "blocks", name: "Glass ×2", desc: "A see-through block", cost: { sand: 2 }, station: "furnace", item: { item: "glass", n: 2 } },
+    { id: "claybrick", cat: "blocks", name: "Red Brick ×4", desc: "A classic red building block", cost: { clay: 2 }, station: "furnace", item: { item: "claybrick", n: 4 } },
+    { id: "rooftile", cat: "blocks", name: "Roof Tile ×4", desc: "Blue-grey Seireitei roofing", cost: { clay: 2, coal: 1 }, station: "furnace", item: { item: "rooftile", n: 4 } },
+    { id: "sandbrick", cat: "blocks", name: "Sandstone Brick ×4", desc: "A warm desert building block", cost: { sandstone: 2 }, station: "bench", item: { item: "sandbrick", n: 4 } },
+    { id: "snowbrick", cat: "blocks", name: "Snow Brick ×4", desc: "A bright building block", cost: { snow: 2 }, station: "bench", item: { item: "snowbrick", n: 4 } },
+    { id: "icebrick", cat: "blocks", name: "Ice Brick ×4", desc: "A frosty building block", cost: { ice: 2 }, station: "bench", item: { item: "icebrick", n: 4 } },
+    { id: "deepbrick", cat: "blocks", name: "Deepstone Brick ×4", desc: "A dark, heavy building block", cost: { deepstone: 2 }, station: "bench", item: { item: "deepbrick", n: 4 } },
+    { id: "quartzblock", cat: "blocks", name: "Quartz Pillar ×2", desc: "A white fluted pillar", cost: { quartz: 1 }, station: "bench", item: { item: "quartzblock", n: 2 } },
+    { id: "shoji", cat: "blocks", name: "Shoji Wall ×4", desc: "A light paper wall", cost: { planks: 1, wood: 1 }, station: "bench", item: { item: "shoji", n: 4 } },
+    { id: "ironblock", cat: "blocks", name: "Iron Plating ×2", desc: "Riveted metal plating", cost: { ironbar: 1 }, station: "bench", item: { item: "ironblock", n: 2 } },
+    { id: "shardblock", cat: "blocks", name: "Reishi Block", desc: "A softly glowing blue block", cost: { shard: 2 }, station: "bench", item: { item: "shardblock", n: 1 } },
+    { id: "crystalblock", cat: "blocks", name: "Crystal Block", desc: "A softly glowing purple block", cost: { crystal: 2 }, station: "bench", item: { item: "crystalblock", n: 1 } },
+    { id: "platform", cat: "blocks", name: "Wood Platform ×4", desc: "Jump up through it, hold S to drop down", cost: { planks: 1 }, station: "bench", item: { item: "platform", n: 4 } },
+    { id: "fence", cat: "furniture", name: "Fence ×4", desc: "A decorative fence", cost: { planks: 1 }, station: "bench", item: { item: "fence", n: 4 } },
+    { id: "door", cat: "furniture", name: "Wooden Door", desc: "Opens for you, keeps Hollows out", cost: { planks: 6 }, station: "bench", item: { item: "door", n: 1 } },
+    { id: "shojidoor", cat: "furniture", name: "Shoji Door", desc: "A sliding paper door", cost: { planks: 3, wood: 2 }, station: "bench", item: { item: "shojidoor", n: 1 } },
+    { id: "irondoor", cat: "furniture", name: "Iron Door", desc: "A heavy door that opens only for you", cost: { ironbar: 4 }, station: "bench", item: { item: "irondoor", n: 1 } },
+    { id: "bed", cat: "furniture", name: "Futon", desc: "Place it to move your respawn point", cost: { planks: 6, snow: 4 }, station: "bench", item: { item: "bed", n: 1 } },
+    { id: "bookshelf", cat: "furniture", name: "Bookshelf", desc: "Makes a room feel lived in", cost: { planks: 6 }, station: "bench", item: { item: "bookshelf", n: 1 } },
+    { id: "paperlamp", cat: "furniture", name: "Paper Lantern ×2", desc: "A warm hanging light", cost: { planks: 1, torch: 1 }, station: "bench", item: { item: "paperlamp", n: 2 } },
+    { id: "pick2", cat: "gear", name: "Digger's Gloves", desc: "Passive: every tool digs twice as fast", cost: { shard: 6, wood: 4 }, ability: "pick2" },
+    { id: "candy", cat: "gear", name: "Soul Candy ×2", desc: "Eat to refill your reiatsu", cost: { shard: 3 }, item: { item: "candy", n: 2 } },
+    { id: "elixir", cat: "gear", name: "Healing Elixir", desc: "Drink to restore 60 life", cost: { shard: 3, mask: 2 }, station: "shrine", item: { item: "elixir", n: 1 } },
+    { id: "armor", cat: "gear", name: "Reinforced Shihakusho", desc: "Passive: take 25% less damage", cost: { shard: 12, mask: 5 }, station: "shrine", ability: "armor" },
+    { id: "charm", cat: "gear", name: "Soul Charm", desc: "Passive: pull items from far away, heal faster", cost: { shard: 20, crystal: 4 }, station: "shrine", ability: "charm" },
+    { id: "haori", cat: "gear", name: "Captain's Haori", desc: "Passive: take 45% less damage, faster reiatsu", cost: { crystal: 15, mask: 15 }, station: "shrine", requires: "armor", ability: "haori" },
+    { id: "bait", cat: "gear", name: "Hollow Bait", desc: "Use at night to summon the Vasto Lorde", cost: { mask: 12, core: 1 }, station: "shrine", item: { item: "bait", n: 1 } },
+    { id: "byakurai", cat: "kido", name: "Hado #4: Byakurai", desc: "[X] Piercing lightning beam", cost: { shard: 8, stone: 10 }, station: "shrine", ability: "byakurai" },
+    { id: "shakkaho", cat: "kido", name: "Hado #31: Shakkaho", desc: "[Z] Exploding ball of red fire", cost: { shard: 14, mask: 5 }, station: "shrine", ability: "shakkaho" },
+    { id: "kaido", cat: "kido", name: "Kaido", desc: "[H] Heal 40 health", cost: { shard: 12, mask: 4 }, station: "shrine", ability: "kaido" },
+    { id: "shunpo", cat: "kido", name: "Shunpo", desc: "[Shift] Flash step toward your cursor", cost: { shard: 15, mask: 6 }, station: "shrine", ability: "shunpo" },
+    { id: "rikujo", cat: "kido", name: "Bakudo #61: Rikujokoro", desc: "[C] Six rods of light bind enemies near your cursor", cost: { crystal: 6, shard: 10 }, station: "shrine", ability: "rikujo" },
+    { id: "shikai", cat: "zanpakuto", name: `Shikai: ${z.blade}`, desc: "Passive: +50% sword damage, longer reach, elemental power", cost: { shard: 10, mask: 3 }, station: "shrine", ability: "shikai" },
+    { id: "edge1", cat: "zanpakuto", name: "Tempered Edge I", desc: "Passive: +15% damage", cost: { shard: 12, stone: 20 }, station: "shrine", requires: "shikai", ability: "edge1" },
+    { id: "edge2", cat: "zanpakuto", name: "Tempered Edge II", desc: "Passive: another +15% damage", cost: { crystal: 8, mask: 8 }, station: "shrine", requires: "edge1", ability: "edge2" },
+    { id: "edge3", cat: "zanpakuto", name: "Tempered Edge III", desc: "Passive: another +15% damage", cost: { crystal: 20, core: 2 }, station: "shrine", requires: "edge2", ability: "edge3" },
+    { id: "wave", cat: "zanpakuto", name: z.technique, desc: "[Q] Your zanpakuto's signature technique", cost: { crystal: 10, mask: 10 }, station: "shrine", requires: "shikai", ability: "wave" },
+    { id: "hollow", cat: "zanpakuto", name: "Hollowfication", desc: "[V] Mask on for 15s: ×1.6 damage, infinite reiatsu", cost: { mask: 30, core: 1 }, station: "shrine", requires: "shikai", ability: "hollow" },
+    { id: "bankai", cat: "zanpakuto", name: `Bankai: ${z.canon ? z.blade : "Awakened Asauchi"}`, desc: "[R] Toggle: ×2.5 damage, faster, drains reiatsu. +50 max reiatsu", cost: { crystal: 25, core: 3 }, station: "shrine", requires: "wave", ability: "bankai" },
+    { id: "final", cat: "zanpakuto", name: `Final ${z.technique}`, desc: "[F] A world-splitting blast. Costs 80 reiatsu", cost: { hogyoku: 1, crystal: 30 }, station: "shrine", requires: "bankai", ability: "final" },
   ];
 }
 
@@ -127,7 +226,7 @@ const WAVE: Record<Element, { n: number; spread: number; r: number; speed: numbe
 
 interface Body { x: number; y: number; vx: number; vy: number; w: number; h: number; ground: boolean }
 interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number; aggro: boolean; lost: number; look: number; wdir: number; wt: number }
-interface Proj { x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam"; elemental: boolean }
+interface Proj { x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam"; elemental: boolean; bomb: boolean }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
 interface Drop { x: number; y: number; vy: number; item: Item; n: number }
 interface FloatText { x: number; y: number; life: number; text: string; color: string }
@@ -188,7 +287,7 @@ export interface Snapshot {
   hp: number; maxHp: number; rei: number; maxRei: number;
   inv: Record<Item, number>; sel: number; unlocked: AbilityId[];
   cds: Record<string, number>; bankai: boolean; hollow: number;
-  time: string; night: boolean; nearShrine: boolean; depth: number; log: string[];
+  time: string; night: boolean; nearShrine: boolean; near: Record<Station, boolean>; depth: number; log: string[];
   day: number; place: string; invasion: boolean; muted: boolean;
   boss: { hp: number; max: number } | null;
   hotbar: (Slot | null)[]; pickups: { item: Item; n: number }[];
@@ -202,7 +301,9 @@ export class Game {
   z: Zanpakuto;
   p: Player;
   spawn = { x: 0, y: 0 };
-  inv: Record<Item, number> = { dirt: 0, stone: 0, wood: 0, planks: 0, torch: 10, shrine: 0, shard: 0, crystal: 0, mask: 0, core: 0, sekki: 0, sand: 0, snow: 0, bait: 0, hogyoku: 0, lantern: 0, brick: 0, elixir: 0, candy: 0 };
+  inv: Record<Item, number> = { ...(Object.fromEntries(ITEMS.map((i) => [i, 0])) as Record<Item, number>), torch: 10 };
+  warm = false;
+  bedSet = false;
   sel = 0;
   unlocked = new Set<AbilityId>();
   cds: Record<string, number> = {};
@@ -379,7 +480,7 @@ export class Game {
   hits(b: Body) {
     const x0 = Math.floor(b.x / TS), x1 = Math.floor((b.x + b.w - 0.01) / TS);
     const y0 = Math.floor(b.y / TS), y1 = Math.floor((b.y + b.h - 0.01) / TS);
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (this.solid(x, y)) return true;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = this.get(x, y); if (SOLID.has(t) && !(b === this.p && DOORS.has(t))) return true; }
     return false;
   }
   move(b: Body, dt: number, step = true) {
@@ -404,6 +505,13 @@ export class Game {
         if (b.vy > 0) { b.y = Math.floor((b.y + b.h) / TS) * TS - b.h - 0.01; b.ground = true; }
         else b.y = (Math.floor(b.y / TS) + 1) * TS + 0.01;
         b.vy = 0;
+      } else if (b.vy >= 0 && !(b === this.p && (this.keys.has("s") || this.keys.has("arrowdown")))) {
+        // platforms: land on them from above only
+        const row = Math.floor((b.y + b.h) / TS), before = b.y + b.h - b.vy * sdt;
+        if (before <= row * TS + 0.01) {
+          const xa = Math.floor(b.x / TS), xb = Math.floor((b.x + b.w - 0.01) / TS);
+          for (let x = xa; x <= xb; x++) if (this.get(x, row) === PLATFORM) { b.y = row * TS - b.h - 0.01; b.vy = 0; b.ground = true; break; }
+        }
       }
     }
     return wall;
@@ -415,7 +523,7 @@ export class Game {
   }
   text(x: number, y: number, text: string, color: string) { this.texts.push({ x: x + (Math.random() - 0.5) * 10, y, life: 0.8, text, color }); if (this.texts.length > 40) this.texts.shift(); }
   shoot(o: Pick<Proj, "x" | "y" | "vx" | "vy" | "dmg"> & Partial<Proj>) {
-    this.projs.push({ life: 1, friendly: true, color: "#fff", r: 6, pierce: true, hit: new Set(), explode: 0, home: false, shape: "orb", elemental: false, ...o });
+    this.projs.push({ life: 1, friendly: true, color: "#fff", r: 6, pierce: true, hit: new Set(), explode: 0, home: false, shape: "orb", elemental: false, bomb: false, ...o });
   }
   mult() {
     let m = 1;
@@ -520,12 +628,14 @@ export class Game {
   }
 
   craft(rc: Recipe, times = 1) {
-    if (rc.shrine && !this.nearShrine()) return this.say("Stand near a Zanpakuto Shrine.");
+    if (rc.station && !this.nearStation(rc.station)) return this.say(`Stand near a ${STATION_NAME[rc.station]}.`);
+    const isTool = !!rc.item && !!TOOLS[rc.item.item];
+    if (rc.item && isTool && this.inv[rc.item.item] > 0) return this.say("You already have that tool.");
     if (rc.requires && !this.unlocked.has(rc.requires)) return;
     if (rc.ability && this.unlocked.has(rc.ability)) return;
     const cost = Object.entries(rc.cost) as [Item, number][];
     let made = 0;
-    for (let i = 0; i < (rc.ability ? 1 : times); i++) {
+    for (let i = 0; i < (rc.ability || isTool ? 1 : times); i++) {
       if (cost.some(([k, v]) => this.inv[k] < v)) break;
       for (const [k, v] of cost) this.inv[k] -= v;
       if (rc.item) this.give(rc.item.item, rc.item.n);
@@ -538,10 +648,21 @@ export class Game {
     } else this.sfx.play("pick");
   }
 
-  nearShrine() {
+  nearTile(t: number) {
     const px = Math.floor((this.p.x + 6) / TS), py = Math.floor((this.p.y + 14) / TS);
-    for (let y = py - 5; y <= py + 5; y++) for (let x = px - 6; x <= px + 6; x++) if (this.get(x, y) === SHRINE) return true;
+    for (let y = py - 5; y <= py + 5; y++) for (let x = px - 6; x <= px + 6; x++) if (this.get(x, y) === t) return true;
     return false;
+  }
+  nearStation(st: Station) { return this.nearTile(st === "shrine" ? SHRINE : st === "bench" ? BENCH : FURNACE); }
+  nearShrine() { return this.nearTile(SHRINE); }
+  /** Break every breakable block around a blast. */
+  blast(x: number, y: number) {
+    const cx = Math.floor(x / TS), cy = Math.floor(y / TS);
+    for (let ty = cy - 2; ty <= cy + 2; ty++) for (let tx = cx - 2; tx <= cx + 2; tx++) {
+      if (Math.hypot(tx - cx, ty - cy) > 2.3 || tx < 0 || ty < 0 || tx >= WW || ty >= WH - 2) continue;
+      const t = this.get(tx, ty);
+      if (t !== AIR && t !== SEKKI && t !== SHRINE && t !== HEART && t !== CHEST) this.breakTile(tx, ty, t);
+    }
   }
   isNight() { return this.time > 0.75 || this.time < 0.25; }
   daylight() { const s = Math.sin((this.time - 0.25) * Math.PI * 2); return Math.max(0.12, Math.min(1, s * 2 + 0.6)); }
@@ -553,7 +674,7 @@ export class Game {
     this.inv[item] += n;
     const ex = this.pickups.find((q) => q.item === item);
     if (ex) { ex.n += n; ex.t = 2.5; } else { this.pickups.unshift({ item, n, t: 2.5 }); if (this.pickups.length > 6) this.pickups.pop(); }
-    if ((PLACE[item] !== undefined || item === "bait" || item === "elixir" || item === "candy") && !this.hotbar.includes(item)) { const i = this.hotbar.indexOf(null); if (i >= 0) this.hotbar[i] = item; }
+    if ((PLACE[item] !== undefined || TOOLS[item] || item === "bait" || item === "elixir" || item === "candy" || item === "bomb") && !this.hotbar.includes(item)) { const i = this.hotbar.indexOf(null); if (i >= 0) this.hotbar[i] = item; }
   }
   assign(i: number, s: Slot | null) {
     if (i < 0 || i >= this.hotbar.length) return;
@@ -583,7 +704,7 @@ export class Game {
     const maxRei = this.maxRei();
     if (this.bankai) { p.rei -= 4 * dt; if (p.rei <= 0) { p.rei = 0; this.bankai = false; this.say("Out of reiatsu: Bankai fades."); } }
     else p.rei = Math.min(maxRei, p.rei + 7 * (this.unlocked.has("haori") ? 1.5 : 1) * dt);
-    p.hp = Math.min(this.maxHp, p.hp + (this.unlocked.has("charm") ? 2 : 0.8) * dt);
+    p.hp = Math.min(this.maxHp, p.hp + ((this.unlocked.has("charm") ? 2 : 0.8) + (this.warm ? 2.5 : 0)) * dt);
 
     const speed = this.bankai ? 260 : 190;
     let dir = 0;
@@ -616,10 +737,11 @@ export class Game {
     this.craftT -= dt;
     if (this.craftT <= 0) {
       this.craftT = 1;
+      this.warm = this.nearTile(CAMPFIRE);
       for (const r of this.recs) {
         if (!r.ability || this.told.has(r.id) || this.unlocked.has(r.ability) || (r.requires && !this.unlocked.has(r.requires))) continue;
         if ((Object.entries(r.cost) as [Item, number][]).some(([k, v]) => this.inv[k] < v)) continue;
-        this.told.add(r.id); this.say(`You can now forge ${r.name}${r.shrine ? " at a shrine" : ""}.`);
+        this.told.add(r.id); this.say(`You can now forge ${r.name}${r.station === "shrine" ? " at a shrine" : ""}.`);
       }
     }
     p.anim += dt * Math.abs(p.vx) / 190;
@@ -652,6 +774,11 @@ export class Game {
           else { p.rei = maxRei; this.text(p.x + 6, p.y - 6, "reiatsu full", "#7dffa0"); }
           this.burst(p.x + 6, p.y + 12, 16, ITEM_COLOR[slot], 140, 0.6, 3, -80);
         }
+      } else if (slot === "bomb") {
+        if (click && this.inv.bomb > 0 && (this.cds["bomb"] ?? 0) <= 0) {
+          this.inv.bomb--; this.cds["bomb"] = 0.6; this.sfx.play("swing");
+          this.shoot({ x: p.x + 6, y: p.y + 8, vx: a.dx * 380, vy: a.dy * 380 - 80, life: 1.6, dmg: 40, color: "#ffb02b", r: 5, pierce: false, explode: 56, bomb: true });
+        }
       } else if (slot === "bait") {
         if (click && this.inv.bait > 0) {
           if (this.enemies.some((e) => e.kind === "boss")) this.say("The Vasto Lorde is already here.");
@@ -665,25 +792,34 @@ export class Game {
       } else {
         const tx = Math.floor(a.wx / TS), ty = Math.floor(a.wy / TS);
         const reach = Math.hypot(tx * TS + 8 - (p.x + 6), ty * TS + 8 - (p.y + 14)) < TS * 6.5;
-        if (reach && slot === "pick") {
+        const tool = toolOf(slot);
+        if (reach && tool) {
           const t = this.get(tx, ty);
-          if (t !== AIR && tx >= 0 && ty >= 0 && tx < WW && ty < WH - 2) {
+          if (t === SEKKI && tool.tier < 3) {
+            if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 4; this.say("Sekkiseki only yields to a Reishi Pickaxe or better."); }
+          } else if (t !== AIR && tx >= 0 && ty >= 0 && tx < WW && ty < WH - 2) {
             if (this.mine.x !== tx || this.mine.y !== ty) this.mine = { x: tx, y: ty, p: 0 };
-            this.mine.p += dt * (this.bankai ? 2 : 1) * (this.unlocked.has("pick2") ? 2 : 1) / (HARD[t] ?? 0.5);
+            const power = tool.all || tool.kind === (TOOL_CLASS[t] ?? "pick") ? tool.power : 0.5;
+            this.mine.p += dt * power * (this.bankai ? 2 : 1) * (this.unlocked.has("pick2") ? 2 : 1) / (HARD[t] ?? 0.5);
             if (Math.random() < 0.35) { this.parts.push({ x: tx * TS + 8, y: ty * TS + 8, vx: (Math.random() - 0.5) * 120, vy: -Math.random() * 120, life: 0.3, color: TILE_COLOR[t] ?? "#fff", s: 2, g: 300 }); this.sfx.play("mine"); }
             if (this.mine.p >= 1) this.breakTile(tx, ty, t);
           }
         } else if (reach && slot !== "pick") {
           const item = slot, tile = PLACE[item], cur = this.get(tx, ty);
-          if (tile !== undefined && this.inv[item] > 0 && (cur === AIR || FOLIAGE.has(cur))) {
+          const door = tile !== undefined && DOORS.has(tile), above = this.get(tx, ty - 1);
+          if (tile !== undefined && this.inv[item] > 0 && (cur === AIR || FOLIAGE.has(cur)) && (!door || above === AIR || FOLIAGE.has(above))) {
             const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => this.get(tx + dx, ty + dy) !== AIR) || (this.walls[ty * WW + tx] ?? 0) > 0;
             const over = (b: Body) => tx * TS < b.x + b.w && tx * TS + TS > b.x && ty * TS < b.y + b.h && ty * TS + TS > b.y;
-            if (near && !(SOLID.has(tile) && (over(p) || this.enemies.some(over)))) { this.set(tx, ty, tile); this.inv[item]--; this.sfx.play("break"); }
+            if (near && !(SOLID.has(tile) && ((!door && over(p)) || this.enemies.some(over)))) {
+              this.set(tx, ty, tile); this.inv[item]--; this.sfx.play("break");
+              if (door) this.set(tx, ty - 1, tile);
+              if (tile === BED) { this.spawn = { x: tx * TS + 2, y: (ty + 1) * TS - 28.1 }; this.bedSet = true; this.say("You will now return here when you fall."); }
+            }
           }
         }
       }
     }
-    if (!this.mouse.down || slot !== "pick") this.mine.p = Math.max(0, this.mine.p - dt * 2);
+    if (!this.mouse.down || !toolOf(slot)) this.mine.p = Math.max(0, this.mine.p - dt * 2);
 
     // sword hits
     if (p.swing > 0) {
@@ -710,10 +846,11 @@ export class Game {
         for (const e of this.enemies) { const d = Math.hypot(e.x + e.w / 2 - pr.x, e.y + e.h / 2 - pr.y); if (d < bd && !pr.hit.has(e)) { bd = d; best = e; } }
         if (best) { const sp = Math.hypot(pr.vx, pr.vy), dx = best.x + best.w / 2 - pr.x, dy = best.y + best.h / 2 - pr.y, l = Math.hypot(dx, dy) || 1; pr.vx += (dx / l * sp - pr.vx) * Math.min(1, dt * 7); pr.vy += (dy / l * sp - pr.vy) * Math.min(1, dt * 7); }
       }
+      if (pr.bomb) pr.vy += 700 * dt;
       pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
       if (!pr.pierce && this.solid(Math.floor(pr.x / TS), Math.floor(pr.y / TS))) {
         pr.life = 0;
-        if (pr.explode) this.explode(pr.x, pr.y, pr.explode, pr.dmg, pr.color, pr.friendly); else this.burst(pr.x, pr.y, 5, pr.color, 120, 0.3);
+        if (pr.explode) { this.explode(pr.x, pr.y, pr.explode, pr.dmg, pr.color, pr.friendly); if (pr.bomb) this.blast(pr.x, pr.y); } else this.burst(pr.x, pr.y, 5, pr.color, 120, 0.3);
         continue;
       }
       if (pr.friendly) {
@@ -721,7 +858,7 @@ export class Game {
           if (pr.hit.has(e)) continue;
           if (pr.x + pr.r > e.x && pr.x - pr.r < e.x + e.w && pr.y + pr.r > e.y && pr.y - pr.r < e.y + e.h) {
             pr.hit.add(e);
-            if (pr.explode) { this.explode(pr.x, pr.y, pr.explode, pr.dmg, pr.color, true); pr.life = 0; break; }
+            if (pr.explode) { this.explode(pr.x, pr.y, pr.explode, pr.dmg, pr.color, true); if (pr.bomb) this.blast(pr.x, pr.y); pr.life = 0; break; }
             this.hurtEnemy(e, pr.dmg, pr.vx, pr.elemental);
             if (!pr.pierce || pr.home) { pr.life = 0; break; }
           }
@@ -796,9 +933,18 @@ export class Game {
     }
     const d = DROP[t];
     if (d) this.drops.push({ x: px - 4, y: py - 4, vy: 0, item: d, n: 1 });
+    const luck = Math.random();
+    const extra: Item | null = t === STONE ? (luck < 0.1 ? "coal" : luck < 0.16 ? "iron" : null) : t === DARK ? (luck < 0.14 ? "iron" : luck < 0.24 ? "coal" : null) : (t === DIRT || t === GRASS) && luck < 0.08 ? "clay" : null;
+    if (extra) this.drops.push({ x: px + 3, y: py - 4, vy: -80, item: extra, n: 1 });
+    if (DOORS.has(t)) { // a door is two blocks: take its other half too
+      let n = 0;
+      for (let yy = ty + 1; this.get(tx, yy) === t; yy++) n++;
+      const other = n % 2 === 1 ? ty + 1 : ty - 1;
+      if (this.get(tx, other) === t) this.set(tx, other, AIR);
+    }
     if (t === LOG || t === QUARTZ) { // fell the tree above
       let yy = ty - 1;
-      while (this.get(tx, yy) === t) { this.set(tx, yy, AIR); this.drops.push({ x: px - 4, y: yy * TS, vy: 0, item: "wood", n: 1 }); yy--; }
+      while (this.get(tx, yy) === t) { this.set(tx, yy, AIR); this.drops.push({ x: px - 4, y: yy * TS, vy: 0, item: t === QUARTZ ? "quartz" : "wood", n: 1 }); yy--; }
       for (let y2 = yy - 4; y2 <= ty; y2++) for (let x2 = tx - 3; x2 <= tx + 3; x2++) {
         const q = this.get(x2, y2);
         if (FOLIAGE.has(q) || (t === QUARTZ && q === QUARTZ && x2 !== tx)) { this.set(x2, y2, AIR); if (Math.random() < 0.3) this.burst(x2 * TS + 8, y2 * TS + 8, 2, TILE_COLOR[q] ?? "#fff", 60, 0.8, 2, 120); }
@@ -970,6 +1116,7 @@ export class Game {
     return {
       v: 1, seed: this.seed, wielder: this.z.wielder, diff, x: Math.round(this.p.x), y: Math.round(this.p.y), hp: Math.round(this.p.hp), rei: Math.round(this.p.rei),
       maxHp: this.maxHp, inv: { ...this.inv }, hotbar: [...this.hotbar], unlocked: [...this.unlocked], time: this.time, day: this.day, look: this.look,
+      ...(this.bedSet ? { spawn: [Math.round(this.spawn.x), Math.round(this.spawn.y)] as [number, number] } : {}),
     };
   }
   load(s: SaveData) {
@@ -980,6 +1127,7 @@ export class Game {
     this.hotbar = this.hotbar.map((_, i) => s.hotbar[i] ?? null);
     this.unlocked = new Set(s.unlocked); this.time = s.time; this.day = s.day;
     if (s.look) this.look = s.look;
+    if (s.spawn) { this.spawn = { x: s.spawn[0], y: s.spawn[1] }; this.bedSet = true; }
     this.log = []; this.say(`Welcome back. Day ${this.day}.`);
   }
 
@@ -1116,7 +1264,7 @@ export class Game {
     // tiles
     for (let y = y0 - 9; y <= y1 + 9; y++) for (let x = x0 - 9; x <= x1 + 9; x++) {
       const t = this.get(x, y);
-      if (t === TORCH) lights.push([x + 0.5, y + 0.5, 9, 1]); else if (t === LANTERN) lights.push([x + 0.5, y + 0.5, 14, 1]); else if (t === HEART) lights.push([x + 0.5, y + 0.5, 4, 0.7]); else if (t === SHRINE) lights.push([x + 0.5, y + 0.5, 5, 0.7]);
+      if (t === TORCH) lights.push([x + 0.5, y + 0.5, 9, 1]); else if (t === LANTERN) lights.push([x + 0.5, y + 0.5, 14, 1]); else if (t === HEART) lights.push([x + 0.5, y + 0.5, 4, 0.7]); else if (t === SHRINE || t === FURNACE || t === SHARDBLOCK || t === CRYSTALBLOCK) lights.push([x + 0.5, y + 0.5, 5, 0.7]); else if (t === CAMPFIRE || t === PAPERLAMP) lights.push([x + 0.5, y + 0.5, 11, 1]);
       if (x < x0 || x > x1 || y < y0 || y > y1) continue;
       const px = x * TS, py = y * TS;
       const hh = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0;
@@ -1133,7 +1281,7 @@ export class Game {
       }
       if (t === AIR) { if (!w) { const b = this.get(x, y + 1); if (b === GRASS || b === SAND || b === SNOW) this.drawDecor(b, px, py, hh, now); } continue; }
       this.drawTile(t, x, y, px, py, hh, now);
-      if (t === SHARD || t === CRYSTAL || t === HEART || t === TORCH || t === SHRINE || t === LANTERN) glowTiles.push([px + 8, py + 8, t]);
+      if (t === SHARD || t === CRYSTAL || t === HEART || t === TORCH || t === SHRINE || t === LANTERN || t === CAMPFIRE || t === PAPERLAMP || t === FURNACE || t === SHARDBLOCK || t === CRYSTALBLOCK) glowTiles.push([px + 8, py + 8, t]);
     }
     // mining crack
     if (this.mine.p > 0 && this.mine.x >= 0) {
@@ -1184,6 +1332,10 @@ export class Game {
       const t = gt[2], gx = gt[0] ?? 0, gy = gt[1] ?? 0;
       if (t === LANTERN) this.glow(gx, gy, 58, "#7fe6ff", 0.36);
       else if (t === TORCH) this.glow(gx, gy - 3, 44 + Math.sin(now * 9 + gx) * 3, "#ff9a3a", 0.38);
+      else if (t === CAMPFIRE || t === PAPERLAMP) this.glow(gx, gy, 50 + (t === CAMPFIRE ? Math.sin(now * 9 + gx) * 4 : 0), "#ff9a3a", 0.36);
+      else if (t === FURNACE) this.glow(gx, gy, 20, "#ff7a2b", 0.3);
+      else if (t === SHARDBLOCK) this.glow(gx, gy, 18, "#5fd4ff", 0.22);
+      else if (t === CRYSTALBLOCK) this.glow(gx, gy, 18, "#c69bff", 0.24);
       else if (t === SHARD) this.glow(gx, gy, 15, "#5fd4ff", 0.22 + Math.sin(now * 2 + gx * 0.3) * 0.06);
       else if (t === CRYSTAL) this.glow(gx, gy, 16, "#c69bff", 0.25 + Math.sin(now * 2 + gy * 0.3) * 0.06);
       else if (t === HEART) this.glow(gx, gy, 26, "#ff5d8f", 0.45 + Math.sin(now * 3) * 0.12);
@@ -1243,7 +1395,7 @@ export class Game {
     c.globalAlpha = 1;
     // cursor tile highlight
     const a = this.aim(), slot = this.hotbar[this.sel];
-    if (slot && (slot === "pick" || (slot !== "sword" && PLACE[slot] !== undefined))) { c.strokeStyle = "rgba(255,255,255,0.7)"; c.lineWidth = 1; c.strokeRect(Math.floor(a.wx / TS) * TS + 0.5, Math.floor(a.wy / TS) * TS + 0.5, TS - 1, TS - 1); }
+    if (slot && (toolOf(slot) || (slot !== "sword" && slot !== "pick" && PLACE[slot] !== undefined))) { c.strokeStyle = "rgba(255,255,255,0.7)"; c.lineWidth = 1; c.strokeRect(Math.floor(a.wx / TS) * TS + 0.5, Math.floor(a.wy / TS) * TS + 0.5, TS - 1, TS - 1); }
     c.setTransform(1, 0, 0, 1, 0, 0);
     const W = this.canvas.width, H = this.canvas.height;
     const edge = (inner: number, color: string) => {
@@ -1258,7 +1410,13 @@ export class Game {
   }
 
   drawTile(t: number, x: number, y: number, px: number, py: number, h: number, now: number) {
-    const c = this.ctx;
+    const c = this.ctx, artItem = TILE_ART[t];
+    if (DOORS.has(t)) return this.drawDoor(t, x, y, px, py);
+    if (artItem && (!SOLID.has(t) || t === GLASS)) {
+      this.drawArt(artItem, px, py);
+      if (t === CAMPFIRE) { const f = Math.floor(now * 9 + h) % 3; c.fillStyle = "#ffe07a"; c.fillRect(px + 6 + f, py + 3 - f, 2, 2); c.fillStyle = "#ff8a2b"; c.fillRect(px + 9 - f, py + 2 + f, 1, 2); }
+      return;
+    }
     if (t === SHRINE) {
       c.fillStyle = "#c8102e"; c.fillRect(px + 1, py + 3, 14, 2); c.fillRect(px + 3, py + 3, 2, 13); c.fillRect(px + 11, py + 3, 2, 13); c.fillRect(px + 2, py + 7, 12, 2);
       c.fillStyle = "#16161a"; c.fillRect(px, py + 1, 16, 2); c.fillRect(px - 1, py, 2, 2); c.fillRect(px + 15, py, 2, 2);
@@ -1306,7 +1464,8 @@ export class Game {
     c.fillStyle = sh?.[h % 3] ?? "#f0f"; c.fillRect(px, py, TS + 0.5, TS + 0.5);
     c.fillStyle = "rgba(0,0,0,0.13)"; c.fillRect(px + ((h >> 3) % 11), py + ((h >> 7) % 11), 4, 3);
     c.fillStyle = "rgba(255,255,255,0.07)"; c.fillRect(px + ((h >> 11) % 12), py + ((h >> 15) % 12), 3, 2);
-    if (t === DIRT) { c.fillStyle = "rgba(0,0,0,0.2)"; c.fillRect(px + ((h >> 4) % 12), py + ((h >> 8) % 12), 2, 2); c.fillStyle = "rgba(255,220,170,0.14)"; c.fillRect(px + ((h >> 12) % 13), py + ((h >> 16) % 13), 2, 1); }
+    if (artItem) this.drawArt(artItem, px, py);
+    else if (t === DIRT) { c.fillStyle = "rgba(0,0,0,0.2)"; c.fillRect(px + ((h >> 4) % 12), py + ((h >> 8) % 12), 2, 2); c.fillStyle = "rgba(255,220,170,0.14)"; c.fillRect(px + ((h >> 12) % 13), py + ((h >> 16) % 13), 2, 1); }
     else if (t === STONE || t === DARK || t === SANDSTONE) { c.fillStyle = "rgba(0,0,0,0.16)"; c.fillRect(px + ((h >> 4) % 8), py + ((h >> 8) % 12) + 2, 7, 1); c.fillRect(px + ((h >> 4) % 8) + 6, py + ((h >> 8) % 12) + 2, 1, 3); }
     else if (t === SHARD) { c.fillStyle = "#2f9fd0"; c.fillRect(px + 2 + (h % 3), py + 3, 5, 5); c.fillRect(px + 9, py + 8 + ((h >> 2) % 3), 4, 4); c.fillStyle = "#5fd4ff"; c.fillRect(px + 3 + (h % 3), py + 3, 3, 4); c.fillRect(px + 10, py + 8 + ((h >> 2) % 3), 2, 3); c.fillStyle = "#e6fbff"; c.fillRect(px + 3 + (h % 3), py + 3, 1, 2); }
     else if (t === CRYSTAL) { c.fillStyle = "#8a55d8"; c.fillRect(px + 3, py + 4, 4, 8); c.fillRect(px + 9, py + 6, 4, 7); c.fillRect(px + 4, py + 2, 2, 2); c.fillStyle = "#c69bff"; c.fillRect(px + 4, py + 4, 2, 7); c.fillRect(px + 10, py + 7, 2, 5); c.fillStyle = "#f6ecff"; c.fillRect(px + 4, py + 4, 1, 3); c.fillRect(px + 10, py + 7, 1, 2); }
@@ -1330,6 +1489,26 @@ export class Game {
     if (!this.solid(x + 1, y)) c.fillRect(px + 15, py, 1, TS);
   }
 
+  drawArt(id: Slot, px: number, py: number, s = 1) {
+    const c = this.ctx, pad = s === 1 ? 0 : 0.2;
+    for (const q of iconRects(id)) { c.fillStyle = q[4] === "sword" ? "#d8dde6" : q[4]; c.fillRect(px + q[0] * s, py + q[1] * s, q[2] * s + pad, q[3] * s + pad); }
+  }
+  drawDoor(t: number, x: number, y: number, px: number, py: number) {
+    const c = this.ctx, p = this.p;
+    let n = 0;
+    for (let yy = y + 1; this.get(x, yy) === t; yy++) n++;
+    const top = n % 2 === 1, y0 = top ? py : py - TS;
+    const open = p.x + p.w > px - 8 && p.x < px + TS + 8 && p.y + p.h > y0 && p.y < y0 + TS * 2;
+    const [frame, panel, inset] = t === IRONDOOR ? ["#4a4f60", "#c3c9d4", "#8a92a2"] : t === SHOJIDOOR ? ["#5a3a22", "#8a5a2f", "#f1ead8"] : ["#4a2f1a", "#a8743f", "#7d5129"];
+    if (open) { c.fillStyle = frame; c.fillRect(px, py, 3, TS + 0.5); c.fillStyle = panel; c.fillRect(px + 1, py, 1, TS + 0.5); return; }
+    c.fillStyle = frame; c.fillRect(px + 4, py, 8, TS + 0.5);
+    c.fillStyle = panel; c.fillRect(px + 5, py + (top ? 1 : 0), 6, TS + 0.5 - 1);
+    c.fillStyle = inset; c.fillRect(px + 6, py + 3, 4, 10);
+    if (t === SHOJIDOOR) { c.fillStyle = panel; c.fillRect(px + 8, py + 3, 0.5, 10); c.fillRect(px + 6, py + 7.5, 4, 0.5); }
+    else if (t === IRONDOOR) { c.fillStyle = "#ffffff"; c.fillRect(px + 6, py + 3, 4, 1); c.fillStyle = frame; c.fillRect(px + 6, py + 8, 4, 1); }
+    if (!top) { c.fillStyle = t === IRONDOOR ? "#2a2d38" : "#e6be50"; c.fillRect(px + 9, py + 1, 1, 2); }
+  }
+
   drawDecor(below: number, px: number, py: number, h: number, now: number) {
     const c = this.ctx, v = h % 11, sway = Math.round(Math.sin(now * 2 + px * 0.05));
     if (below === GRASS) {
@@ -1346,13 +1525,9 @@ export class Game {
   }
 
   drawDrop(d: Drop, now: number) {
-    const c = this.ctx, x = Math.round(d.x), y = Math.round(d.y + Math.sin(now * 4 + d.x) * 1.5), col = ITEM_COLOR[d.item];
-    if (d.item === "mask") { c.fillStyle = "#1a1a1e"; c.fillRect(x - 5, y - 5, 10, 10); c.fillStyle = "#f5f5f5"; c.fillRect(x - 4, y - 4, 8, 7); c.fillRect(x - 3, y + 3, 6, 1); c.fillStyle = "#000"; c.fillRect(x - 3, y - 2, 2, 2); c.fillRect(x + 1, y - 2, 2, 2); }
-    else if (d.item === "shard" || d.item === "crystal" || d.item === "core" || d.item === "hogyoku") {
-      c.fillStyle = "#111"; c.beginPath(); c.moveTo(x, y - 6); c.lineTo(x + 5, y); c.lineTo(x, y + 6); c.lineTo(x - 5, y); c.fill();
-      c.fillStyle = col; c.beginPath(); c.moveTo(x, y - 5); c.lineTo(x + 4, y); c.lineTo(x, y + 5); c.lineTo(x - 4, y); c.fill();
-      c.fillStyle = "#fff"; c.fillRect(x - 1, y - 3, 1, 3);
-    } else { c.fillStyle = "#111"; c.fillRect(x - 4, y - 4, 8, 8); c.fillStyle = col; c.fillRect(x - 3, y - 3, 6, 6); c.fillStyle = "rgba(255,255,255,0.3)"; c.fillRect(x - 3, y - 3, 6, 1); }
+    const c = this.ctx, x = Math.round(d.x), y = Math.round(d.y + Math.sin(now * 4 + d.x) * 1.5);
+    c.fillStyle = "rgba(0,0,0,0.3)"; c.fillRect(x - 4, y + 6, 8, 1);
+    this.drawArt(d.item, x - 6, y - 6, 0.75);
   }
 
   drawEnemy(e: Enemy, now: number) {
@@ -1456,7 +1631,7 @@ export class Game {
     const sx = x + f * 1, sy = y + 12 - bob;
     let ang: number;
     if (p.swing > 0 && slot === "sword") { const t = 1 - p.swing / p.swingDur, e = 1 - (1 - t) ** 3; ang = p.swingA + p.swingDir * f * (-1.4 + 2.8 * e); }
-    else if (slot === "pick" && this.mouse.down) { const a = this.aim(); ang = Math.atan2(a.dy, a.dx) + Math.sin(now * 16) * 0.7; }
+    else if (toolOf(slot) && this.mouse.down) { const a = this.aim(); ang = Math.atan2(a.dy, a.dx) + Math.sin(now * 16) * 0.7; }
     else ang = f > 0 ? -0.55 + cyc * 0.15 : Math.PI + 0.55 - cyc * 0.15;
     const hx = sx + Math.cos(ang) * 6, hy = sy + Math.sin(ang) * 6;
     c.strokeStyle = this.unlocked.has("haori") && !this.bankai ? "#f4f1e8" : this.look.robe; c.lineWidth = 3.5; c.lineCap = "butt";
@@ -1469,12 +1644,11 @@ export class Game {
       if (this.bankai) { c.fillStyle = "#050507"; c.fillRect(4, -2, len, 4); c.fillStyle = col; c.fillRect(4, -2, len, 1); c.fillRect(4 + len, -1, 2, 2); }
       else if (shikai) { c.fillStyle = col; c.fillRect(4, -2.5, len, 5); c.fillRect(4 + len, -1.5, 2, 3); c.fillStyle = "#fff"; c.fillRect(4, -2.5, len, 1.5); c.fillStyle = "rgba(0,0,0,0.25)"; c.fillRect(4, 1, len, 1.5); }
       else { c.fillStyle = "#b9c0cc"; c.fillRect(4, -1.5, len, 3); c.fillStyle = "#fff"; c.fillRect(4, -1.5, len, 1); c.fillRect(4 + len, -0.5, 1, 1); }
-    } else if (slot === "pick") {
-      c.fillStyle = "#7a5230"; c.fillRect(-2, -1, 16, 2);
-      c.fillStyle = this.unlocked.has("pick2") ? "#5fd4ff" : "#9aa3b0"; c.fillRect(12, -7, 3, 14); c.fillRect(10, -7, 2, 3); c.fillRect(10, 4, 2, 3);
+    } else if (slot && toolOf(slot)) {
+      c.rotate(Math.PI / 4); this.drawArt(slot, -3, -13, 1);
     } else if (slot === "torch") {
       c.fillStyle = "#6b4428"; c.fillRect(0, -1, 9, 2); c.fillStyle = "#ffb02b"; c.fillRect(8, -2.5, 4, 5); c.fillStyle = "#fff2b0"; c.fillRect(9, -1, 2, 2);
-    } else if (slot) { c.fillStyle = "#111"; c.fillRect(2, -4, 8, 8); c.fillStyle = ITEM_COLOR[slot]; c.fillRect(3, -3, 6, 6); }
+    } else if (slot) { this.drawArt(slot, 2, -5, 0.6); }
     c.restore();
   }
 
@@ -1512,7 +1686,7 @@ export class Game {
       hp: this.p.hp, maxHp: this.maxHp, rei: this.p.rei, maxRei: this.maxRei(), inv: { ...this.inv }, sel: this.sel, hotbar: [...this.hotbar],
       unlocked: [...this.unlocked], cds: { ...this.cds }, bankai: this.bankai, hollow: this.hollow,
       time: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`, night: this.isNight(),
-      nearShrine: this.nearShrine(), depth, log: [...this.log], day: this.day, invasion: this.invasion, muted: this.sfx.muted,
+      nearShrine: this.nearShrine(), near: { bench: this.nearStation("bench"), furnace: this.nearStation("furnace"), shrine: this.nearShrine() }, depth, log: [...this.log], day: this.day, invasion: this.invasion, muted: this.sfx.muted,
       place: depth > 90 ? "The Depths" : depth > 12 ? "Underground" : b === "desert" ? "Hueco Mundo" : b === "snow" ? "Frozen Peaks" : "Soul Society",
       boss: boss ? { hp: Math.max(0, boss.hp), max: boss.max } : null,
       pickups: this.pickups.map((q) => ({ item: q.item, n: q.n })),

@@ -1,0 +1,167 @@
+// Pixel art for every item, on a 16x16 grid. The HUD (SVG), dropped items, the held item and
+// placed furniture/blocks all draw from these rects, so an item looks the same everywhere.
+import type { Slot } from "./engine";
+
+export type Rect = [number, number, number, number, string];
+export type IconId = Slot | "scroll" | "robe";
+
+export function tint(hex: string, f: number) {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (s: number) => Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * f)));
+  return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+}
+
+const O = "#15141c";
+type Pal = Record<string, string>;
+function art(rows: string[], pal: Pal, y0 = 0): Rect[] {
+  const out: Rect[] = [];
+  rows.forEach((row, y) => {
+    let x = 0;
+    while (x < row.length) {
+      const ch = row[x] ?? ".";
+      let n = 1;
+      while (row[x + n] === ch) n++;
+      const col = ch === "o" ? O : pal[ch];
+      if (col) out.push([x, y + y0, n, 1, col]);
+      x += n;
+    }
+  });
+  return out;
+}
+
+const WOOD: Pal = { W: "#a8743f", w: "#7d5129", S: "#a8743f", s: "#6f4a2c" };
+const HEAD = {
+  soul: { H: "#b9c0cc", h: "#7c8494", L: "#ffffff", S: "#7a2a2a", s: "#3a1010" },
+  stone: { H: "#9aa3b0", h: "#6c6f78", L: "#c9d0da", ...WOOD },
+  iron: { H: "#dfe3ea", h: "#9099a8", L: "#ffffff", ...WOOD },
+  reishi: { H: "#5fd4ff", h: "#2f9fd0", L: "#e6fbff", ...WOOD },
+  crystal: { H: "#c69bff", h: "#8a55d8", L: "#f6ecff", S: "#d9dde6", s: "#9099a8" },
+} satisfies Record<string, Pal>;
+
+const PICK = [
+  "................", "....ooooooo.....", "...oHHHHHHHo....", "..oHhhhhhhLHo...", "..oho...oShLHo..", "...o...oSsohLo..", "......oSso.ohHo.", ".....oSso..ohHo.",
+  "....oSso...ohHo.", "...oSso.....oho.", "..oSso.......o..", ".oSso...........", "oSso............", "oso.............", ".o..............",
+];
+const AXE = [
+  "................", "........oooo....", ".......oHHLHo...", "......oHhhSsHo..", "......oHhSsoLHo.", "......ohSsohhLo.", ".....ooSsoohhHo.", "....oSsoo..oho..",
+  "...oSso.....o...", "..oSso..........", ".oSso...........", "oSso............", "oso.............", ".o..............",
+];
+const SHOVEL = [
+  "................", "..........ooo...", ".........oHLHo..", "........oHhLLHo.", "........ohhhLHo.", "........oShhhHo.", ".......oSsohho..", "......oSso.oo...",
+  ".....oSso.......", "....oSso........", "...oSso.........", ".ooSso..........", "oSSso...........", "osSo............", ".oo.............",
+];
+const DOOR = [
+  "...oooooooooo...", "...oDDDDDDDDo...", "...oDddDDddDo...", "...oDddDDddDo...", "...oDddDDddDo...", "...oDDDDDDDDo...", "...oDDDDDDDDo...", "...oDDDDDDkDo...",
+  "...oDDDDDDDDo...", "...oDddDDddDo...", "...oDddDDddDo...", "...oDddDDddDo...", "...oDddDDddDo...", "...oDDDDDDDDo...", "...oooooooooo...",
+];
+const GEM = [
+  ".......oo.......", "......oLLo......", ".....oLWLCo.....", "....oLWLCCCo....", "...oLWLCCCCCo...", "..oLLLCCCCCCCo..", "..oCCCCCCCCDDo..", "...oCCCCCCDDo...",
+  "....oCCCCDDo....", ".....oCCDDo.....", "......oDDo......", ".......oo.......",
+];
+const LUMP = [
+  ".....ooooo......", "...ooCCCCCoo....", "..oCCLLCCCCCo...", ".oCLLCCCCDCCCo..", ".oCLCCCCCCDCCo..", ".oCCCCDCCCCCDo..", ".oCCCDDCCCCDDo..", "..oCCCCCCDDDo...", "...ooDDDDDoo....", ".....ooooo......",
+];
+const INGOT = ["....oooooooooo..", "...oLLLLLLLLLCo.", "..oLLLLLLLLLCCo.", ".oooooooooooCCo.", ".oCCCCCCCCCoCDo.", ".oCCCCCCCCCoDo..", ".oCDDDDDDDDoo...", ".ooooooooooo...."];
+const shade = (c: string): Pal => ({ C: c, L: tint(c, 1.3), D: tint(c, 0.65), W: "#ffffff" });
+const gem = (c: string) => art(GEM, shade(c), 2);
+const lump = (c: string) => art(LUMP, shade(c), 3);
+
+type Pattern = "plain" | "brick" | "plank" | "metal" | "gem" | "tile" | "paper" | "pillar" | "bark" | "glass" | "smooth";
+function block(col: string, p: Pattern): Rect[] {
+  const d = tint(col, 0.7), l = tint(col, 1.18), out: Rect[] = [[0, 0, 16, 16, col]];
+  const R = (x: number, y: number, w: number, h: number, c: string) => out.push([x, y, w, h, c]);
+  if (p === "glass") return [[0, 0, 16, 16, "rgba(190,235,250,0.22)"], [0, 0, 16, 1, "#e6fbff"], [0, 15, 16, 1, "#8fc4d6"], [0, 0, 1, 16, "#e6fbff"], [15, 0, 1, 16, "#8fc4d6"], [3, 5, 1, 1, "#fff"], [4, 4, 1, 1, "#fff"], [5, 3, 1, 1, "#fff"], [9, 11, 1, 1, "#fff"], [10, 10, 1, 1, "#fff"], [11, 9, 1, 1, "#fff"], [12, 8, 1, 1, "#fff"]];
+  if (p === "brick") { R(0, 0, 16, 1, l); R(0, 8, 16, 1, l); R(0, 7, 16, 1, d); R(0, 15, 16, 1, d); R(7, 0, 1, 7, d); R(3, 8, 1, 7, d); R(11, 8, 1, 7, d); }
+  else if (p === "plank") { R(0, 0, 16, 1, l); R(0, 8, 16, 1, l); R(0, 7, 16, 1, d); R(0, 15, 16, 1, d); R(4, 0, 1, 7, d); R(11, 8, 1, 7, d); R(8, 3, 3, 1, d); R(2, 11, 4, 1, d); }
+  else if (p === "metal") { R(0, 0, 16, 1, l); R(0, 0, 1, 16, l); R(0, 15, 16, 1, d); R(15, 0, 1, 16, d); R(2, 2, 12, 1, l); R(2, 13, 12, 1, d); for (const [x, y] of [[2, 2], [12, 2], [2, 12], [12, 12]] as const) { R(x, y, 2, 2, d); R(x, y, 1, 1, "#ffffff"); } }
+  else if (p === "gem") { R(0, 0, 16, 1, l); R(0, 0, 1, 16, l); R(0, 15, 16, 1, d); R(15, 0, 1, 16, d); R(3, 3, 5, 5, l); R(4, 4, 2, 2, "#ffffff"); R(9, 8, 4, 5, d); R(9, 3, 3, 3, l); R(3, 10, 4, 3, d); }
+  else if (p === "tile") { for (let y = 0; y < 16; y += 4) { R(0, y + 3, 16, 1, d); R(0, y, 16, 1, l); for (let x = (y / 4) % 2 ? 0 : 4; x < 16; x += 8) R(x, y, 1, 3, d); } }
+  else if (p === "paper") { const f = "#7d5129"; R(0, 0, 16, 1, f); R(0, 8, 16, 1, f); R(0, 15, 16, 1, f); R(0, 0, 1, 16, f); R(8, 0, 1, 16, f); R(15, 0, 1, 16, f); }
+  else if (p === "pillar") { R(0, 0, 16, 2, l); R(0, 14, 16, 2, d); for (const x of [3, 7, 11]) R(x, 2, 1, 12, d); for (const x of [1, 5, 9, 13]) R(x, 2, 1, 12, l); }
+  else if (p === "bark") { R(0, 0, 16, 2, "#c79a63"); R(2, 0, 12, 1, "#e3bd88"); for (const [x, y, h] of [[2, 4, 5], [6, 3, 8], [10, 6, 6], [13, 3, 4], [4, 11, 4]] as const) R(x, y, 1, h, d); R(8, 4, 1, 3, l); }
+  else if (p === "smooth") { R(0, 0, 16, 1, l); R(0, 15, 16, 1, d); R(3, 4, 4, 1, l); R(9, 10, 4, 1, d); }
+  else { R(0, 0, 16, 1, l); R(0, 15, 16, 1, d); R(3, 4, 3, 2, d); R(10, 9, 3, 2, d); R(8, 3, 2, 1, l); R(4, 11, 2, 1, l); R(12, 5, 1, 1, d); }
+  return out;
+}
+const ore = (base: string, c: string) => [...block(base, "plain"), ...([[2, 3, 5, 5, tint(c, 0.7)], [3, 3, 3, 4, c], [3, 3, 1, 2, "#ffffff"], [9, 8, 4, 5, tint(c, 0.7)], [10, 8, 2, 4, c]] as Rect[])];
+const tool = (rows: string[], pal: Pal) => () => art(rows, pal);
+const door = (D: string, d: string, k: string) => () => art(DOOR, { D, d, k });
+
+const BUILD: Record<IconId, () => Rect[]> = {
+  sword: () => art([
+    "..............oL", ".............oLC", "............oLCo", "...........oLCo.", "..........oLCo..", ".........oLCo...", "........oLCo....", ".......oLCo.....",
+    "...oo.oLCo......", "...oGoLCo.......", "....oGGo........", "...oHoGGo.......", "..oHho.oo.......", ".oHho...........", ".oho............", "..o.............",
+  ], { L: "#ffffff", C: "sword", G: "#d9b44a", H: "#7a2a2a", h: "#3a1010" }),
+  pick: tool(PICK, HEAD.soul),
+  pick_stone: tool(PICK, HEAD.stone), pick_iron: tool(PICK, HEAD.iron), pick_reishi: tool(PICK, HEAD.reishi), pick_crystal: tool(PICK, HEAD.crystal),
+  axe_stone: tool(AXE, HEAD.stone), axe_iron: tool(AXE, HEAD.iron), axe_reishi: tool(AXE, HEAD.reishi),
+  shovel_stone: tool(SHOVEL, HEAD.stone), shovel_iron: tool(SHOVEL, HEAD.iron), shovel_reishi: tool(SHOVEL, HEAD.reishi),
+  dirt: () => block("#6b4428", "plain"), stone: () => block("#6c6f78", "plain"), wood: () => block("#6f4a2c", "bark"), planks: () => block("#a8743f", "plank"),
+  sand: () => block("#e6e2d6", "smooth"), snow: () => block("#eef4fa", "smooth"), sekki: () => block("#24222c", "metal"), brick: () => block("#8b8f9a", "brick"),
+  sandstone: () => block("#b3ac9b", "plain"), ice: () => block("#9fd3ee", "smooth"), deepstone: () => block("#2c2838", "plain"),
+  glass: () => block("#bfe9f5", "glass"), sandbrick: () => block("#d8cfae", "brick"), snowbrick: () => block("#e6eef6", "brick"), icebrick: () => block("#9fd3ee", "brick"),
+  claybrick: () => block("#b5533c", "brick"), deepbrick: () => block("#3a3550", "brick"), ironblock: () => block("#c3c9d4", "metal"),
+  shardblock: () => block("#3aa9d8", "gem"), crystalblock: () => block("#a070e8", "gem"), rooftile: () => block("#3d5a78", "tile"), shoji: () => block("#f1ead8", "paper"),
+  quartzblock: () => block("#e4e7ee", "pillar"),
+  shard: () => gem("#5fd4ff"), crystal: () => gem("#c69bff"), core: () => gem("#ff2b4a"), hogyoku: () => gem("#7b5cff"), quartz: () => gem("#e4e7ee"),
+  coal: () => lump("#2b2b33"), iron: () => [...lump("#8a7a70"), [5, 6, 2, 1, "#e9c9a8"], [9, 8, 2, 1, "#e9c9a8"], [7, 10, 1, 1, "#e9c9a8"]], clay: () => lump("#b98a78"), bait: () => lump("#ff7a2b"),
+  ironbar: () => art(INGOT, shade("#c3c9d4"), 4),
+  mask: () => art([
+    "....oooooooo....", "...oWWWWWWWWo...", "..oWWWWWWWWWWo..", "..oWooWWWWooWo..", "..oWoRWWWWRoWo..", "..oWWWWWWWWWWo..", "..oWRRWWWWWWWo..", "..oWWWWooWWWWo..", "..oWoWoWoWoWWo..", "...oWWWWWWWWo...", "....oooooooo....",
+  ], { W: "#f5f5f5", R: "#c8102e" }, 2),
+  torch: () => art([
+    ".......F........", "......FYF.......", "......FYYF......", ".....FYWYF......", ".....FYWYF......", "......FYF.......", "......oWo.......", "......oWo.......", "......owo.......", "......owo.......", "......owo.......", "......owo.......", "......ooo.......",
+  ], { F: "#ff8a2b", Y: "#ffe07a", W: "#a8743f", w: "#6f4a2c" }, 1),
+  lantern: () => art([
+    ".......oo.......", ".......oo.......", ".....oooooo.....", "....okkkkkko....", "....oCLLLLCo....", "....oCLWWLCo....", "....oCLWWLCo....", "....oCLWWLCo....", "....oCLLLLCo....", "....okkkkkko....", ".....oooooo.....",
+  ], { k: "#4a4f60", C: "#2f9fd0", L: "#7fe6ff", W: "#eaffff" }, 2),
+  paperlamp: () => art([
+    ".......oo.......", ".......oo.......", ".....oooooo.....", "....oRRRRRRo....", "...oRrYYYYrRo...", "...oRYYWWYYRo...", "...oRrYWWYrRo...", "...oRYYWWYYRo...", "...oRrYYYYrRo...", "....oRRRRRRo....", ".....oooooo.....", ".......kk.......", ".......kk.......",
+  ], { R: "#d7263d", r: "#a01020", Y: "#ffc45a", W: "#fff2b0", k: "#d9b44a" }),
+  shrine: () => art([
+    "oooooooooooooooo", "okkkkkkkkkkkkkko", ".oooooooooooooo.", "..oRRo....oRRo..", ".ooRRooooooRRoo.", ".oRRRRRRRRRRRRo.", ".ooRRooooooRRoo.", "..oRRo....oRRo..", "..oRRo.YY.oRRo..", "..oRRo.YY.oRRo..", "..oRRo....oRRo..", "..oRRo....oRRo..", "..oRRo....oRRo..", "..oRRo....oRRo..", "..oooo....oooo..",
+  ], { k: "#2a2a34", R: "#c8102e", Y: "#ffd98a" }, 1),
+  bench: () => art([
+    "oooooooooooooooo", "oWWWWWWWWWWWWWWo", "owwwwwwwwwwwwwwo", "oooooooooooooooo", ".oWo.ohhho..oWo.", ".oWo.ooooo..oWo.", ".oWo........oWo.", ".oWwwwwwwwwwwWo.", ".oWoooooooooowo.", ".oWo........oWo.", ".oWo........oWo.", ".ooo........ooo.",
+  ], { ...WOOD, h: "#9aa3b0" }, 4),
+  furnace: () => art([
+    "..oooooooooooo..", ".oGGGGGGGGGGGGo.", ".oGgGGGGGGGgGGo.", ".oGGGGGGGGGGGGo.", ".oGGooooooooGGo.", ".oGoffFFFFffoGo.", ".oGofFYYYYFfoGo.", ".oGofFYWWYFfoGo.", ".oGooooooooooGo.", ".oGGGGGGGGGGGGo.", ".oGgooooooooGGo.", ".oGGokkkkkkoGGo.", ".oGGooooooooGgo.", ".oGGGGGGGGGGGGo.", ".oooooooooooooo.",
+  ], { G: "#7c8089", g: "#565a64", f: "#b3341a", F: "#ff8a2b", Y: "#ffe07a", W: "#ffffff", k: "#2b2b33" }, 1),
+  bed: () => art([
+    ".ooooooooooooooo", "oPPPoBBBBBBBBBBo", "oPpPoBbBBBbBBBBo", "oooooBBBBBBBBBBo", "oWWWWWWWWWWWWWWo", "owwwwwwwwwwwwwwo", "oooooooooooooooo",
+  ], { P: "#f4f1e8", p: "#cfc9b8", B: "#8a2638", b: "#c8546a", ...WOOD }, 9),
+  campfire: () => art([
+    ".......F........", "......FF.F......", "......FYFF......", ".....FYYYF......", ".....FYWYFF.....", "....FFYWWYF.....", "....FYYWWYF.....", "..oo.FYYYF.oo...", ".oWWooFFFooWWo..", "oWwwwWooWWwwwWo.", "oooooooooooooooo",
+  ], { F: "#ff8a2b", Y: "#ffe07a", ...WOOD, W: "#a8743f" }, 5),
+  bookshelf: () => art([
+    "oooooooooooooooo", "oWWWWWWWWWWWWWWo", "oraabbcrraacbbro", "oraabbcrraacbbro", "oraabbcrraacbbro", "oraabbcrraacbbro", "oWWWWWWWWWWWWWWo", "owwwwwwwwwwwwwwo",
+    "ocbbraaccbraabco", "ocbbraaccbraabco", "ocbbraaccbraabco", "ocbbraaccbraabco", "oWWWWWWWWWWWWWWo", "owwwwwwwwwwwwwwo", "oWWWWWWWWWWWWWWo", "oooooooooooooooo",
+  ], { ...WOOD, r: "#c8102e", a: "#2f7a3a", b: "#2f6fd0", c: "#d9b44a" }),
+  fence: () => art([
+    "..oo........oo..", ".oWWo......oWWo.", ".oWwo......oWwo.", "ooWwooooooooWwoo", "WWWwWWWWWWWWWwWW", "wwWwwwwwwwwwWwww", "ooWwooooooooWwoo", ".oWwo......oWwo.", "ooWwooooooooWwoo", "WWWwWWWWWWWWWwWW", "wwWwwwwwwwwwWwww", "ooWwooooooooWwoo", ".oWwo......oWwo.", ".oWwo......oWwo.",
+  ], WOOD, 2),
+  platform: () => art(["oooooooooooooooo", "WWWWWWWoWWWWWWWW", "WWWWWWWoWWWWWWWW", "wwwwwwwowwwwwwww", "oooooooooooooooo", ".ow..........wo.", "..o..........o.."], WOOD),
+  door: door("#a8743f", "#7d5129", "#e6be50"), irondoor: door("#c3c9d4", "#8a92a2", "#3a3f4c"), shojidoor: door("#8a5a2f", "#f1ead8", "#2a2a34"),
+  bomb: () => art([
+    "..........YF....", ".........sF.....", "........s.......", ".....ooss.......", "....oooooo......", "...oKKKKKKo.....", "..oKKLLKKKKo....", "..oKLLKKKKKo....", "..oKLKKKKKKo....", "..oKKKKKKKKo....", "..oKKKKKKKKo....", "...oKKKKKKo.....", "....oooooo......",
+  ], { Y: "#ffe07a", F: "#ff8a2b", s: "#c9b48a", K: "#2f3340", L: "#7c8494" }, 1),
+  elixir: () => art([
+    "......oooo......", "......oWWo......", ".......oo.......", "......oGGo......", "......oGGo......", ".....oGGGGo.....", "....oGGGGGGo....", "...oGLLLLLLGo...", "...oLLWLLLLLo...", "...oLWLLLLLLo...", "...oLLLLLLLLo...", "....oLLLLLLo....", ".....oooooo.....",
+  ], { W: "#a8743f", G: "#dff6ff", L: "#ff5d8f" }, 1),
+  candy: () => art([
+    "..o..........o..", ".oCo.oooooo.oCo.", ".oCCoCCLLCCoCCo.", ".oCCCCLLCCCCCCo.", ".oCCCCLCCCCCCCo.", ".oCCoCCCCCCoCCo.", ".oCo.oooooo.oCo.", "..o..........o..",
+  ], { C: "#4fd67a", L: "#d6ffe2" }, 4),
+  scroll: () => art([
+    "..oooooooooooo..", ".oYYYYYYYYYYYYo.", ".oyyyyyyyyyyyyo.", "..oPPPPPPPPPPo..", "..oPkkkkPPkkPo..", "..oPPPPPPPPPPo..", "..oPkkPkkkkkPo..", "..oPPPPPPPPPPo..", "..oPkkkkkPkkPo..", "..oPPPPPPPPPPo..", ".oYYYYYYYYYYYYo.", ".oyyyyyyyyyyyyo.", "..oooooooooooo..",
+  ], { Y: "#d9b44a", y: "#a8802a", P: "#f1ead8", k: "#5a4a3a" }, 1),
+  robe: () => art([
+    "....ooo..ooo....", "..ooKKWooWKKoo..", ".oKKKKKWWKKKKKo.", "oKKKKKKWWKKKKKKo", "oKKoKKKKKKKKoKKo", "oKo.oKKKKKKo.oKo", ".o..oSSSSSSo..o.", "....oKKKKKKo....", "....oKKKKKKo....", "....oKKKKKKo....", "....oKKKKKKo....", "....oooooooo....",
+  ], { K: "#2a2a34", W: "#f5f5f5", S: "#f1ead8" }, 2),
+};
+
+const cache = new Map<IconId, Rect[]>();
+export function iconRects(id: IconId): Rect[] {
+  let r = cache.get(id);
+  if (!r) { r = BUILD[id](); cache.set(id, r); }
+  return r;
+}

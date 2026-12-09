@@ -83,4 +83,76 @@ describe("game engine", () => {
     expect(g.inv.elixir).toBe(0);
     expect(Math.round(g.p.hp)).toBe(80);
   });
+
+  const arena = (seed: number) => {
+    const g = new Game(fakeCanvas(), z, seed);
+    for (let x = 100; x <= 130; x++) { g.set(x, 20, 3); for (let y = 10; y <= 19; y++) g.set(x, y, 0); }
+    g.p.x = 110 * 16; g.p.y = 20 * 16 - 28.01; g.p.vx = g.p.vy = 0;
+    g.cam = { x: 0, y: 0 }; g.zoom = 1; g.time = 0.5;
+    return g;
+  };
+  const framesToDig = (tool: "pick" | "shovel_stone" | "pick_stone" | "pick_reishi", tile: number, max = 600) => {
+    const g = arena(11);
+    g.set(112, 19, tile);
+    g.hotbar[0] = tool; g.sel = 0;
+    g.mouse = { x: 112 * 16 + 8, y: 19 * 16 + 8, down: true };
+    let n = 0;
+    while (g.get(112, 19) === tile && n < max) { g.update(1 / 60); n++; }
+    return n;
+  };
+
+  it("the right tool digs faster and the wrong one slower", () => {
+    const soul = framesToDig("pick", 1), shovel = framesToDig("shovel_stone", 1), pick = framesToDig("pick_stone", 1);
+    expect(shovel).toBeLessThan(soul);
+    expect(pick).toBeGreaterThan(soul);
+    expect(framesToDig("pick_stone", 3)).toBeLessThan(framesToDig("pick", 3));
+  });
+
+  it("Sekkiseki only breaks with a Reishi Pickaxe or better", () => {
+    expect(framesToDig("pick", 8)).toBe(600);
+    expect(framesToDig("pick_stone", 8)).toBe(600);
+    expect(framesToDig("pick_reishi", 8)).toBeLessThan(600);
+  });
+
+  it("tools need a workbench and are made only once", () => {
+    const g = arena(12);
+    const rc = recipes(z).find((r) => r.id === "pick_stone")!;
+    g.give("stone", 20); g.give("wood", 10);
+    g.craft(rc);
+    expect(g.inv.pick_stone).toBe(0);
+    g.set(112, 19, 24);
+    g.craft(rc, 5);
+    expect(g.inv.pick_stone).toBe(1);
+    expect(g.hotbar).toContain("pick_stone");
+    g.craft(rc);
+    expect(g.inv.pick_stone).toBe(1);
+    expect(g.inv.stone).toBe(12);
+  });
+
+  it("doors let the player through and keep monsters out", () => {
+    const g = arena(13);
+    g.set(113, 19, 40); g.set(113, 18, 40);
+    const e = g.mkEnemy("hollow", 113 * 16, 20 * 16 - 26.01);
+    expect(g.hits(e)).toBe(true);
+    g.p.x = 113 * 16;
+    expect(g.hits(g.p)).toBe(false);
+    g.breakTile(113, 19, 40);
+    expect(g.get(113, 18)).toBe(0);
+  });
+
+  it("platforms hold the player until they press down", () => {
+    const g = arena(14);
+    for (let x = 109; x <= 112; x++) g.set(x, 16, 38);
+    g.p.y = 14 * 16 - 28.01 - 8;
+    for (let i = 0; i < 60; i++) g.update(1 / 60);
+    expect(Math.round(g.p.y + g.p.h)).toBe(16 * 16);
+    g.keys.add("s");
+    for (let i = 0; i < 60; i++) g.update(1 / 60);
+    expect(Math.round(g.p.y + g.p.h)).toBe(20 * 16);
+  });
+
+  it("every recipe makes something that has a picture", async () => {
+    const { iconRects } = await import("../game/icons");
+    for (const r of recipes(z)) if (r.item) expect(iconRects(r.item.item).length).toBeGreaterThan(3);
+  });
 });
