@@ -1,17 +1,18 @@
 import { ELEMENT_COLOR, type Element, type Zanpakuto } from "./zanpakuto";
+import { bodyRects, defaultLook, type Look } from "./look";
 
 export const TS = 16;
 export const WW = 900;
 export const WH = 260;
 
 const AIR = 0, DIRT = 1, GRASS = 2, STONE = 3, LOG = 4, LEAF = 5, SHARD = 6, CRYSTAL = 7, SEKKI = 8, PLANK = 9, SHRINE = 10, TORCH = 11,
-  SAND = 12, SANDSTONE = 13, SNOW = 14, ICE = 15, HEART = 16, CHEST = 17, QUARTZ = 18, PINE = 19, DARK = 20, SAKURA = 21;
-const SOLID = new Set([DIRT, GRASS, STONE, SHARD, CRYSTAL, SEKKI, PLANK, SAND, SANDSTONE, SNOW, ICE, DARK]);
+  SAND = 12, SANDSTONE = 13, SNOW = 14, ICE = 15, HEART = 16, CHEST = 17, QUARTZ = 18, PINE = 19, DARK = 20, SAKURA = 21, LANTERN = 22, BRICK = 23;
+const SOLID = new Set([DIRT, GRASS, STONE, SHARD, CRYSTAL, SEKKI, PLANK, SAND, SANDSTONE, SNOW, ICE, DARK, BRICK]);
 const FOLIAGE = new Set([LEAF, PINE, SAKURA]);
-const HARD: Record<number, number> = { 1: 0.25, 2: 0.3, 3: 0.6, 4: 0.5, 5: 0.08, 6: 1, 7: 1.6, 8: 2.6, 9: 0.35, 10: 0.5, 11: 0.05, 12: 0.2, 13: 0.5, 14: 0.2, 15: 0.45, 16: 0.6, 17: 0.4, 18: 0.5, 19: 0.08, 20: 0.9, 21: 0.08 };
+const HARD: Record<number, number> = { 1: 0.25, 2: 0.3, 3: 0.6, 4: 0.5, 5: 0.08, 6: 1, 7: 1.6, 8: 2.6, 9: 0.35, 10: 0.5, 11: 0.05, 12: 0.2, 13: 0.5, 14: 0.2, 15: 0.45, 16: 0.6, 17: 0.4, 18: 0.5, 19: 0.08, 20: 0.9, 21: 0.08, 22: 0.1, 23: 0.7 };
 const TILE_COLOR: Record<number, string> = {
   1: "#6b4428", 2: "#6b4428", 3: "#6c6f78", 4: "#5a3a22", 5: "#2f7a3a", 6: "#5d6470", 7: "#3b3550", 8: "#24222c", 9: "#a8743f",
-  12: "#e6e2d6", 13: "#b3ac9b", 14: "#eef4fa", 15: "#9fd3ee", 18: "#cfd3da", 19: "#1f5a45", 20: "#2c2838", 21: "#f3a6c8",
+  12: "#e6e2d6", 13: "#b3ac9b", 14: "#eef4fa", 15: "#9fd3ee", 18: "#cfd3da", 19: "#1f5a45", 20: "#2c2838", 21: "#f3a6c8", 23: "#8b8f9a",
 };
 const WALL_COLOR: Record<number, string> = { 1: "#3a2616", 2: "#2d2f37", 3: "#5c3d22", 4: "#6a6557", 5: "#17141f" };
 
@@ -22,22 +23,24 @@ function tint(hex: string, f: number) {
 }
 const SHADES: Record<number, string[]> = {};
 for (const k of Object.keys(TILE_COLOR)) { const col = TILE_COLOR[Number(k)] ?? "#f0f"; SHADES[Number(k)] = [tint(col, 0.9), col, tint(col, 1.07)]; }
-const MINI: Record<number, number[]> = { 2: [88, 185, 71], 6: [95, 212, 255], 7: [198, 155, 255], 10: [230, 30, 60], 11: [255, 190, 60], 16: [255, 93, 143], 17: [230, 190, 80] };
+const MINI: Record<number, number[]> = { 2: [88, 185, 71], 6: [95, 212, 255], 7: [198, 155, 255], 10: [230, 30, 60], 11: [255, 190, 60], 16: [255, 93, 143], 17: [230, 190, 80], 22: [120, 230, 255] };
 for (const k of Object.keys(TILE_COLOR)) { const n = parseInt((TILE_COLOR[Number(k)] ?? "#000").slice(1), 16); if (!MINI[Number(k)]) MINI[Number(k)] = [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 
-export type Item = "dirt" | "stone" | "wood" | "planks" | "torch" | "shrine" | "shard" | "crystal" | "mask" | "core" | "sekki" | "sand" | "snow" | "bait" | "hogyoku";
+export type Item = "dirt" | "stone" | "wood" | "planks" | "torch" | "shrine" | "shard" | "crystal" | "mask" | "core" | "sekki" | "sand" | "snow" | "bait" | "hogyoku" | "lantern" | "brick" | "elixir" | "candy";
 export const ITEM_NAME: Record<Item, string> = {
   dirt: "Dirt", stone: "Stone", wood: "Wood", planks: "Planks", torch: "Torch", shrine: "Zanpakuto Shrine",
   shard: "Reishi Shard", crystal: "Spirit Crystal", mask: "Hollow Mask Fragment", core: "Menos Core", sekki: "Sekkiseki",
   sand: "White Sand", snow: "Snow", bait: "Hollow Bait", hogyoku: "Hogyoku Fragment",
+  lantern: "Reishi Lantern", brick: "Stone Brick", elixir: "Healing Elixir", candy: "Soul Candy",
 };
 export const ITEM_COLOR: Record<Item, string> = {
   dirt: "#6b4428", stone: "#6c6f78", wood: "#5a3a22", planks: "#a8743f", torch: "#ffb02b", shrine: "#c8102e",
   shard: "#5fd4ff", crystal: "#c69bff", mask: "#f5f5f5", core: "#ff2b4a", sekki: "#3a3846",
   sand: "#e6e2d6", snow: "#eef4fa", bait: "#ff7a2b", hogyoku: "#7b5cff",
+  lantern: "#7fe6ff", brick: "#8b8f9a", elixir: "#ff5d8f", candy: "#7dffa0",
 };
-const DROP: Record<number, Item> = { 1: "dirt", 2: "dirt", 3: "stone", 4: "wood", 6: "shard", 7: "crystal", 8: "sekki", 9: "planks", 10: "shrine", 11: "torch", 12: "sand", 13: "stone", 14: "snow", 15: "snow", 18: "wood", 20: "stone" };
-const PLACE: Partial<Record<Item, number>> = { dirt: DIRT, stone: STONE, planks: PLANK, torch: TORCH, shrine: SHRINE, sekki: SEKKI, sand: SAND, snow: SNOW };
+const DROP: Record<number, Item> = { 1: "dirt", 2: "dirt", 3: "stone", 4: "wood", 6: "shard", 7: "crystal", 8: "sekki", 9: "planks", 10: "shrine", 11: "torch", 12: "sand", 13: "stone", 14: "snow", 15: "snow", 18: "wood", 20: "stone", 22: "lantern", 23: "brick" };
+const PLACE: Partial<Record<Item, number>> = { dirt: DIRT, stone: STONE, planks: PLANK, torch: TORCH, shrine: SHRINE, sekki: SEKKI, sand: SAND, snow: SNOW, lantern: LANTERN, brick: BRICK };
 
 export type Slot = "sword" | "pick" | Item;
 export const ITEM_DESC: Record<Slot, string> = {
@@ -48,15 +51,19 @@ export const ITEM_DESC: Record<Slot, string> = {
   mask: "Dropped by Hollows.", core: "Dropped by Menos Grande.", sekki: "Almost unbreakable stone.",
   sand: "White sand from Hueco Mundo.", snow: "Snow from the Frozen Peaks.",
   bait: "Use at night to summon the Vasto Lorde.", hogyoku: "Left behind by the Vasto Lorde. Unlocks your final technique.",
+  lantern: "A bright light that reaches further than a torch.", brick: "A tough, tidy building block.",
+  elixir: "Click to drink: restores 60 life.", candy: "Click to eat: refills your reiatsu.",
 };
 export interface SaveData {
   v: 1; seed: number; wielder: string; diff: number[]; x: number; y: number; hp: number; rei: number; maxHp: number;
-  inv: Partial<Record<Item, number>>; hotbar: (Slot | null)[]; unlocked: AbilityId[]; time: number; day: number;
+  inv: Partial<Record<Item, number>>; hotbar: (Slot | null)[]; unlocked: AbilityId[]; time: number; day: number; look?: Look;
 }
 
-export type AbilityId = "shikai" | "wave" | "shunpo" | "byakurai" | "shakkaho" | "rikujo" | "kaido" | "bankai" | "hollow" | "final" | "pick2" | "armor" | "haori";
+export type AbilityId = "shikai" | "wave" | "shunpo" | "byakurai" | "shakkaho" | "rikujo" | "kaido" | "bankai" | "hollow" | "final" | "pick2" | "armor" | "haori" | "edge1" | "edge2" | "edge3" | "charm";
+export type RecipeCat = "basics" | "gear" | "kido" | "zanpakuto";
 export interface Recipe {
   id: string;
+  cat: RecipeCat;
   name: string;
   desc: string;
   cost: Partial<Record<Item, number>>;
@@ -68,23 +75,31 @@ export interface Recipe {
 
 export function recipes(z: Zanpakuto): Recipe[] {
   return [
-    { id: "planks", name: "Planks ×4", desc: "Building material", cost: { wood: 1 }, shrine: false, item: { item: "planks", n: 4 } },
-    { id: "torch", name: "Torch ×3", desc: "Lights up caves", cost: { wood: 1 }, shrine: false, item: { item: "torch", n: 3 } },
-    { id: "pick2", name: "Reishi Pick", desc: "Passive: dig twice as fast", cost: { shard: 6, wood: 4 }, shrine: false, ability: "pick2" },
-    { id: "shrine", name: "Zanpakuto Shrine", desc: "Place it to forge abilities", cost: { stone: 15, planks: 10 }, shrine: false, item: { item: "shrine", n: 1 } },
-    { id: "shikai", name: `Shikai: ${z.blade}`, desc: "Passive: +50% sword damage, longer reach, elemental power", cost: { shard: 10, mask: 3 }, shrine: true, ability: "shikai" },
-    { id: "armor", name: "Reinforced Shihakusho", desc: "Passive: take 25% less damage", cost: { shard: 12, mask: 5 }, shrine: true, ability: "armor" },
-    { id: "byakurai", name: "Hado #4: Byakurai", desc: "[X] Piercing lightning beam", cost: { shard: 8, stone: 10 }, shrine: true, ability: "byakurai" },
-    { id: "shakkaho", name: "Hado #31: Shakkaho", desc: "[Z] Exploding ball of red fire", cost: { shard: 14, mask: 5 }, shrine: true, ability: "shakkaho" },
-    { id: "kaido", name: "Kaido", desc: "[H] Heal 40 health", cost: { shard: 12, mask: 4 }, shrine: true, ability: "kaido" },
-    { id: "shunpo", name: "Shunpo", desc: "[Shift] Flash step toward your cursor", cost: { shard: 15, mask: 6 }, shrine: true, ability: "shunpo" },
-    { id: "rikujo", name: "Bakudo #61: Rikujokoro", desc: "[C] Six rods of light bind enemies near your cursor", cost: { crystal: 6, shard: 10 }, shrine: true, ability: "rikujo" },
-    { id: "wave", name: z.technique, desc: "[Q] Your zanpakuto's signature technique", cost: { crystal: 10, mask: 10 }, shrine: true, requires: "shikai", ability: "wave" },
-    { id: "haori", name: "Captain's Haori", desc: "Passive: take 45% less damage, faster reiatsu", cost: { crystal: 15, mask: 15 }, shrine: true, requires: "armor", ability: "haori" },
-    { id: "hollow", name: "Hollowfication", desc: "[V] Mask on for 15s: ×1.6 damage, infinite reiatsu", cost: { mask: 30, core: 1 }, shrine: true, requires: "shikai", ability: "hollow" },
-    { id: "bankai", name: `Bankai: ${z.canon ? z.blade : "Awakened Asauchi"}`, desc: "[R] Toggle: ×2.5 damage, faster, drains reiatsu. +50 max reiatsu", cost: { crystal: 25, core: 3 }, shrine: true, requires: "wave", ability: "bankai" },
-    { id: "bait", name: "Hollow Bait", desc: "Use at night to summon the Vasto Lorde", cost: { mask: 12, core: 1 }, shrine: true, item: { item: "bait", n: 1 } },
-    { id: "final", name: `Final ${z.technique}`, desc: "[F] A world-splitting blast. Costs 80 reiatsu", cost: { hogyoku: 1, crystal: 30 }, shrine: true, requires: "bankai", ability: "final" },
+    { id: "planks", cat: "basics", name: "Planks ×4", desc: "Building material", cost: { wood: 1 }, shrine: false, item: { item: "planks", n: 4 } },
+    { id: "torch", cat: "basics", name: "Torch ×3", desc: "Lights up caves", cost: { wood: 1 }, shrine: false, item: { item: "torch", n: 3 } },
+    { id: "brick", cat: "basics", name: "Stone Brick ×4", desc: "A tough, tidy building block", cost: { stone: 2 }, shrine: false, item: { item: "brick", n: 4 } },
+    { id: "lantern", cat: "basics", name: "Reishi Lantern ×2", desc: "Much brighter than a torch", cost: { shard: 2, planks: 1 }, shrine: false, item: { item: "lantern", n: 2 } },
+    { id: "shrine", cat: "basics", name: "Zanpakuto Shrine", desc: "Place it to forge abilities", cost: { stone: 15, planks: 10 }, shrine: false, item: { item: "shrine", n: 1 } },
+    { id: "pick2", cat: "gear", name: "Reishi Pick", desc: "Passive: dig twice as fast", cost: { shard: 6, wood: 4 }, shrine: false, ability: "pick2" },
+    { id: "candy", cat: "gear", name: "Soul Candy ×2", desc: "Eat to refill your reiatsu", cost: { shard: 3 }, shrine: false, item: { item: "candy", n: 2 } },
+    { id: "elixir", cat: "gear", name: "Healing Elixir", desc: "Drink to restore 60 life", cost: { shard: 3, mask: 2 }, shrine: true, item: { item: "elixir", n: 1 } },
+    { id: "armor", cat: "gear", name: "Reinforced Shihakusho", desc: "Passive: take 25% less damage", cost: { shard: 12, mask: 5 }, shrine: true, ability: "armor" },
+    { id: "charm", cat: "gear", name: "Soul Charm", desc: "Passive: pull items from far away, heal faster", cost: { shard: 20, crystal: 4 }, shrine: true, ability: "charm" },
+    { id: "haori", cat: "gear", name: "Captain's Haori", desc: "Passive: take 45% less damage, faster reiatsu", cost: { crystal: 15, mask: 15 }, shrine: true, requires: "armor", ability: "haori" },
+    { id: "bait", cat: "gear", name: "Hollow Bait", desc: "Use at night to summon the Vasto Lorde", cost: { mask: 12, core: 1 }, shrine: true, item: { item: "bait", n: 1 } },
+    { id: "byakurai", cat: "kido", name: "Hado #4: Byakurai", desc: "[X] Piercing lightning beam", cost: { shard: 8, stone: 10 }, shrine: true, ability: "byakurai" },
+    { id: "shakkaho", cat: "kido", name: "Hado #31: Shakkaho", desc: "[Z] Exploding ball of red fire", cost: { shard: 14, mask: 5 }, shrine: true, ability: "shakkaho" },
+    { id: "kaido", cat: "kido", name: "Kaido", desc: "[H] Heal 40 health", cost: { shard: 12, mask: 4 }, shrine: true, ability: "kaido" },
+    { id: "shunpo", cat: "kido", name: "Shunpo", desc: "[Shift] Flash step toward your cursor", cost: { shard: 15, mask: 6 }, shrine: true, ability: "shunpo" },
+    { id: "rikujo", cat: "kido", name: "Bakudo #61: Rikujokoro", desc: "[C] Six rods of light bind enemies near your cursor", cost: { crystal: 6, shard: 10 }, shrine: true, ability: "rikujo" },
+    { id: "shikai", cat: "zanpakuto", name: `Shikai: ${z.blade}`, desc: "Passive: +50% sword damage, longer reach, elemental power", cost: { shard: 10, mask: 3 }, shrine: true, ability: "shikai" },
+    { id: "edge1", cat: "zanpakuto", name: "Tempered Edge I", desc: "Passive: +15% damage", cost: { shard: 12, stone: 20 }, shrine: true, requires: "shikai", ability: "edge1" },
+    { id: "edge2", cat: "zanpakuto", name: "Tempered Edge II", desc: "Passive: another +15% damage", cost: { crystal: 8, mask: 8 }, shrine: true, requires: "edge1", ability: "edge2" },
+    { id: "edge3", cat: "zanpakuto", name: "Tempered Edge III", desc: "Passive: another +15% damage", cost: { crystal: 20, core: 2 }, shrine: true, requires: "edge2", ability: "edge3" },
+    { id: "wave", cat: "zanpakuto", name: z.technique, desc: "[Q] Your zanpakuto's signature technique", cost: { crystal: 10, mask: 10 }, shrine: true, requires: "shikai", ability: "wave" },
+    { id: "hollow", cat: "zanpakuto", name: "Hollowfication", desc: "[V] Mask on for 15s: ×1.6 damage, infinite reiatsu", cost: { mask: 30, core: 1 }, shrine: true, requires: "shikai", ability: "hollow" },
+    { id: "bankai", cat: "zanpakuto", name: `Bankai: ${z.canon ? z.blade : "Awakened Asauchi"}`, desc: "[R] Toggle: ×2.5 damage, faster, drains reiatsu. +50 max reiatsu", cost: { crystal: 25, core: 3 }, shrine: true, requires: "wave", ability: "bankai" },
+    { id: "final", cat: "zanpakuto", name: `Final ${z.technique}`, desc: "[F] A world-splitting blast. Costs 80 reiatsu", cost: { hogyoku: 1, crystal: 30 }, shrine: true, requires: "bankai", ability: "final" },
   ];
 }
 
@@ -111,7 +126,7 @@ const WAVE: Record<Element, { n: number; spread: number; r: number; speed: numbe
 };
 
 interface Body { x: number; y: number; vx: number; vy: number; w: number; h: number; ground: boolean }
-interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number }
+interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number; aggro: boolean; lost: number; look: number; wdir: number; wt: number }
 interface Proj { x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam"; elemental: boolean }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
 interface Drop { x: number; y: number; vy: number; item: Item; n: number }
@@ -187,7 +202,7 @@ export class Game {
   z: Zanpakuto;
   p: Player;
   spawn = { x: 0, y: 0 };
-  inv: Record<Item, number> = { dirt: 0, stone: 0, wood: 0, planks: 0, torch: 10, shrine: 0, shard: 0, crystal: 0, mask: 0, core: 0, sekki: 0, sand: 0, snow: 0, bait: 0, hogyoku: 0 };
+  inv: Record<Item, number> = { dirt: 0, stone: 0, wood: 0, planks: 0, torch: 10, shrine: 0, shard: 0, crystal: 0, mask: 0, core: 0, sekki: 0, sand: 0, snow: 0, bait: 0, hogyoku: 0, lantern: 0, brick: 0, elixir: 0, candy: 0 };
   sel = 0;
   unlocked = new Set<AbilityId>();
   cds: Record<string, number> = {};
@@ -220,11 +235,15 @@ export class Game {
   light: HTMLCanvasElement | null = null;
   glows = new Map<string, HTMLCanvasElement>();
   stars: number[][] = [];
-  hair: string;
+  look: Look;
+  recs: Recipe[] = [];
+  told = new Set<string>();
+  craftT = 0;
+  ghosts: { x: number; y: number; face: number; life: number }[] = [];
   sfx = new Sfx();
   dayL = 1;
 
-  constructor(canvas: HTMLCanvasElement, z: Zanpakuto, seed: number, save?: SaveData) {
+  constructor(canvas: HTMLCanvasElement, z: Zanpakuto, seed: number, save?: SaveData, look?: Look) {
     this.canvas = canvas;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("no canvas");
@@ -236,8 +255,8 @@ export class Game {
     this.orig = this.tiles.slice();
     const sr = rng(seed + 7);
     for (let i = 0; i < 110; i++) this.stars.push([sr(), sr() * 0.7, sr() < 0.15 ? 2 : 1, sr() * 6]);
-    let hs = 0; for (const ch of z.wielder) hs = (hs * 31 + ch.charCodeAt(0)) >>> 0;
-    this.hair = ["#e8712a", "#1a1a22", "#e9e9f0", "#b3202c", "#7a4a2a", "#f1d67a", "#3d2a55", "#2f6f8f"][hs % 8] ?? "#1a1a22";
+    this.look = look ?? defaultLook(z.wielder);
+    this.recs = recipes(z);
     this.p = { x: this.spawn.x, y: this.spawn.y, vx: 0, vy: 0, w: 12, h: 28, ground: false, face: 1, hp: 100, rei: 100, inv: 0, swing: 0, swingDur: 0.25, swingA: 0, swingDir: 1, swingHit: new Set(), dash: 0, combo: 0, comboT: 0, jumps: 1, anim: 0 };
     this.say(`Your zanpakuto: ${z.blade} (${z.wielder}). Gather Reishi Shards and Hollow Masks to forge its powers.`);
     if (save) this.load(save);
@@ -403,11 +422,12 @@ export class Game {
     if (this.unlocked.has("shikai")) m *= 1.5;
     if (this.bankai) m *= 2.5;
     if (this.hollow > 0) m *= 1.6;
+    for (const id of ["edge1", "edge2", "edge3"] as const) if (this.unlocked.has(id)) m *= 1.15;
     if (["lightning", "dark"].includes(this.z.element) && this.unlocked.has("shikai")) m *= 1.25;
     return m;
   }
   hurtEnemy(e: Enemy, dmg: number, kx: number, elemental: boolean, crit = false) {
-    e.hp -= dmg; e.hurt = 0.15;
+    e.hp -= dmg; e.hurt = 0.15; e.aggro = true; e.lost = 6;
     const el = this.z.element;
     let kb = 180;
     if (elemental) {
@@ -499,13 +519,19 @@ export class Game {
     }
   }
 
-  craft(rc: Recipe) {
+  craft(rc: Recipe, times = 1) {
     if (rc.shrine && !this.nearShrine()) return this.say("Stand near a Zanpakuto Shrine.");
     if (rc.requires && !this.unlocked.has(rc.requires)) return;
     if (rc.ability && this.unlocked.has(rc.ability)) return;
-    for (const [k, v] of Object.entries(rc.cost) as [Item, number][]) if (this.inv[k] < v) return this.say("Missing materials.");
-    for (const [k, v] of Object.entries(rc.cost) as [Item, number][]) this.inv[k] -= v;
-    if (rc.item) this.give(rc.item.item, rc.item.n);
+    const cost = Object.entries(rc.cost) as [Item, number][];
+    let made = 0;
+    for (let i = 0; i < (rc.ability ? 1 : times); i++) {
+      if (cost.some(([k, v]) => this.inv[k] < v)) break;
+      for (const [k, v] of cost) this.inv[k] -= v;
+      if (rc.item) this.give(rc.item.item, rc.item.n);
+      made++;
+    }
+    if (!made) return this.say("Missing materials.");
     if (rc.ability) {
       this.unlocked.add(rc.ability); this.say(`Learned ${rc.name}!`); this.sfx.play("big");
       this.burst(this.p.x + 6, this.p.y + 12, 40, ELEMENT_COLOR[this.z.element], 260, 0.8, 3, 0);
@@ -527,7 +553,7 @@ export class Game {
     this.inv[item] += n;
     const ex = this.pickups.find((q) => q.item === item);
     if (ex) { ex.n += n; ex.t = 2.5; } else { this.pickups.unshift({ item, n, t: 2.5 }); if (this.pickups.length > 6) this.pickups.pop(); }
-    if ((PLACE[item] !== undefined || item === "bait") && !this.hotbar.includes(item)) { const i = this.hotbar.indexOf(null); if (i >= 0) this.hotbar[i] = item; }
+    if ((PLACE[item] !== undefined || item === "bait" || item === "elixir" || item === "candy") && !this.hotbar.includes(item)) { const i = this.hotbar.indexOf(null); if (i >= 0) this.hotbar[i] = item; }
   }
   assign(i: number, s: Slot | null) {
     if (i < 0 || i >= this.hotbar.length) return;
@@ -557,7 +583,7 @@ export class Game {
     const maxRei = this.maxRei();
     if (this.bankai) { p.rei -= 4 * dt; if (p.rei <= 0) { p.rei = 0; this.bankai = false; this.say("Out of reiatsu: Bankai fades."); } }
     else p.rei = Math.min(maxRei, p.rei + 7 * (this.unlocked.has("haori") ? 1.5 : 1) * dt);
-    p.hp = Math.min(this.maxHp, p.hp + 0.8 * dt);
+    p.hp = Math.min(this.maxHp, p.hp + (this.unlocked.has("charm") ? 2 : 0.8) * dt);
 
     const speed = this.bankai ? 260 : 190;
     let dir = 0;
@@ -575,11 +601,27 @@ export class Game {
       if (!jump && p.vy < -200) p.vy = -200;
       p.vy = Math.min(p.vy + 1500 * dt, 900);
     } else {
-      for (let i = 0; i < 2; i++) this.parts.push({ x: p.x + 6, y: p.y + 14, vx: 0, vy: 0, life: 0.25, color: "rgba(255,255,255,0.7)", s: 6, g: 0 });
+      this.ghosts.push({ x: p.x, y: p.y, face: p.face, life: 0.3 });
     }
     this.jumpHeld = jump;
+    const vy0 = p.vy, wasGround = p.ground;
     this.move(p, dt);
     if (p.ground) p.jumps = 1;
+    const feet = TILE_COLOR[this.get(Math.floor((p.x + 6) / TS), Math.floor((p.y + 30) / TS))] ?? "#bbbbbb";
+    if (p.ground && !wasGround && vy0 > 320) for (let i = 0; i < 8; i++) this.parts.push({ x: p.x + 6, y: p.y + 27, vx: (Math.random() - 0.5) * 140, vy: -Math.random() * 50, life: 0.4, color: feet, s: 2, g: 200 });
+    if (p.ground && Math.abs(p.vx) > 120 && Math.random() < dt * 14) this.parts.push({ x: p.x + 6 - p.face * 4, y: p.y + 27, vx: -p.face * 30, vy: -20 - Math.random() * 30, life: 0.35, color: feet, s: 2, g: 150 });
+    if ((this.bankai || this.hollow > 0) && Math.random() < dt * 45) this.parts.push({ x: p.x - 2 + Math.random() * 16, y: p.y + 26, vx: (Math.random() - 0.5) * 20, vy: -50 - Math.random() * 90, life: 0.6, color: this.hollow > 0 ? "#ff2347" : ELEMENT_COLOR[this.z.element], s: 3, g: -60 });
+    for (const gh of this.ghosts) gh.life -= dt;
+    this.ghosts = this.ghosts.filter((gh) => gh.life > 0);
+    this.craftT -= dt;
+    if (this.craftT <= 0) {
+      this.craftT = 1;
+      for (const r of this.recs) {
+        if (!r.ability || this.told.has(r.id) || this.unlocked.has(r.ability) || (r.requires && !this.unlocked.has(r.requires))) continue;
+        if ((Object.entries(r.cost) as [Item, number][]).some(([k, v]) => this.inv[k] < v)) continue;
+        this.told.add(r.id); this.say(`You can now forge ${r.name}${r.shrine ? " at a shrine" : ""}.`);
+      }
+    }
     p.anim += dt * Math.abs(p.vx) / 190;
     if (p.dash <= 0 && Math.abs(p.vx) > 400) p.vx *= 0.8;
     if (p.y > WH * TS) { p.x = this.spawn.x; p.y = this.spawn.y; }
@@ -603,14 +645,20 @@ export class Game {
             if (shikai) this.shoot({ x: p.x + 6, y: p.y + 12, vx: a.dx * 430, vy: a.dy * 430, life: 0.35, dmg: 9 * this.mult(), color: ELEMENT_COLOR[this.z.element], r: 9, shape: "wave", elemental: true });
           }
         }
+      } else if (slot === "elixir" || slot === "candy") {
+        if (click && this.inv[slot] > 0 && (this.cds["potion"] ?? 0) <= 0) {
+          this.inv[slot]--; this.cds["potion"] = slot === "elixir" ? 8 : 4; this.sfx.play("heal");
+          if (slot === "elixir") { p.hp = Math.min(this.maxHp, p.hp + 60); this.text(p.x + 6, p.y - 6, "+60", "#ff7aa5"); }
+          else { p.rei = maxRei; this.text(p.x + 6, p.y - 6, "reiatsu full", "#7dffa0"); }
+          this.burst(p.x + 6, p.y + 12, 16, ITEM_COLOR[slot], 140, 0.6, 3, -80);
+        }
       } else if (slot === "bait") {
         if (click && this.inv.bait > 0) {
           if (this.enemies.some((e) => e.kind === "boss")) this.say("The Vasto Lorde is already here.");
           else if (!this.isNight() && biomeAt(Math.floor(p.x / TS)) !== "desert") this.say("The bait only works at night, or in Hueco Mundo.");
           else {
             this.inv.bait--;
-            const s = KIND.boss;
-            this.enemies.push({ x: p.x - 200, y: p.y - 260, vx: 0, vy: 0, w: s.w, h: s.h, ground: false, kind: "boss", hp: s.hp, max: s.hp, cd: 0, hurt: 0, dot: 0, slow: 0, bind: 0, t: 0, state: 0, st: 2.5, face: 1 });
+            this.mkEnemy("boss", p.x - 200, p.y - 260, true).st = 2.5;
             this.say("A crushing reiatsu descends... the Vasto Lorde has come!"); this.shake = 14; this.flash = 0.4; this.sfx.play("cero");
           }
         }
@@ -700,7 +748,7 @@ export class Game {
     // drops
     for (const d of this.drops) {
       const dx = p.x + 6 - d.x, dy = p.y + 14 - d.y, l = Math.hypot(dx, dy) || 1;
-      if (l < 80) { d.x += dx / l * 320 * dt; d.y += dy / l * 320 * dt; d.vy = 0; }
+      if (l < (this.unlocked.has("charm") ? 170 : 80)) { d.x += dx / l * 320 * dt; d.y += dy / l * 320 * dt; d.vy = 0; }
       else { d.vy = Math.min(d.vy + 900 * dt, 400); const ny = d.y + d.vy * dt; if (this.solid(Math.floor(d.x / TS), Math.floor((ny + 6) / TS))) d.vy = 0; else d.y = ny; }
       if (l < 14) { this.give(d.item, d.n); d.n = 0; this.sfx.play("pick"); }
     }
@@ -719,6 +767,9 @@ export class Game {
       else if (b === "desert") this.parts.push({ x, y: this.cam.y + Math.random() * this.vh, vx: 30 + Math.random() * 30, vy: -6, life: 4, color: "rgba(230,230,245,0.55)", s: 1.5, g: 0 });
       else if (Math.random() < 0.5) this.parts.push({ x, y: this.cam.y - 4, vx: -30 - Math.random() * 25, vy: 28 + Math.random() * 16, life: 10, color: "#f7b4d2", s: 2, g: 0 });
     }
+    const dep = Math.floor(p.y / TS) - (this.top[ptx] ?? 60);
+    if (dep < 10 && this.isNight() && biomeAt(ptx) === "forest" && Math.random() < dt * 5) this.parts.push({ x: this.cam.x + Math.random() * this.vw, y: this.cam.y + this.vh * (0.3 + Math.random() * 0.6), vx: (Math.random() - 0.5) * 24, vy: (Math.random() - 0.5) * 16, life: 3, color: "#d8ff7a", s: 2, g: 0 });
+    if (dep > 14 && Math.random() < dt * 6) this.parts.push({ x: p.x + (Math.random() - 0.5) * 500, y: p.y + (Math.random() - 0.5) * 320, vx: 0, vy: -8 - Math.random() * 10, life: 3, color: "rgba(140,220,255,0.5)", s: 1.5, g: 0 });
   }
   jumpHeld = false;
 
@@ -766,6 +817,15 @@ export class Game {
         e.bind -= dt; e.vx = 0;
         if (e.kind === "flyer" || e.kind === "boss") e.vy = 0; else { e.vy = Math.min(e.vy + 1500 * dt, 900); this.move(e, dt); }
         continue;
+      }
+      if (e.kind !== "boss") {
+        e.look -= dt;
+        if (e.look <= 0) {
+          e.look = 0.2;
+          if (this.sees(e)) { if (!e.aggro) { e.aggro = true; this.text(e.x + e.w / 2, e.y - 8, "!", "#ffd23c"); } e.lost = Math.max(e.lost, 3); }
+        }
+        if (e.aggro && (e.lost -= dt) <= 0) e.aggro = false;
+        if (!e.aggro) { this.wander(e, dt, sm); continue; }
       }
       if (Math.abs(dx) > 4) e.face = Math.sign(dx);
       if (e.kind === "hollow") {
@@ -821,7 +881,7 @@ export class Game {
               for (let i = 0; i < n; i++) { const ang = base + (i - (n - 1) / 2) * 0.17; this.shoot({ x: ox, y: oy, vx: Math.cos(ang) * 410, vy: Math.sin(ang) * 410, life: 2.2, dmg: 26, friendly: false, color: "#ff1d3d", r: 9 }); }
             } else {
               for (let i = 0; i < 14; i++) { const ang = (i / 14) * Math.PI * 2 + e.t; this.shoot({ x: ox, y: oy + 20, vx: Math.cos(ang) * 250, vy: Math.sin(ang) * 250, life: 2.4, dmg: 18, friendly: false, color: "#ff7a2b", r: 6 }); }
-              if (rage) for (const s of [-1, 1]) { const f = KIND.flyer; this.enemies.push({ x: e.x + s * 50, y: e.y, vx: s * 200, vy: -100, w: f.w, h: f.h, ground: false, kind: "flyer", hp: f.hp, max: f.hp, cd: 1, hurt: 0, dot: 0, slow: 0, bind: 0, t: 0, state: 0, st: 0, face: 1 }); }
+              if (rage) for (const s of [-1, 1]) { const f = KIND.flyer; this.enemies.push({ x: e.x + s * 50, y: e.y, vx: s * 200, vy: -100, w: f.w, h: f.h, ground: false, kind: "flyer", hp: f.hp, max: f.hp, cd: 1, hurt: 0, dot: 0, slow: 0, bind: 0, t: 0, state: 0, st: 0, face: 1, aggro: true, lost: 99, look: 0, wdir: 1, wt: 0 }); }
             }
             this.sfx.play("cero"); this.shake = Math.min(12, this.shake + 5); e.state = 0; e.st = rage ? 0.9 : 1.6;
           }
@@ -846,6 +906,31 @@ export class Game {
     this.enemies = this.enemies.filter((e) => e.hp > 0 && (e.kind === "boss" || Math.abs(e.x - p.x) < 1600));
   }
 
+  /** True when the enemy has a clear line of sight to the player within its vision range. */
+  sees(e: Enemy) {
+    const p = this.p, ex = e.x + e.w / 2, ey = e.y + Math.min(16, e.h / 3);
+    const dx = p.x + p.w / 2 - ex, dy = p.y + p.h / 2 - ey, d = Math.hypot(dx, dy);
+    if (d > (e.kind === "menos" ? 520 : 360)) return false;
+    const n = Math.ceil(d / 8);
+    for (let i = 1; i < n; i++) if (this.solid(Math.floor((ex + dx * i / n) / TS), Math.floor((ey + dy * i / n) / TS))) return false;
+    return true;
+  }
+  wander(e: Enemy, dt: number, sm: number) {
+    e.wt -= dt;
+    if (e.wt <= 0) { e.wt = 1.5 + Math.random() * 3; e.wdir = Math.random() < 0.35 ? 0 : Math.random() < 0.5 ? -1 : 1; }
+    if (e.wdir) e.face = e.wdir;
+    if (e.kind === "flyer") { e.vx += (e.wdir * 40 * sm - e.vx) * dt * 2; e.vy += (Math.sin(e.t * 2) * 25 - e.vy) * dt * 2; this.move(e, dt, false); return; }
+    e.vx += (e.wdir * (e.kind === "menos" ? 14 : 32) * sm - e.vx) * Math.min(1, dt * 5);
+    e.vy = Math.min(e.vy + 1500 * dt, 900);
+    if (this.move(e, dt)) e.wdir = -e.wdir;
+  }
+  mkEnemy(kind: Kind, x: number, y: number, aggro = false): Enemy {
+    const s = KIND[kind];
+    const e: Enemy = { x, y, vx: 0, vy: 0, w: s.w, h: s.h, ground: false, kind, hp: s.hp, max: s.hp, cd: 0, hurt: 0, dot: 0, slow: 0, bind: 0, t: 0, state: 0, st: 0, face: 1, aggro, lost: aggro ? 99 : 0, look: 0, wdir: 0, wt: 2 };
+    this.enemies.push(e);
+    return e;
+  }
+
   spawnEnemy(night: boolean, under: boolean, desert: boolean, depth: number, boss: boolean) {
     const p = this.p;
     for (let tries = 0; tries < 12; tries++) {
@@ -867,7 +952,7 @@ export class Game {
         if (this.solid(tx, ty) || this.solid(tx, ty - 1)) continue;
       } else ty = (this.top[tx] ?? 60) - 1;
       const hp = Math.round(s.hp * (1 + Math.min(8, this.day - 1) * 0.12));
-      const e: Enemy = { x: tx * TS, y: ty * TS - s.h + TS, vx: 0, vy: 0, w: s.w, h: s.h, ground: false, kind, hp, max: hp, cd: 2, hurt: 0, dot: 0, slow: 0, bind: 0, t: this.r() * 10, state: 0, st: 0, face: 1 };
+      const e: Enemy = { x: tx * TS, y: ty * TS - s.h + TS, vx: 0, vy: 0, w: s.w, h: s.h, ground: false, kind, hp, max: hp, cd: 2, hurt: 0, dot: 0, slow: 0, bind: 0, t: this.r() * 10, state: 0, st: 0, face: 1, aggro: false, lost: 0, look: 0, wdir: 1, wt: 0 };
       if (big) { if (under) continue; e.y = (this.top[tx] ?? 60) * TS - s.h - 1; }
       else if (this.hits(e)) continue;
       this.enemies.push(e);
@@ -884,7 +969,7 @@ export class Game {
     for (let i = 0; i < this.tiles.length; i++) if (this.tiles[i] !== this.orig[i]) diff.push(i, this.tiles[i] ?? 0);
     return {
       v: 1, seed: this.seed, wielder: this.z.wielder, diff, x: Math.round(this.p.x), y: Math.round(this.p.y), hp: Math.round(this.p.hp), rei: Math.round(this.p.rei),
-      maxHp: this.maxHp, inv: { ...this.inv }, hotbar: [...this.hotbar], unlocked: [...this.unlocked], time: this.time, day: this.day,
+      maxHp: this.maxHp, inv: { ...this.inv }, hotbar: [...this.hotbar], unlocked: [...this.unlocked], time: this.time, day: this.day, look: this.look,
     };
   }
   load(s: SaveData) {
@@ -894,6 +979,7 @@ export class Game {
     for (const k of Object.keys(this.inv) as Item[]) this.inv[k] = s.inv[k] ?? 0;
     this.hotbar = this.hotbar.map((_, i) => s.hotbar[i] ?? null);
     this.unlocked = new Set(s.unlocked); this.time = s.time; this.day = s.day;
+    if (s.look) this.look = s.look;
     this.log = []; this.say(`Welcome back. Day ${this.day}.`);
   }
 
@@ -943,6 +1029,13 @@ export class Game {
     if (starA > 0.05) {
       c.fillStyle = "#ffffff";
       for (const s of this.stars) { c.globalAlpha = starA * (0.5 + 0.5 * Math.sin(now * 1.5 + (s[3] ?? 0))); c.fillRect((s[0] ?? 0) * vw, (s[1] ?? 0) * vh, s[2] ?? 1, s[2] ?? 1); }
+      c.globalAlpha = 1;
+    }
+    if (ws > 0.05 && dn < 0.5) { // aurora over the Frozen Peaks
+      for (let b = 0; b < 3; b++) {
+        c.fillStyle = ["#5dffb0", "#6ad0ff", "#b98cff"][b] ?? "#ffffff"; c.globalAlpha = 0.07 * ws * (1 - dn * 2);
+        for (let x = 0; x < vw; x += 10) { const yy = vh * (0.12 + b * 0.07) + Math.sin(x * 0.012 + now * 0.3 + b * 2) * 22 + Math.sin(x * 0.031 - now * 0.2) * 8; c.fillRect(x, yy, 10, 50 + Math.sin(x * 0.02 + now + b) * 18); c.fillRect(x, yy + 8, 10, 22); }
+      }
       c.globalAlpha = 1;
     }
     const sa = (this.time - 0.25) * Math.PI * 2, sx = vw / 2 - Math.cos(sa) * vw * 0.45, sy = vh * 0.62 - Math.sin(sa) * vh * 0.5;
@@ -1003,7 +1096,17 @@ export class Game {
       c.fillRect(bx - 40, by - 90, 18, 300); c.fillRect(bx + 350, by - 130, 22, 300); c.fillRect(bx + 300, by - 60, 14, 300); c.fillRect(bx - 80, by - 20, 30, 300);
       c.globalAlpha = 1;
     }
-    ridge(0.16, vh * 0.9 - vy0 * 0.12, 90, lit(lerpC(lerpC([62, 104, 96], [128, 128, 142], wd), [150, 175, 205], ws), 0.18), 11);
+    const nearCol = lit(lerpC(lerpC([62, 104, 96], [128, 128, 142], wd), [150, 175, 205], ws), 0.18), nb = vh * 0.9 - vy0 * 0.12, npx = cx * 0.16;
+    c.fillStyle = nearCol;
+    for (let i = Math.floor(npx / 34) - 1; i * 34 - npx < vw + 40; i++) { // silhouette trees on the near hills
+      if (h1(i * 7.3 + 1) < 0.3) continue;
+      const wx = i * 34 + h1(i + 9) * 18, tx2 = wx - npx, th = 20 + h1(i + 50) * 26;
+      const gy = nb - vnoise(wx * 0.004 + 11) * 90 - vnoise(wx * 0.017 + 33) * 27 + 3;
+      if (wd > 0.5) { c.fillRect(tx2 - 1, gy - th, 2, th); c.fillRect(tx2 - 7, gy - th * 0.7, 7, 2); c.fillRect(tx2, gy - th * 0.9, 8, 2); c.fillRect(tx2 + 7, gy - th * 0.9 - 5, 2, 6); }
+      else if (ws > 0.5) { c.beginPath(); c.moveTo(tx2 - 8, gy - 4); c.lineTo(tx2, gy - th - 8); c.lineTo(tx2 + 8, gy - 4); c.fill(); c.beginPath(); c.moveTo(tx2 - 6, gy - th * 0.5); c.lineTo(tx2, gy - th - 14); c.lineTo(tx2 + 6, gy - th * 0.5); c.fill(); c.fillRect(tx2 - 1, gy - 4, 2, 6); }
+      else { c.fillRect(tx2 - 1.5, gy - th * 0.6, 3, th * 0.6 + 2); for (const [ox, oy, rr] of [[0, 0.8, 0.36], [-0.26, 0.62, 0.26], [0.26, 0.62, 0.26]] as const) { c.beginPath(); c.arc(tx2 + ox * th, gy - oy * th, rr * th, 0, Math.PI * 2); c.fill(); } }
+    }
+    ridge(0.16, nb, 90, nearCol, 11);
 
     c.translate(-cx, -cy);
     const x0 = Math.max(0, Math.floor(cx / TS)), x1 = Math.min(WW - 1, Math.ceil((cx + vw) / TS));
@@ -1013,7 +1116,7 @@ export class Game {
     // tiles
     for (let y = y0 - 9; y <= y1 + 9; y++) for (let x = x0 - 9; x <= x1 + 9; x++) {
       const t = this.get(x, y);
-      if (t === TORCH) lights.push([x + 0.5, y + 0.5, 9, 1]); else if (t === HEART) lights.push([x + 0.5, y + 0.5, 4, 0.7]); else if (t === SHRINE) lights.push([x + 0.5, y + 0.5, 5, 0.7]);
+      if (t === TORCH) lights.push([x + 0.5, y + 0.5, 9, 1]); else if (t === LANTERN) lights.push([x + 0.5, y + 0.5, 14, 1]); else if (t === HEART) lights.push([x + 0.5, y + 0.5, 4, 0.7]); else if (t === SHRINE) lights.push([x + 0.5, y + 0.5, 5, 0.7]);
       if (x < x0 || x > x1 || y < y0 || y > y1) continue;
       const px = x * TS, py = y * TS;
       const hh = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0;
@@ -1023,10 +1126,14 @@ export class Game {
         c.fillStyle = "rgba(0,0,0,0.16)";
         if (w === 3) { c.fillRect(px, py + 7, TS, 1); c.fillRect(px + (y % 2 ? 4 : 11), py, 1, 7); }
         else { c.fillRect(px + (hh % 9), py + ((hh >> 5) % 9), 6, 4); c.fillRect(px + ((hh >> 9) % 12), py + ((hh >> 13) % 12), 3, 3); }
+        if (this.solid(x, y - 1)) { c.fillStyle = "rgba(0,0,0,0.3)"; c.fillRect(px, py, TS + 0.5, 3); c.fillStyle = "rgba(0,0,0,0.14)"; c.fillRect(px, py + 3, TS + 0.5, 4); }
+        c.fillStyle = "rgba(0,0,0,0.2)";
+        if (this.solid(x - 1, y)) c.fillRect(px, py, 3, TS + 0.5);
+        if (this.solid(x + 1, y)) c.fillRect(px + 13, py, 3.5, TS + 0.5);
       }
       if (t === AIR) { if (!w) { const b = this.get(x, y + 1); if (b === GRASS || b === SAND || b === SNOW) this.drawDecor(b, px, py, hh, now); } continue; }
       this.drawTile(t, x, y, px, py, hh, now);
-      if (t === SHARD || t === CRYSTAL || t === HEART || t === TORCH || t === SHRINE) glowTiles.push([px + 8, py + 8, t]);
+      if (t === SHARD || t === CRYSTAL || t === HEART || t === TORCH || t === SHRINE || t === LANTERN) glowTiles.push([px + 8, py + 8, t]);
     }
     // mining crack
     if (this.mine.p > 0 && this.mine.x >= 0) {
@@ -1039,6 +1146,13 @@ export class Game {
     }
     for (const d of this.drops) this.drawDrop(d, now);
     for (const e of this.enemies) this.drawEnemy(e, now);
+    for (const gh of this.ghosts) {
+      const b = bodyRects(this.look);
+      c.save(); c.translate(Math.round(gh.x) + 6, Math.round(gh.y)); c.scale(gh.face, 1);
+      c.globalAlpha = Math.min(0.6, gh.life * 2); c.fillStyle = ELEMENT_COLOR[this.z.element];
+      for (const q of [...b.legs, ...b.upper]) c.fillRect(q[0], q[1], q[2], q[3]);
+      c.restore(); c.globalAlpha = 1;
+    }
     this.drawPlayer(now);
     // lighting
     for (const pr of this.projs) lights.push([pr.x / TS, pr.y / TS, 3 + pr.r / 5, 0.8]);
@@ -1068,7 +1182,8 @@ export class Game {
     c.globalCompositeOperation = "lighter";
     for (const gt of glowTiles) {
       const t = gt[2], gx = gt[0] ?? 0, gy = gt[1] ?? 0;
-      if (t === TORCH) this.glow(gx, gy - 3, 44 + Math.sin(now * 9 + gx) * 3, "#ff9a3a", 0.38);
+      if (t === LANTERN) this.glow(gx, gy, 58, "#7fe6ff", 0.36);
+      else if (t === TORCH) this.glow(gx, gy - 3, 44 + Math.sin(now * 9 + gx) * 3, "#ff9a3a", 0.38);
       else if (t === SHARD) this.glow(gx, gy, 15, "#5fd4ff", 0.22 + Math.sin(now * 2 + gx * 0.3) * 0.06);
       else if (t === CRYSTAL) this.glow(gx, gy, 16, "#c69bff", 0.25 + Math.sin(now * 2 + gy * 0.3) * 0.06);
       else if (t === HEART) this.glow(gx, gy, 26, "#ff5d8f", 0.45 + Math.sin(now * 3) * 0.12);
@@ -1078,6 +1193,13 @@ export class Game {
     if (this.bankai || this.hollow > 0) this.glow(p.x + 6, p.y + 14, 46 + Math.sin(now * 10) * 4, this.hollow > 0 ? "#ff2347" : col, 0.4);
     for (const pr of this.projs) this.glow(pr.x, pr.y, pr.r * 3.2, pr.color, 0.6);
     c.globalCompositeOperation = "source-over";
+    // eyes that shine in the dark: yellow while unaware, red once they have seen you
+    for (const e of this.enemies) {
+      if (e.hurt > 0) continue;
+      const ec = e.aggro ? "#ff3838" : "#ffd23c", mx = e.x + e.w / 2;
+      const eyes = e.kind === "menos" ? [[-5, 18], [6, 18]] : e.kind === "boss" ? [[-3.5, 5.5], [3.5, 5.5]] : e.kind === "flyer" ? [[3.5, 4.5]] : e.kind === "leaper" ? [[11.5, 5.5]] : e.kind === "caster" ? [[2.5, 3.5]] : [[7.5, 3.5]];
+      for (const [ox = 0, oy = 0] of eyes) { this.glow(mx + ox * e.face, e.y + oy, 6, ec, 0.8); c.fillStyle = ec; c.fillRect(mx + ox * e.face - 1, e.y + oy - 1, 2, 2); }
+    }
     // sword trail
     if (p.swing > 0 && this.hotbar[this.sel] === "sword") {
       const sh = this.unlocked.has("shikai"), t = 1 - p.swing / p.swingDur, e = 1 - (1 - t) ** 3, d = p.swingDir * p.face;
@@ -1121,8 +1243,18 @@ export class Game {
     c.globalAlpha = 1;
     // cursor tile highlight
     const a = this.aim(), slot = this.hotbar[this.sel];
-    if (slot && slot !== "sword" && slot !== "bait") { c.strokeStyle = "rgba(255,255,255,0.7)"; c.lineWidth = 1; c.strokeRect(Math.floor(a.wx / TS) * TS + 0.5, Math.floor(a.wy / TS) * TS + 0.5, TS - 1, TS - 1); }
-    if (this.flash > 0) { c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = `rgba(255,255,255,${Math.min(0.7, this.flash)})`; c.fillRect(0, 0, this.canvas.width, this.canvas.height); }
+    if (slot && (slot === "pick" || (slot !== "sword" && PLACE[slot] !== undefined))) { c.strokeStyle = "rgba(255,255,255,0.7)"; c.lineWidth = 1; c.strokeRect(Math.floor(a.wx / TS) * TS + 0.5, Math.floor(a.wy / TS) * TS + 0.5, TS - 1, TS - 1); }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    const W = this.canvas.width, H = this.canvas.height;
+    const edge = (inner: number, color: string) => {
+      const vg = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * inner, W / 2, H / 2, Math.hypot(W, H) * 0.6);
+      vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, color);
+      c.fillStyle = vg; c.fillRect(0, 0, W, H);
+    };
+    edge(0.45, "rgba(0,0,0,0.5)");
+    const low = 1 - p.hp / (this.maxHp * 0.3);
+    if (low > 0) edge(0.3, `rgba(200,0,20,${(low * (0.4 + Math.sin(now * 6) * 0.12)).toFixed(3)})`);
+    if (this.flash > 0) { c.fillStyle = `rgba(255,255,255,${Math.min(0.7, this.flash)})`; c.fillRect(0, 0, W, H); }
   }
 
   drawTile(t: number, x: number, y: number, px: number, py: number, h: number, now: number) {
@@ -1138,6 +1270,10 @@ export class Game {
       c.fillStyle = "#ff8a2b"; c.fillRect(px + 5, py + 2 + (f === 0 ? 1 : 0), 6, 5);
       c.fillStyle = "#ffe07a"; c.fillRect(px + 6, py + 3, 4, 3); c.fillStyle = "#fff"; c.fillRect(px + 7, py + 4, 2, 2);
       c.fillStyle = "#ff8a2b"; c.fillRect(px + 6 + f, py, 2, 2); return;
+    }
+    if (t === LANTERN) {
+      c.fillStyle = "#2a2d38"; c.fillRect(px + 7, py, 2, 4); c.fillRect(px + 4, py + 4, 8, 2); c.fillRect(px + 4, py + 12, 8, 2);
+      c.fillStyle = "#7fe6ff"; c.fillRect(px + 5, py + 6, 6, 6); c.fillStyle = "#eaffff"; c.fillRect(px + 7, py + 7, 2, 4); return;
     }
     if (t === HEART) {
       const b = Math.sin(now * 3) > 0.6 ? 1 : 0;
@@ -1170,17 +1306,20 @@ export class Game {
     c.fillStyle = sh?.[h % 3] ?? "#f0f"; c.fillRect(px, py, TS + 0.5, TS + 0.5);
     c.fillStyle = "rgba(0,0,0,0.13)"; c.fillRect(px + ((h >> 3) % 11), py + ((h >> 7) % 11), 4, 3);
     c.fillStyle = "rgba(255,255,255,0.07)"; c.fillRect(px + ((h >> 11) % 12), py + ((h >> 15) % 12), 3, 2);
-    if (t === STONE || t === DARK || t === SANDSTONE) { c.fillStyle = "rgba(0,0,0,0.16)"; c.fillRect(px + ((h >> 4) % 8), py + ((h >> 8) % 12) + 2, 7, 1); c.fillRect(px + ((h >> 4) % 8) + 6, py + ((h >> 8) % 12) + 2, 1, 3); }
+    if (t === DIRT) { c.fillStyle = "rgba(0,0,0,0.2)"; c.fillRect(px + ((h >> 4) % 12), py + ((h >> 8) % 12), 2, 2); c.fillStyle = "rgba(255,220,170,0.14)"; c.fillRect(px + ((h >> 12) % 13), py + ((h >> 16) % 13), 2, 1); }
+    else if (t === STONE || t === DARK || t === SANDSTONE) { c.fillStyle = "rgba(0,0,0,0.16)"; c.fillRect(px + ((h >> 4) % 8), py + ((h >> 8) % 12) + 2, 7, 1); c.fillRect(px + ((h >> 4) % 8) + 6, py + ((h >> 8) % 12) + 2, 1, 3); }
     else if (t === SHARD) { c.fillStyle = "#2f9fd0"; c.fillRect(px + 2 + (h % 3), py + 3, 5, 5); c.fillRect(px + 9, py + 8 + ((h >> 2) % 3), 4, 4); c.fillStyle = "#5fd4ff"; c.fillRect(px + 3 + (h % 3), py + 3, 3, 4); c.fillRect(px + 10, py + 8 + ((h >> 2) % 3), 2, 3); c.fillStyle = "#e6fbff"; c.fillRect(px + 3 + (h % 3), py + 3, 1, 2); }
     else if (t === CRYSTAL) { c.fillStyle = "#8a55d8"; c.fillRect(px + 3, py + 4, 4, 8); c.fillRect(px + 9, py + 6, 4, 7); c.fillRect(px + 4, py + 2, 2, 2); c.fillStyle = "#c69bff"; c.fillRect(px + 4, py + 4, 2, 7); c.fillRect(px + 10, py + 7, 2, 5); c.fillStyle = "#f6ecff"; c.fillRect(px + 4, py + 4, 1, 3); c.fillRect(px + 10, py + 7, 1, 2); }
     else if (t === SEKKI) { c.fillStyle = "#3a3846"; c.fillRect(px, py, TS, 1); c.fillRect(px, py, 1, TS); c.fillStyle = "#121118"; c.fillRect(px, py + 15, TS, 1); c.fillRect(px + 15, py, 1, TS); }
     else if (t === PLANK) { c.fillStyle = "#7d5129"; c.fillRect(px, py + 7, TS, 1); c.fillRect(px, py + 15, TS, 1); c.fillRect(px + (y % 2 ? 4 : 11), py, 1, 7); c.fillRect(px + (y % 2 ? 11 : 4), py + 8, 1, 7); }
+    else if (t === BRICK) { c.fillStyle = "#5d616c"; c.fillRect(px, py + 7, TS, 1); c.fillRect(px, py + 15, TS, 1); c.fillRect(px + 7, py, 1, 7); c.fillRect(px + (x % 2 ? 3 : 12), py + 8, 1, 7); c.fillStyle = "rgba(255,255,255,0.12)"; c.fillRect(px, py, TS, 1); c.fillRect(px, py + 8, TS, 1); }
     else if (t === ICE) { c.fillStyle = "rgba(255,255,255,0.45)"; c.fillRect(px + 2, py + 2, 5, 1); c.fillRect(px + 2, py + 2, 1, 4); c.fillRect(px + 9, py + 10, 4, 1); }
     const up = this.solid(x, y - 1);
     if (!up) {
       if (t === GRASS) {
         c.fillStyle = "#58b947"; c.fillRect(px, py, TS + 0.5, 4); c.fillStyle = "#7ed560"; c.fillRect(px, py, TS + 0.5, 1);
         c.fillStyle = "#3f9335"; c.fillRect(px, py + 4, TS + 0.5, 1); c.fillRect(px + (h % 5) * 3, py + 5, 2, 2); c.fillRect(px + ((h >> 5) % 5) * 3 + 1, py + 5, 1, 1);
+        c.fillStyle = "#58b947"; if (!this.solid(x - 1, y)) c.fillRect(px - 2, py + 1, 2, 4); if (!this.solid(x + 1, y)) c.fillRect(px + 16, py + 1, 2, 4);
       } else if (t === SNOW) { c.fillStyle = "#ffffff"; c.fillRect(px, py, TS + 0.5, 3); }
       else if (t === SAND) { c.fillStyle = "#f7f5ee"; c.fillRect(px, py, TS + 0.5, 2); }
       else { c.fillStyle = "rgba(255,255,255,0.13)"; c.fillRect(px, py, TS + 0.5, 2); }
@@ -1304,19 +1443,10 @@ export class Game {
     } else if (this.unlocked.has("haori")) {
       c.fillStyle = "#f4f1e8"; c.beginPath(); c.moveTo(-6, 9); c.lineTo(-8 - flow * 0.6, 26); c.lineTo(-2, 25); c.lineTo(0, 9); c.fill();
     }
-    // legs
-    c.fillStyle = "#0b0b10"; R(-5 + cyc * 2.5, 19, 5, 8); R(0 - cyc * 2.5, 19, 5, 8);
-    c.fillStyle = "#e9e3d2"; R(-5 + cyc * 2.5, 27, 6, 1); R(0 - cyc * 2.5, 27, 6, 1);
+    const body = bodyRects(this.look, cyc, { armor: this.unlocked.has("armor"), haori: this.unlocked.has("haori"), bankai: this.bankai });
+    for (const q of body.legs) { c.fillStyle = q[4]; R(q[0], q[1], q[2], q[3]); }
     c.translate(0, -bob);
-    // torso
-    c.fillStyle = this.bankai ? "#0c0c10" : "#17171d"; R(-5, 9, 10, 11);
-    c.fillStyle = "#f2f2f2"; R(0, 9, 3, 2); R(1, 11, 1, 2); R(-5, 17, 10, 2);
-    if (this.unlocked.has("haori") && !this.bankai) { c.fillStyle = "#f4f1e8"; R(-6, 9, 4, 9); R(-6, 9, 9, 1); }
-    else if (this.unlocked.has("armor")) { c.fillStyle = "#3a3d4a"; R(-6, 9, 4, 3); R(3, 9, 3, 3); }
-    // head
-    c.fillStyle = "#f1c9a5"; R(-4, 1, 8, 8);
-    c.fillStyle = this.hair; R(-5, -1, 10, 3); R(-5, 1, 3, 6); R(-4, -3, 2, 2); R(-1, -3, 2, 2); R(2, -2, 2, 2); R(3, 1, 1, 2);
-    c.fillStyle = "#000"; R(1, 4, 2, 2);
+    for (const q of body.upper) { c.fillStyle = q[4]; R(q[0], q[1], q[2], q[3]); }
     if (this.hollow > 0) {
       c.fillStyle = "#fafafa"; R(-4, 1, 8, 8); c.fillStyle = "#c00010"; R(-4, 2, 4, 1); R(-4, 4, 3, 1); R(-4, 6, 4, 1);
       c.fillStyle = "#000"; R(0, 3, 4, 3); R(-1, 8, 5, 1); c.fillStyle = "#ffd400"; R(2, 4, 1, 1);
@@ -1329,9 +1459,9 @@ export class Game {
     else if (slot === "pick" && this.mouse.down) { const a = this.aim(); ang = Math.atan2(a.dy, a.dx) + Math.sin(now * 16) * 0.7; }
     else ang = f > 0 ? -0.55 + cyc * 0.15 : Math.PI + 0.55 - cyc * 0.15;
     const hx = sx + Math.cos(ang) * 6, hy = sy + Math.sin(ang) * 6;
-    c.strokeStyle = this.unlocked.has("haori") && !this.bankai ? "#f4f1e8" : "#17171d"; c.lineWidth = 3.5; c.lineCap = "butt";
+    c.strokeStyle = this.unlocked.has("haori") && !this.bankai ? "#f4f1e8" : this.look.robe; c.lineWidth = 3.5; c.lineCap = "butt";
     c.beginPath(); c.moveTo(sx, sy); c.lineTo(hx, hy); c.stroke();
-    c.fillStyle = "#f1c9a5"; c.fillRect(hx - 1.5, hy - 1.5, 3, 3);
+    c.fillStyle = this.look.skin; c.fillRect(hx - 1.5, hy - 1.5, 3, 3);
     c.save(); c.translate(hx, hy); c.rotate(ang);
     if (slot === "sword") {
       const len = this.bankai ? 32 : shikai ? 27 : 22;

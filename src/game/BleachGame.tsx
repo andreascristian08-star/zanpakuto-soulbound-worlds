@@ -4,7 +4,8 @@ import { LovableMark } from "@lovable.dev/cloud-auth-js/react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import type { Json } from "@/integrations/supabase/types";
-import { Game, ITEM_COLOR, ITEM_DESC, ITEM_NAME, recipes, type AbilityId, type Item, type SaveData, type Slot, type Snapshot } from "./engine";
+import { Game, ITEM_COLOR, ITEM_DESC, ITEM_NAME, recipes, type AbilityId, type Item, type Recipe, type RecipeCat, type SaveData, type Slot, type Snapshot } from "./engine";
+import { HAIR_COLORS, HAIR_STYLES, ROBES, SASHES, SKINS, bodyRects, defaultLook, randomLook, type Look } from "./look";
 import { ELEMENT_COLOR, ELEMENT_EFFECT, ZANPAKUTO, type Zanpakuto } from "./zanpakuto";
 
 const ABILITY_KEYS: { id: AbilityId; key: string; label: string }[] = [
@@ -14,7 +15,12 @@ const ABILITY_KEYS: { id: AbilityId; key: string; label: string }[] = [
 ];
 const PASSIVES: { id: AbilityId; label: string }[] = [
   { id: "shikai", label: "Shikai" }, { id: "pick2", label: "Reishi Pick" }, { id: "armor", label: "Reinforced Shihakusho" }, { id: "haori", label: "Captain's Haori" },
+  { id: "charm", label: "Soul Charm" }, { id: "edge1", label: "Tempered Edge I" }, { id: "edge2", label: "Tempered Edge II" }, { id: "edge3", label: "Tempered Edge III" },
 ];
+const TABS: { id: RecipeCat | "all"; label: string }[] = [
+  { id: "all", label: "All" }, { id: "basics", label: "Basics" }, { id: "gear", label: "Gear" }, { id: "kido", label: "Kido" }, { id: "zanpakuto", label: "Zanpakuto" },
+];
+const ROUND = new Set<Slot>(["elixir", "candy"]);
 const slotName = (s: Slot) => (s === "sword" ? "Zanpakuto" : s === "pick" ? "Soul Pick" : ITEM_NAME[s]);
 const GEMS = new Set<Slot>(["shard", "crystal", "core", "hogyoku"]);
 const BTN = "rounded-sm border-2 border-white/30 bg-black/60 px-3 py-1 text-sm hover:border-primary";
@@ -22,10 +28,61 @@ const BTN = "rounded-sm border-2 border-white/30 bg-black/60 px-3 py-1 text-sm h
 function ItemIcon({ slot, color, dim }: { slot: Slot; color: string; dim?: boolean }) {
   if (slot === "sword") return <span className="h-1 w-8 rotate-[-35deg] rounded-sm" style={{ background: color }} />;
   if (slot === "pick") return <span className="text-lg">⛏</span>;
-  return <span className={`h-5 w-5 rounded-[2px] border border-black/60 ${GEMS.has(slot) ? "rotate-45 scale-75" : ""}`} style={{ background: ITEM_COLOR[slot], opacity: dim ? 0.3 : 1 }} />;
+  return <span className={`h-5 w-5 rounded-[2px] border border-black/60 ${GEMS.has(slot) ? "rotate-45 scale-75" : ROUND.has(slot) ? "rounded-full" : ""}`} style={{ background: ITEM_COLOR[slot], opacity: dim ? 0.3 : 1 }} />;
 }
 
-interface Session { z: Zanpakuto; seed: number; save: SaveData | null; worldId: string | null }
+interface Session { z: Zanpakuto; seed: number; save: SaveData | null; worldId: string | null; look: Look }
+
+function CharacterPreview({ look }: { look: Look }) {
+  const b = bodyRects(look);
+  return (
+    <svg viewBox="-12 -6 24 36" width={112} height={168} shapeRendering="crispEdges" role="img" aria-label="Your character" data-testid="character-preview" className="rounded-sm border-2 border-border bg-[#2a3350]">
+      <rect x={-12} y={28} width={24} height={2} fill="#58b947" />
+      {[...b.legs, ...b.upper].map((q, i) => <rect key={i} x={q[0]} y={q[1]} width={q[2]} height={q[3]} fill={q[4]} />)}
+    </svg>
+  );
+}
+function Swatches({ label, options, value, onPick }: { label: string; options: string[]; value: string; onPick: (v: string) => void }) {
+  return (
+    <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2">
+      <span className="text-sm text-muted-foreground">{label}</span>
+      <div className="flex flex-wrap gap-1">
+        {options.map((o, i) => (
+          <button key={o} type="button" onClick={() => onPick(o)} aria-label={`${label} colour ${i + 1}`} aria-pressed={value === o}
+            className={`h-7 w-7 rounded-sm border-2 ${value === o ? "border-primary" : "border-border"}`} style={{ background: o }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+function Customizer({ look, onChange }: { look: Look; onChange: (l: Look) => void }) {
+  return (
+    <div className="mt-5 border-t-2 border-border pt-4 text-left">
+      <p className="mb-3 text-center text-muted-foreground">Shape your soul reaper</p>
+      <div className="grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
+        <div className="flex flex-col items-center gap-2">
+          <CharacterPreview look={look} />
+          <button type="button" onClick={() => onChange(randomLook())} className="rounded-sm border-2 border-border px-3 py-1 text-sm hover:border-primary">Randomize</button>
+        </div>
+        <div className="space-y-2">
+          <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2">
+            <span className="text-sm text-muted-foreground">Style</span>
+            <div className="flex flex-wrap gap-1">
+              {HAIR_STYLES.map((n, i) => (
+                <button key={n} type="button" onClick={() => onChange({ ...look, style: i })} aria-pressed={look.style === i}
+                  className={`rounded-sm border-2 px-2 py-0.5 text-sm ${look.style === i ? "border-primary" : "border-border text-muted-foreground"}`}>{n}</button>
+              ))}
+            </div>
+          </div>
+          <Swatches label="Hair" options={HAIR_COLORS} value={look.hair} onPick={(hair) => onChange({ ...look, hair })} />
+          <Swatches label="Skin" options={SKINS} value={look.skin} onPick={(skin) => onChange({ ...look, skin })} />
+          <Swatches label="Robe" options={ROBES} value={look.robe} onPick={(robe) => onChange({ ...look, robe })} />
+          <Swatches label="Sash" options={SASHES} value={look.sash} onPick={(sash) => onChange({ ...look, sash })} />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function BleachGame() {
   const qc = useQueryClient();
@@ -59,7 +116,7 @@ export function BleachGame() {
       if (++n > 28) {
         clearInterval(iv);
         const final = ZANPAKUTO[Math.floor(Math.random() * ZANPAKUTO.length)] ?? ZANPAKUTO[0];
-        if (final) setSession({ z: final, seed: Math.floor(Math.random() * 1e9), save: null, worldId: null });
+        if (final) setSession({ z: final, seed: Math.floor(Math.random() * 1e9), save: null, worldId: null, look: defaultLook(final.wielder) });
       }
     }, 70);
   };
@@ -70,7 +127,7 @@ export function BleachGame() {
     const save = data?.data as unknown as SaveData | undefined;
     const z = save ? ZANPAKUTO.find((q) => q.wielder === save.wielder) : undefined;
     if (error || !save || !z) { setAuthError("That world could not be loaded."); return; }
-    setSession({ z, seed: save.seed, save, worldId: id }); setPhase("play");
+    setSession({ z, seed: save.seed, save, worldId: id, look: save.look ?? defaultLook(z.wielder) }); setPhase("play");
   };
   const remove = async (id: string) => {
     if (!window.confirm("Delete this world for good?")) return;
@@ -162,6 +219,7 @@ export function BleachGame() {
             <p className="mt-1 text-lg">{z.canon ? `Wielded by ${z.wielder}` : `${z.wielder}'s unnamed blade`}</p>
             <p className="mt-3 text-sm text-muted-foreground">Element: {z.element} · {ELEMENT_EFFECT[z.element]}</p>
             <p className="text-sm text-muted-foreground">Signature technique: {z.technique}</p>
+            {session && <Customizer look={session.look} onChange={(look) => setSession((q) => (q ? { ...q, look } : q))} />}
             <button onClick={() => setPhase("play")} className="mt-6 w-56 rounded-sm border-2 border-primary bg-primary px-6 py-2 text-lg text-primary-foreground hover:brightness-110">
               Enter the world
             </button>
@@ -188,6 +246,16 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
   const [held, setHeld] = useState<Slot | null>(null);
   const [saveMsg, setSaveMsg] = useState(userId ? "" : "Not signed in — this world won't be saved");
   const recs = useMemo(() => recipes(z), [z]);
+  const [tab, setTab] = useState<RecipeCat | "all">("all");
+  const [onlyReady, setOnlyReady] = useState(false);
+  const info = (r: Recipe, sn: Snapshot) => {
+    const learned = r.ability ? sn.unlocked.includes(r.ability) : false;
+    const need = r.requires && !sn.unlocked.includes(r.requires) ? (recs.find((q) => q.ability === r.requires)?.name ?? "an earlier power") : null;
+    const max = Math.min(...(Object.entries(r.cost) as [Item, number][]).map(([k, v]) => Math.floor(sn.inv[k] / v)));
+    const far = r.shrine && !sn.nearShrine;
+    const why = learned ? "" : need ? `Learn ${need} first` : max <= 0 ? "Missing materials" : far ? "Stand near a Zanpakuto Shrine" : "";
+    return { learned, max, why, ok: !learned && !why, have: !learned && !need && max > 0 };
+  };
 
   const save = async () => {
     const g = gameRef.current;
@@ -212,7 +280,7 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const g = new Game(canvas, z, seed, session.save ?? undefined);
+    const g = new Game(canvas, z, seed, session.save ?? undefined, session.look);
     gameRef.current = g;
     const onResize = () => g.resize(window.innerWidth, window.innerHeight);
     onResize();
@@ -264,7 +332,7 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
       canvas.removeEventListener("wheel", wh);
       g.destroy();
     };
-  }, [z, seed, session.save]);
+  }, [z, seed, session.save, session.look]);
 
   const g = gameRef.current;
   const col = ELEMENT_COLOR[z.element];
@@ -276,6 +344,8 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
     if (open && held) { g.assign(i, held); setHeld(null); } else g.sel = i;
   };
   const quit = async () => { await save(); onQuit(); };
+  const ready = snap ? recs.filter((r) => r.ability && info(r, snap).have).length : 0;
+  const shown = snap ? recs.map((r) => ({ r, st: info(r, snap) })).filter(({ r, st }) => (tab === "all" || r.cat === tab) && (!onlyReady || st.ok)) : [];
 
   return (
     <div className="relative h-screen w-screen select-none overflow-hidden bg-black font-pixel text-white" onContextMenu={(e) => e.preventDefault()}>
@@ -346,7 +416,7 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
           <div className="absolute bottom-3 right-3 flex flex-col items-end gap-1">
             {saveMsg && <span className="text-xs text-white/60">{saveMsg}</span>}
             <div className="flex gap-2">
-              <button onClick={() => { setOpen((o) => !o); setHeld(null); }} className={BTN}>Inventory (E)</button>
+              <button onClick={() => { setOpen((o) => !o); setHeld(null); }} className={BTN}>Inventory (E){ready > 0 ? ` · ${ready} to forge` : ""}</button>
               {userId && <button onClick={() => void save()} className={BTN}>Save</button>}
               <button onClick={() => { if (g) g.sfx.muted = !g.sfx.muted; }} className={BTN}>{snap.muted ? "Sound off" : "Sound on"}</button>
               <button onClick={() => void quit()} className={BTN}>{userId ? "Save & quit" : "Quit"}</button>
@@ -380,27 +450,45 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
                   <h2 className="font-display text-xl">Forge</h2>
                   <span className={`text-xs ${snap.nearShrine ? "text-primary" : "text-white/50"}`}>{snap.nearShrine ? "⛩ Near shrine" : "No shrine nearby"}</span>
                 </div>
-                <div className="space-y-2">
-                  {recs.map((r) => {
-                    const learned = r.ability ? snap.unlocked.includes(r.ability) : false;
-                    const locked = r.requires ? !snap.unlocked.includes(r.requires) : false;
-                    const afford = (Object.entries(r.cost) as [Item, number][]).every(([k, v]) => snap.inv[k] >= v);
-                    const ok = !learned && !locked && afford && (!r.shrine || snap.nearShrine);
-                    return (
-                      <button key={r.id} disabled={!ok} onClick={() => gameRef.current?.craft(r)}
-                        className={`block w-full rounded-sm border-2 p-2 text-left ${ok ? "border-primary/80 hover:bg-white/5" : "border-white/10"} ${learned ? "opacity-50" : ""}`}>
-                        <div className="flex justify-between gap-2"><span className="text-base" style={{ color: r.ability ? col : undefined }}>{r.name}</span><span className="shrink-0 text-xs text-white/60">{learned ? "Learned" : locked ? "Locked" : r.shrine ? "⛩" : ""}</span></div>
-                        <div className="text-xs text-white/70">{r.desc}</div>
-                        <div className="mt-1 flex flex-wrap gap-2 text-xs">
-                          {(Object.entries(r.cost) as [Item, number][]).map(([k, v]) => (
-                            <span key={k} className={snap.inv[k] >= v ? "text-white" : "text-[#ff6b7a]"}>{ITEM_NAME[k]} {snap.inv[k]}/{v}</span>
-                          ))}
-                        </div>
-                      </button>
-                    );
-                  })}
+                <div className="mb-2 flex flex-wrap items-center gap-1 text-xs">
+                  {TABS.map((t) => (
+                    <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-pressed={tab === t.id}
+                      className={`rounded-sm border px-2 py-0.5 ${tab === t.id ? "border-primary text-white" : "border-white/20 text-white/60 hover:text-white"}`}>{t.label}</button>
+                  ))}
+                  <button type="button" onClick={() => setOnlyReady((v) => !v)} aria-pressed={onlyReady}
+                    className={`ml-auto rounded-sm border px-2 py-0.5 ${onlyReady ? "border-primary text-white" : "border-white/20 text-white/60 hover:text-white"}`}>Can make now</button>
                 </div>
-                <p className="mt-3 text-xs text-white/50">Reishi Shards (blue) are in caves, Spirit Crystals (purple) deep below. Pink Soul Hearts raise your life. Hollows drop Mask Fragments; Menos Grande drop Menos Cores. Hueco Mundo lies far to the west, the Frozen Peaks to the east.</p>
+                <div className="space-y-2">
+                  {shown.length === 0 && <p className="py-4 text-center text-sm text-white/50">Nothing to make here right now.</p>}
+                  {shown.map(({ r, st }) => (
+                    <div key={r.id} data-testid={`recipe-${r.id}`} className={`rounded-sm border-2 p-2 ${st.ok ? "border-primary/80" : "border-white/10"} ${st.learned ? "opacity-50" : ""}`}>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-base" style={{ color: r.ability ? col : undefined }}>{r.name}</span>
+                        <span className="shrink-0 text-xs text-white/60">{st.learned ? "Learned" : r.shrine ? "⛩ Shrine" : "Anywhere"}</span>
+                      </div>
+                      <div className="text-xs text-white/70">{r.desc}</div>
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                        {(Object.entries(r.cost) as [Item, number][]).map(([k, v]) => (
+                          <span key={k} className={`flex items-center gap-1 ${snap.inv[k] >= v ? "text-white" : "text-[#ff6b7a]"}`}>
+                            <span className="h-2.5 w-2.5 border border-black/60" style={{ background: ITEM_COLOR[k] }} />{ITEM_NAME[k]} {snap.inv[k]}/{v}
+                          </span>
+                        ))}
+                      </div>
+                      {!st.learned && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1 text-xs">
+                          {r.ability
+                            ? <button type="button" disabled={!st.ok} onClick={() => gameRef.current?.craft(r)} className="rounded-sm border-2 border-primary px-3 py-0.5 disabled:border-white/15 disabled:text-white/35 enabled:hover:bg-primary">Forge</button>
+                            : [1, 5, st.max].filter((n, i2, arr) => n > 0 && arr.indexOf(n) === i2 || i2 === 0).map((n, i2) => (
+                              <button key={i2} type="button" disabled={!st.ok || st.max < n} onClick={() => gameRef.current?.craft(r, n)}
+                                className="rounded-sm border-2 border-primary px-2 py-0.5 disabled:border-white/15 disabled:text-white/35 enabled:hover:bg-primary">{i2 === 2 ? `Make all (${n})` : `Make ${n}`}</button>
+                            ))}
+                          {st.why && <span className="ml-1 text-white/55">{st.why}</span>}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-3 text-xs text-white/50">Reishi Shards (blue) are in caves, Spirit Crystals (purple) deep below. Pink Soul Hearts raise your life. Hollows drop Mask Fragments; Menos Grande drop Menos Cores. Hueco Mundo lies far to the west, the Frozen Peaks to the east. Hollows with yellow eyes have not seen you yet; red eyes are hunting you.</p>
               </div>
             </div>
           )}

@@ -50,4 +50,37 @@ describe("game engine", () => {
     expect(g.hotbar[9]).toBe("stone");
     expect(g.hotbar.filter((s) => s === "stone")).toHaveLength(1);
   });
+
+  it("monsters chase only when they can see the player", () => {
+    const g = new Game(fakeCanvas(), z, 99);
+    for (let x = 100; x <= 160; x++) g.set(x, 20, 3);
+    for (let y = 8; y <= 19; y++) g.set(118, y, 3);
+    g.p.x = 110 * 16; g.p.y = 20 * 16 - 28.01; g.p.vx = g.p.vy = 0;
+    const e = g.mkEnemy("hollow", 125 * 16, 20 * 16 - 26.01);
+    for (let i = 0; i < 180; i++) g.update(1 / 60);
+    expect(e.aggro).toBe(false);
+    expect(e.x).toBeGreaterThan(118 * 16);
+    for (let y = 8; y <= 19; y++) g.set(118, y, 0);
+    for (let i = 0; i < 30; i++) g.update(1 / 60);
+    expect(e.aggro).toBe(true);
+    const x0 = e.x;
+    for (let i = 0; i < 60; i++) g.update(1 / 60);
+    expect(e.x).toBeLessThan(x0);
+  });
+
+  it("crafts several at once and potions restore life", () => {
+    const g = new Game(fakeCanvas(), z, 3);
+    const planks = recipes(z).find((r) => r.id === "planks")!;
+    g.give("wood", 3);
+    g.craft(planks, 5);
+    expect(g.inv.wood).toBe(0);
+    expect(g.inv.planks).toBe(12);
+    g.give("elixir", 1);
+    g.p.hp = 20;
+    g.sel = g.hotbar.indexOf("elixir");
+    g.mouse.down = true;
+    g.update(1 / 60);
+    expect(g.inv.elixir).toBe(0);
+    expect(Math.round(g.p.hp)).toBe(80);
+  });
 });

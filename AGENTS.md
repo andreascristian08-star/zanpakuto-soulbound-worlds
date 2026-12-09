@@ -36,3 +36,6 @@ use the editor.
 - A save stores the world seed plus a diff against the freshly generated tiles (Game.serialize/load), never the whole map. Why: keeps rows small; changing generate() invalidates old saves, so bump SaveData.v when it changes.
 - Game.update() must not touch the canvas or DOM. Why: src/test/engine.test.ts runs it headless with a fake canvas.
 - The hotbar is per-game state (Game.hotbar), changed only through give()/assign(). Why: the HUD mirrors it from snapshot().
+- The player sprite comes only from bodyRects() in src/game/look.ts, used by the engine and the creator preview. Why: one source keeps the preview identical to the in-game character.
+- Enemy pursuit goes through Game.sees() (range + line of sight); non-boss enemies wander otherwise. Why: owner rule, covered by src/test/engine.test.ts.
+- New tile or item ids are appended, never renumbered, and generate() is left unchanged. Why: saves store tile ids and a diff against the generated map.
