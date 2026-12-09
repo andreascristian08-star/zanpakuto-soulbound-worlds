@@ -1,26 +1,57 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Game, HOTBAR, ITEM_NAME, recipes, type AbilityId, type Item, type Snapshot } from "./engine";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { LovableMark } from "@lovable.dev/cloud-auth-js/react";
+import { supabase } from "@/integrations/supabase/client";
+import { lovable } from "@/integrations/lovable";
+import type { Json } from "@/integrations/supabase/types";
+import { Game, ITEM_COLOR, ITEM_DESC, ITEM_NAME, recipes, type AbilityId, type Item, type SaveData, type Slot, type Snapshot } from "./engine";
 import { ELEMENT_COLOR, ELEMENT_EFFECT, ZANPAKUTO, type Zanpakuto } from "./zanpakuto";
 
 const ABILITY_KEYS: { id: AbilityId; key: string; label: string }[] = [
-  { id: "wave", key: "Q", label: "Signature" }, { id: "byakurai", key: "X", label: "Byakurai" },
-  { id: "shunpo", key: "⇧", label: "Shunpo" }, { id: "kaido", key: "H", label: "Kaido" },
-  { id: "bankai", key: "R", label: "Bankai" }, { id: "hollow", key: "V", label: "Mask" },
+  { id: "wave", key: "Q", label: "Signature" }, { id: "byakurai", key: "X", label: "Byakurai" }, { id: "shakkaho", key: "Z", label: "Shakkaho" },
+  { id: "rikujo", key: "C", label: "Bind" }, { id: "shunpo", key: "⇧", label: "Shunpo" }, { id: "kaido", key: "H", label: "Kaido" },
+  { id: "bankai", key: "R", label: "Bankai" }, { id: "hollow", key: "V", label: "Mask" }, { id: "final", key: "F", label: "Final" },
 ];
-const SLOT_LABEL: Record<string, string> = { sword: "Zanpakuto", pick: "Soul Pick" };
-const ITEM_DOT: Record<Item, string> = {
-  dirt: "#6b4428", stone: "#6c6f78", wood: "#5a3a22", planks: "#a8743f", torch: "#ffb02b", shrine: "#c8102e",
-  shard: "#5fd4ff", crystal: "#c69bff", mask: "#f5f5f5", core: "#ff2b4a", sekki: "#3a3846",
-};
+const PASSIVES: { id: AbilityId; label: string }[] = [
+  { id: "shikai", label: "Shikai" }, { id: "pick2", label: "Reishi Pick" }, { id: "armor", label: "Reinforced Shihakusho" }, { id: "haori", label: "Captain's Haori" },
+];
+const slotName = (s: Slot) => (s === "sword" ? "Zanpakuto" : s === "pick" ? "Soul Pick" : ITEM_NAME[s]);
+const GEMS = new Set<Slot>(["shard", "crystal", "core", "hogyoku"]);
+const BTN = "rounded-sm border-2 border-white/30 bg-black/60 px-3 py-1 text-sm hover:border-primary";
+
+function ItemIcon({ slot, color, dim }: { slot: Slot; color: string; dim?: boolean }) {
+  if (slot === "sword") return <span className="h-1 w-8 rotate-[-35deg] rounded-sm" style={{ background: color }} />;
+  if (slot === "pick") return <span className="text-lg">⛏</span>;
+  return <span className={`h-5 w-5 rounded-[2px] border border-black/60 ${GEMS.has(slot) ? "rotate-45 scale-75" : ""}`} style={{ background: ITEM_COLOR[slot], opacity: dim ? 0.3 : 1 }} />;
+}
+
+interface Session { z: Zanpakuto; seed: number; save: SaveData | null; worldId: string | null }
 
 export function BleachGame() {
+  const qc = useQueryClient();
   const [phase, setPhase] = useState<"title" | "roll" | "play">("title");
-  const [z, setZ] = useState<Zanpakuto | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
   const [rollName, setRollName] = useState("");
-  const [seed, setSeed] = useState(0);
+  const [busy, setBusy] = useState("");
+  const [authError, setAuthError] = useState("");
+
+  const user = useQuery({
+    queryKey: ["session-user"],
+    queryFn: async () => { const { data } = await supabase.auth.getSession(); const u = data.session?.user; return u ? { id: u.id, email: u.email ?? "" } : null; },
+  });
+  const userId = user.data?.id ?? null;
+  const worlds = useQuery({
+    queryKey: ["worlds", userId],
+    enabled: !!userId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("worlds").select("id, wielder, day, updated_at").order("updated_at", { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+  });
 
   const start = () => {
-    setPhase("roll");
+    setPhase("roll"); setSession(null);
     let n = 0;
     const iv = setInterval(() => {
       const pick = ZANPAKUTO[Math.floor(Math.random() * ZANPAKUTO.length)];
@@ -28,16 +59,39 @@ export function BleachGame() {
       if (++n > 28) {
         clearInterval(iv);
         const final = ZANPAKUTO[Math.floor(Math.random() * ZANPAKUTO.length)] ?? ZANPAKUTO[0];
-        if (final) setZ(final);
-        setSeed(Math.floor(Math.random() * 1e9));
+        if (final) setSession({ z: final, seed: Math.floor(Math.random() * 1e9), save: null, worldId: null });
       }
     }, 70);
   };
+  const resume = async (id: string) => {
+    setBusy(id);
+    const { data, error } = await supabase.from("worlds").select("data").eq("id", id).maybeSingle();
+    setBusy("");
+    const save = data?.data as unknown as SaveData | undefined;
+    const z = save ? ZANPAKUTO.find((q) => q.wielder === save.wielder) : undefined;
+    if (error || !save || !z) { setAuthError("That world could not be loaded."); return; }
+    setSession({ z, seed: save.seed, save, worldId: id }); setPhase("play");
+  };
+  const remove = async (id: string) => {
+    if (!window.confirm("Delete this world for good?")) return;
+    await supabase.from("worlds").delete().eq("id", id);
+    void qc.invalidateQueries({ queryKey: ["worlds"] });
+  };
+  const signIn = async (provider: "google" | "lovable") => {
+    setAuthError("");
+    const res = await lovable.auth.signInWithOAuth(provider, { redirect_uri: window.location.origin });
+    if (res.error) setAuthError("Sign-in did not complete. Please try again.");
+  };
+  const signOut = async () => { await qc.cancelQueries(); qc.clear(); await supabase.auth.signOut(); void qc.invalidateQueries(); };
 
-  if (phase === "play" && z) return <Play z={z} seed={seed} onQuit={() => { setPhase("title"); setZ(null); }} />;
+  if (phase === "play" && session) {
+    return <Play key={`${session.seed}-${session.worldId ?? "new"}`} session={session} userId={userId}
+      onQuit={() => { setPhase("title"); setSession(null); void qc.invalidateQueries({ queryKey: ["worlds"] }); }} />;
+  }
+  const z = session?.z ?? null;
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4 text-foreground">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4 py-10 text-foreground">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_30%,var(--glow),transparent_60%)]" />
       <div className="relative w-full max-w-xl text-center">
         <p className="font-display text-sm tracking-[0.5em] text-primary">死神</p>
@@ -49,6 +103,50 @@ export function BleachGame() {
               Create World
             </button>
             <p className="font-pixel text-sm text-muted-foreground">Each world grants a random zanpakuto from {ZANPAKUTO.length} soul reapers.</p>
+            <div className="mx-auto mt-6 max-w-md rounded-sm border-2 border-border bg-card p-4 text-left font-pixel">
+              {user.isLoading ? <p className="text-sm text-muted-foreground">Checking your account…</p> : userId ? (
+                <>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <h2 className="font-display text-xl">Your worlds</h2>
+                    <button onClick={signOut} className="text-xs text-muted-foreground underline hover:text-foreground">Sign out</button>
+                  </div>
+                  {worlds.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+                  {worlds.data?.length === 0 && <p className="text-sm text-muted-foreground">No saved worlds yet. Create one and it saves as you play.</p>}
+                  <ul className="space-y-2">
+                    {worlds.data?.map((w) => {
+                      const wz = ZANPAKUTO.find((q) => q.wielder === w.wielder);
+                      return (
+                        <li key={w.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-sm border border-border p-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-base" style={{ color: wz ? ELEMENT_COLOR[wz.element] : undefined }}>{wz?.blade ?? "Asauchi"} · {w.wielder}</p>
+                            <p className="text-xs text-muted-foreground">Day {w.day} · saved {new Date(w.updated_at).toLocaleString()}</p>
+                          </div>
+                          <div className="flex shrink-0 gap-2">
+                            <button onClick={() => resume(w.id)} disabled={busy === w.id} className="rounded-sm border-2 border-primary px-3 py-1 text-sm hover:bg-primary hover:text-primary-foreground">{busy === w.id ? "Loading…" : "Continue"}</button>
+                            <button onClick={() => remove(w.id)} aria-label={`Delete world of ${w.wielder}`} className="rounded-sm border-2 border-border px-2 py-1 text-sm text-muted-foreground hover:text-foreground">✕</button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              ) : (
+                <>
+                  <p className="mb-3 text-center text-sm text-muted-foreground">Sign in to save your worlds and continue them later.</p>
+                  <div className="flex flex-col items-center gap-2">
+                    <button type="button" onClick={() => signIn("google")} className="flex h-10 w-60 items-center justify-center rounded-sm border border-[#8E918F] bg-[#131314] pl-3 pr-3 font-sans text-sm font-medium leading-5 text-[#E3E3E3]">
+                      <svg aria-hidden="true" className="mr-[10px] h-[18px] w-[18px]" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/></svg>
+                      Continue with Google
+                    </button>
+                    <button type="button" onClick={() => signIn("lovable")} className="flex h-10 w-60 items-center justify-center gap-[10px] rounded-sm border border-[#8E918F] bg-[#131314] px-3 font-sans text-sm font-medium leading-5 text-[#E3E3E3]">
+                      <LovableMark className="h-[18px] w-[18px]" />
+                      Continue with Lovable
+                    </button>
+                  </div>
+                </>
+              )}
+              {authError && <p role="alert" className="mt-2 text-center text-sm text-destructive">{authError}</p>}
+            </div>
           </div>
         )}
         {phase === "roll" && !z && (
@@ -70,25 +168,51 @@ export function BleachGame() {
           </div>
         )}
         <div className="mt-10 grid grid-cols-2 gap-x-6 gap-y-1 text-left font-pixel text-sm text-muted-foreground sm:grid-cols-3">
-          <span>A/D · move</span><span>Space · jump</span><span>1–9 / wheel · hotbar</span>
-          <span>Click · use</span><span>E · crafting</span><span>Q X ⇧ H R V · abilities</span>
+          <span>A/D · move</span><span>Space · jump (twice in air)</span><span>1–0 / wheel · hotbar</span>
+          <span>Click · use, 3-hit combo</span><span>E · inventory &amp; forge</span><span>Q X Z C ⇧ H R V F · abilities</span>
         </div>
       </div>
     </div>
   );
 }
 
-function Play({ z, seed, onQuit }: { z: Zanpakuto; seed: number; onQuit: () => void }) {
+function Play({ session, userId, onQuit }: { session: Session; userId: string | null; onQuit: () => void }) {
+  const { z, seed } = session;
   const ref = useRef<HTMLCanvasElement>(null);
+  const miniRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<Game | null>(null);
+  const worldId = useRef<string | null>(session.worldId);
+  const saving = useRef(false);
   const [snap, setSnap] = useState<Snapshot | null>(null);
-  const [craftOpen, setCraftOpen] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [held, setHeld] = useState<Slot | null>(null);
+  const [saveMsg, setSaveMsg] = useState(userId ? "" : "Not signed in — this world won't be saved");
   const recs = useMemo(() => recipes(z), [z]);
+
+  const save = async () => {
+    const g = gameRef.current;
+    if (!g || !userId || saving.current) return;
+    saving.current = true;
+    const data = g.serialize() as unknown as NonNullable<Json>;
+    let failed = false;
+    if (worldId.current) {
+      const { error } = await supabase.from("worlds").update({ data, day: g.day, updated_at: new Date().toISOString() }).eq("id", worldId.current);
+      failed = !!error;
+    } else {
+      const { data: row, error } = await supabase.from("worlds").insert({ data, day: g.day, wielder: z.wielder }).select("id").single();
+      if (row) worldId.current = row.id;
+      failed = !!error;
+    }
+    saving.current = false;
+    setSaveMsg(failed ? "Could not save — will retry" : `Saved ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
+  };
+  const saveRef = useRef(save);
+  saveRef.current = save;
 
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const g = new Game(canvas, z, seed);
+    const g = new Game(canvas, z, seed, session.save ?? undefined);
     gameRef.current = g;
     const onResize = () => g.resize(window.innerWidth, window.innerHeight);
     onResize();
@@ -99,27 +223,32 @@ function Play({ z, seed, onQuit }: { z: Zanpakuto; seed: number; onQuit: () => v
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    const iv = setInterval(() => setSnap(g.snapshot()), 100);
+    const iv = setInterval(() => { setSnap(g.snapshot()); if (miniRef.current) g.drawMini(miniRef.current); }, 100);
+    const auto = setInterval(() => void saveRef.current(), 45000);
+    const first = setTimeout(() => void saveRef.current(), 3000);
     const kd = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
       if (k === " ") e.preventDefault();
-      if (k === "e" || k === "c") { setCraftOpen((o) => !o); return; }
-      if (k === "escape") { setCraftOpen(false); return; }
-      const n = Number(k);
-      if (n >= 1 && n <= HOTBAR.length) g.sel = n - 1;
+      if (k === "e") { setOpen((o) => !o); setHeld(null); return; }
+      if (k === "escape") { setOpen(false); setHeld(null); return; }
+      if (k === "m") { g.sfx.muted = !g.sfx.muted; return; }
+      if (k.length === 1 && k >= "0" && k <= "9") g.sel = k === "0" ? 9 : Number(k) - 1;
       if (k === "q") g.useAbility("wave");
       if (k === "x") g.useAbility("byakurai");
+      if (k === "z") g.useAbility("shakkaho");
+      if (k === "c") g.useAbility("rikujo");
       if (k === "shift") g.useAbility("shunpo");
       if (k === "h") g.useAbility("kaido");
       if (k === "r") g.useAbility("bankai");
       if (k === "v") g.useAbility("hollow");
+      if (k === "f") g.useAbility("final");
       g.keys.add(k);
     };
     const ku = (e: KeyboardEvent) => g.keys.delete(e.key.toLowerCase());
     const mm = (e: MouseEvent) => { g.mouse.x = e.clientX; g.mouse.y = e.clientY; };
     const md = (e: MouseEvent) => { if (e.target === canvas) { g.mouse.down = true; mm(e); } };
     const mu = () => { g.mouse.down = false; };
-    const wh = (e: WheelEvent) => { if (e.target !== canvas) return; e.preventDefault(); g.sel = (g.sel + (e.deltaY > 0 ? 1 : -1) + HOTBAR.length) % HOTBAR.length; };
+    const wh = (e: WheelEvent) => { if (e.target !== canvas) return; e.preventDefault(); const n = g.hotbar.length; g.sel = (g.sel + (e.deltaY > 0 ? 1 : -1) + n) % n; };
     const blur = () => { g.keys.clear(); g.mouse.down = false; };
     window.addEventListener("resize", onResize);
     window.addEventListener("keydown", kd); window.addEventListener("keyup", ku);
@@ -127,55 +256,74 @@ function Play({ z, seed, onQuit }: { z: Zanpakuto; seed: number; onQuit: () => v
     window.addEventListener("blur", blur);
     canvas.addEventListener("wheel", wh, { passive: false });
     return () => {
-      cancelAnimationFrame(raf); clearInterval(iv);
+      cancelAnimationFrame(raf); clearInterval(iv); clearInterval(auto); clearTimeout(first);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku);
       window.removeEventListener("mousemove", mm); window.removeEventListener("mousedown", md); window.removeEventListener("mouseup", mu);
       window.removeEventListener("blur", blur);
       canvas.removeEventListener("wheel", wh);
+      g.destroy();
     };
-  }, [z, seed]);
+  }, [z, seed, session.save]);
 
   const g = gameRef.current;
   const col = ELEMENT_COLOR[z.element];
+  const swordCol = snap?.unlocked.includes("shikai") ? col : "#d8dde6";
+  const owned: Slot[] = snap ? ["sword", "pick", ...(Object.keys(snap.inv) as Item[]).filter((k) => snap.inv[k] > 0)] : [];
+  const cells: (Slot | null)[] = Array.from({ length: Math.max(20, Math.ceil(owned.length / 5) * 5) }, (_, i) => owned[i] ?? null);
+  const clickHotbar = (i: number) => {
+    if (!g) return;
+    if (open && held) { g.assign(i, held); setHeld(null); } else g.sel = i;
+  };
+  const quit = async () => { await save(); onQuit(); };
+
   return (
     <div className="relative h-screen w-screen select-none overflow-hidden bg-black font-pixel text-white" onContextMenu={(e) => e.preventDefault()}>
       <canvas ref={ref} data-testid="game-canvas" className="block cursor-crosshair" />
       {snap && (
         <>
           {/* hotbar */}
-          <div className="absolute left-3 top-3 flex gap-1">
-            {HOTBAR.map((s, i) => {
-              const count = s === "sword" || s === "pick" ? null : snap.inv[s];
+          <div className="absolute left-3 top-3 flex gap-1" data-testid="hotbar">
+            {snap.hotbar.map((s, i) => {
+              const count = !s || s === "sword" || s === "pick" ? null : snap.inv[s];
               return (
-                <button key={s} onClick={() => { if (g) g.sel = i; }} title={SLOT_LABEL[s] ?? ITEM_NAME[s as Item]}
-                  className={`relative flex h-12 w-12 flex-col items-center justify-center rounded-sm border-2 bg-black/60 text-[10px] leading-tight ${snap.sel === i ? "border-primary" : "border-white/25"}`}>
-                  <span className="absolute left-1 top-0 text-[10px] text-white/60">{i + 1}</span>
-                  {s === "sword" ? <span className="h-1 w-8 rotate-[-35deg] rounded-sm" style={{ background: snap.unlocked.includes("shikai") ? col : "#d8dde6" }} /> :
-                    s === "pick" ? <span className="text-lg">⛏</span> :
-                      <span className="h-5 w-5 rounded-[2px]" style={{ background: ITEM_DOT[s as Item], opacity: count ? 1 : 0.3 }} />}
+                <button key={i} onClick={() => clickHotbar(i)} title={s ? slotName(s) : "Empty"} aria-label={`Hotbar slot ${i === 9 ? 0 : i + 1}: ${s ? slotName(s) : "empty"}`}
+                  className={`relative flex h-12 w-12 flex-col items-center justify-center rounded-sm border-2 bg-black/60 text-[10px] leading-tight ${snap.sel === i ? "border-primary" : open && held ? "border-white/70" : "border-white/25"}`}>
+                  <span className="absolute left-1 top-0 text-[10px] text-white/60">{i === 9 ? 0 : i + 1}</span>
+                  {s && <ItemIcon slot={s} color={swordCol} dim={count === 0} />}
                   {count !== null && <span className="absolute bottom-0 right-1 text-xs">{count}</span>}
                 </button>
               );
             })}
           </div>
-          <div className="absolute left-3 top-16 text-sm text-white/80">{SLOT_LABEL[HOTBAR[snap.sel] ?? ""] ?? ITEM_NAME[(HOTBAR[snap.sel] ?? "dirt") as Item]}</div>
+          <div className="absolute left-3 top-16 text-sm text-white/80">
+            {open && held ? `Click a hotbar slot to put ${slotName(held)} there` : (() => { const s = snap.hotbar[snap.sel]; return s ? slotName(s) : ""; })()}
+          </div>
           {/* bars */}
           <div className="absolute right-3 top-3 w-64 space-y-1 text-right text-sm">
-            <div>Life {Math.ceil(snap.hp)}/100</div>
-            <div className="h-3 w-full rounded-sm bg-black/60"><div className="h-full rounded-sm bg-[#d7263d]" style={{ width: `${snap.hp}%` }} /></div>
-            <div>Reiatsu {Math.floor(snap.rei)}/100</div>
-            <div className="h-3 w-full rounded-sm bg-black/60"><div className="h-full rounded-sm" style={{ width: `${snap.rei}%`, background: col }} /></div>
-            <div className="pt-1 text-white/70">{snap.time} {snap.night ? "☾ Night — Hollows roam" : "☀ Day"} · depth {Math.max(0, snap.depth)}</div>
+            <div>Life {Math.ceil(snap.hp)}/{snap.maxHp}</div>
+            <div className="h-3 w-full rounded-sm bg-black/60"><div className="h-full rounded-sm bg-[#d7263d]" style={{ width: `${(snap.hp / snap.maxHp) * 100}%` }} /></div>
+            <div>Reiatsu {Math.floor(snap.rei)}/{snap.maxRei}</div>
+            <div className="h-3 w-full rounded-sm bg-black/60"><div className="h-full rounded-sm" style={{ width: `${(snap.rei / snap.maxRei) * 100}%`, background: col }} /></div>
+            <div className="pt-1 text-white/70">Day {snap.day} · {snap.time} {snap.invasion ? "☠ Hollow Invasion" : snap.night ? "☾ Night" : "☀ Day"}</div>
+            <div className="text-white/70">{snap.place}{snap.depth > 0 ? ` · depth ${snap.depth}` : ""}</div>
             <div className="font-display text-lg" style={{ color: col }}>{z.blade}{snap.bankai ? " · BANKAI" : ""}{snap.hollow > 0 ? ` · MASK ${Math.ceil(snap.hollow)}s` : ""}</div>
+            <canvas ref={miniRef} width={128} height={80} aria-label="Minimap" className="ml-auto h-[120px] w-[192px] rounded-sm border-2 border-white/25 [image-rendering:pixelated]" />
           </div>
+          {/* boss bar */}
+          {snap.boss && (
+            <div className="absolute left-1/2 top-20 w-[min(32rem,60vw)] -translate-x-1/2 text-center">
+              <div className="font-display text-xl text-[#ff5468] drop-shadow-[0_1px_0_#000]">Vasto Lorde</div>
+              <div className="h-4 w-full rounded-sm border-2 border-white/30 bg-black/70"><div className="h-full bg-[#d7263d]" style={{ width: `${(snap.boss.hp / snap.boss.max) * 100}%` }} /></div>
+            </div>
+          )}
           {/* abilities */}
-          <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-2">
+          <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1.5">
             {ABILITY_KEYS.map((a) => {
               const has = snap.unlocked.includes(a.id), cd = snap.cds[a.id] ?? 0;
               const active = (a.id === "bankai" && snap.bankai) || (a.id === "hollow" && snap.hollow > 0);
               return (
-                <div key={a.id} className={`relative flex h-14 w-16 flex-col items-center justify-center rounded-sm border-2 bg-black/60 ${active ? "border-primary" : "border-white/20"} ${has ? "" : "opacity-35"}`}>
+                <div key={a.id} className={`relative flex h-14 w-[3.6rem] flex-col items-center justify-center rounded-sm border-2 bg-black/60 ${active ? "border-primary" : "border-white/20"} ${has ? "" : "opacity-35"}`}>
                   <span className="text-lg" style={{ color: has ? col : undefined }}>{a.key}</span>
                   <span className="text-[10px]">{has ? a.label : "Locked"}</span>
                   {cd > 0 && <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-sm">{cd.toFixed(1)}</span>}
@@ -183,46 +331,77 @@ function Play({ z, seed, onQuit }: { z: Zanpakuto; seed: number; onQuit: () => v
               );
             })}
           </div>
-          {/* log */}
-          <div className="absolute bottom-20 left-3 max-w-md space-y-0.5 text-sm">
+          {/* pickups + log */}
+          <div className="pointer-events-none absolute bottom-20 left-3 max-w-md space-y-0.5 text-sm">
+            <div className="mb-2 space-y-1" data-testid="pickups">
+              {snap.pickups.map((q) => (
+                <div key={q.item} className="flex w-fit items-center gap-2 rounded-sm border border-white/25 bg-black/70 px-2 py-0.5">
+                  <ItemIcon slot={q.item} color={swordCol} />
+                  <span>+{q.n} {ITEM_NAME[q.item]}</span><span className="text-white/50">({snap.inv[q.item]})</span>
+                </div>
+              ))}
+            </div>
             {snap.log.map((l, i) => <div key={i} className="drop-shadow-[0_1px_0_#000]" style={{ opacity: 1 - i * 0.18 }}>{l}</div>)}
           </div>
-          <div className="absolute bottom-3 right-3 flex gap-2">
-            <button onClick={() => setCraftOpen((o) => !o)} className="rounded-sm border-2 border-white/30 bg-black/60 px-3 py-1 text-sm hover:border-primary">Craft (E)</button>
-            <button onClick={onQuit} className="rounded-sm border-2 border-white/30 bg-black/60 px-3 py-1 text-sm hover:border-primary">New world</button>
+          <div className="absolute bottom-3 right-3 flex flex-col items-end gap-1">
+            {saveMsg && <span className="text-xs text-white/60">{saveMsg}</span>}
+            <div className="flex gap-2">
+              <button onClick={() => { setOpen((o) => !o); setHeld(null); }} className={BTN}>Inventory (E)</button>
+              {userId && <button onClick={() => void save()} className={BTN}>Save</button>}
+              <button onClick={() => { if (g) g.sfx.muted = !g.sfx.muted; }} className={BTN}>{snap.muted ? "Sound off" : "Sound on"}</button>
+              <button onClick={() => void quit()} className={BTN}>{userId ? "Save & quit" : "Quit"}</button>
+            </div>
           </div>
-          {craftOpen && (
-            <div className="absolute left-3 top-24 max-h-[70vh] w-[26rem] overflow-y-auto rounded-sm border-2 border-white/25 bg-black/85 p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="font-display text-xl">Forge</h2>
-                <span className={`text-xs ${snap.nearShrine ? "text-primary" : "text-white/50"}`}>{snap.nearShrine ? "⛩ Near shrine" : "No shrine nearby"}</span>
-              </div>
-              <div className="mb-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-white/80">
-                {(Object.keys(snap.inv) as Item[]).filter((k) => snap.inv[k] > 0).map((k) => (
-                  <span key={k} className="flex items-center gap-1"><span className="h-2 w-2" style={{ background: ITEM_DOT[k] }} />{ITEM_NAME[k]} {snap.inv[k]}</span>
-                ))}
-              </div>
-              <div className="space-y-2">
-                {recs.map((r) => {
-                  const learned = r.ability ? snap.unlocked.includes(r.ability) : false;
-                  const locked = r.requires ? !snap.unlocked.includes(r.requires) : false;
-                  const afford = (Object.entries(r.cost) as [Item, number][]).every(([k, v]) => snap.inv[k] >= v);
-                  const ok = !learned && !locked && afford && (!r.shrine || snap.nearShrine);
-                  return (
-                    <button key={r.id} disabled={!ok} onClick={() => gameRef.current?.craft(r)}
-                      className={`block w-full rounded-sm border-2 p-2 text-left ${ok ? "border-primary/80 hover:bg-white/5" : "border-white/10"} ${learned ? "opacity-50" : ""}`}>
-                      <div className="flex justify-between"><span className="text-base" style={{ color: r.ability ? col : undefined }}>{r.name}</span><span className="text-xs text-white/60">{learned ? "Learned" : locked ? "Locked" : r.shrine ? "⛩" : ""}</span></div>
-                      <div className="text-xs text-white/70">{r.desc}</div>
-                      <div className="mt-1 flex flex-wrap gap-2 text-xs">
-                        {(Object.entries(r.cost) as [Item, number][]).map(([k, v]) => (
-                          <span key={k} className={snap.inv[k] >= v ? "text-white" : "text-[#ff6b7a]"}>{ITEM_NAME[k]} {snap.inv[k]}/{v}</span>
-                        ))}
-                      </div>
+          {open && (
+            <div className="absolute left-3 top-24 flex max-h-[72vh] w-[min(52rem,calc(100vw-1.5rem))] gap-3 rounded-sm border-2 border-white/25 bg-black/85 p-3" data-testid="inventory">
+              <div className="w-[17.5rem] shrink-0 overflow-y-auto">
+                <h2 className="mb-2 font-display text-xl">Inventory</h2>
+                <div className="grid grid-cols-5 gap-1">
+                  {cells.map((s, i) => (
+                    <button key={i} disabled={!s} onClick={() => setHeld((h) => (h === s ? null : s))} title={s ? slotName(s) : undefined} aria-label={s ? slotName(s) : "Empty slot"}
+                      className={`relative flex h-12 w-12 items-center justify-center rounded-sm border-2 bg-white/5 ${s && held === s ? "border-primary" : "border-white/15"} ${s ? "hover:border-white/60" : ""}`}>
+                      {s && <ItemIcon slot={s} color={swordCol} />}
+                      {s && s !== "sword" && s !== "pick" && <span className="absolute bottom-0 right-1 text-xs">{snap.inv[s]}</span>}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
+                <div className="mt-2 min-h-16 rounded-sm border border-white/15 p-2 text-xs">
+                  {held ? (<><div className="text-sm" style={{ color: held === "sword" ? col : undefined }}>{held === "sword" ? z.blade : slotName(held)}</div><div className="text-white/70">{ITEM_DESC[held]}</div><div className="mt-1 text-primary">Click a hotbar slot above to carry it there.</div></>)
+                    : <span className="text-white/50">Click an item to see what it does and put it on your hotbar.</span>}
+                </div>
+                <h3 className="mt-3 font-display text-lg">Powers</h3>
+                <ul className="mt-1 space-y-0.5 text-xs">
+                  {PASSIVES.map((a) => <li key={a.id} className={snap.unlocked.includes(a.id) ? "" : "text-white/35"}>{snap.unlocked.includes(a.id) ? "◆" : "◇"} {a.label}</li>)}
+                  {ABILITY_KEYS.map((a) => <li key={a.id} className={snap.unlocked.includes(a.id) ? "" : "text-white/35"}>{snap.unlocked.includes(a.id) ? "◆" : "◇"} [{a.key}] {a.id === "wave" ? z.technique : a.label}</li>)}
+                </ul>
               </div>
-              <p className="mt-3 text-xs text-white/50">Mine Reishi Shards (blue) in caves, Spirit Crystals (purple) deep below. Slay Hollows for Mask Fragments; Menos Grande appear at night and drop Menos Cores.</p>
+              <div className="min-w-0 flex-1 overflow-y-auto">
+                <div className="mb-2 flex items-center justify-between">
+                  <h2 className="font-display text-xl">Forge</h2>
+                  <span className={`text-xs ${snap.nearShrine ? "text-primary" : "text-white/50"}`}>{snap.nearShrine ? "⛩ Near shrine" : "No shrine nearby"}</span>
+                </div>
+                <div className="space-y-2">
+                  {recs.map((r) => {
+                    const learned = r.ability ? snap.unlocked.includes(r.ability) : false;
+                    const locked = r.requires ? !snap.unlocked.includes(r.requires) : false;
+                    const afford = (Object.entries(r.cost) as [Item, number][]).every(([k, v]) => snap.inv[k] >= v);
+                    const ok = !learned && !locked && afford && (!r.shrine || snap.nearShrine);
+                    return (
+                      <button key={r.id} disabled={!ok} onClick={() => gameRef.current?.craft(r)}
+                        className={`block w-full rounded-sm border-2 p-2 text-left ${ok ? "border-primary/80 hover:bg-white/5" : "border-white/10"} ${learned ? "opacity-50" : ""}`}>
+                        <div className="flex justify-between gap-2"><span className="text-base" style={{ color: r.ability ? col : undefined }}>{r.name}</span><span className="shrink-0 text-xs text-white/60">{learned ? "Learned" : locked ? "Locked" : r.shrine ? "⛩" : ""}</span></div>
+                        <div className="text-xs text-white/70">{r.desc}</div>
+                        <div className="mt-1 flex flex-wrap gap-2 text-xs">
+                          {(Object.entries(r.cost) as [Item, number][]).map(([k, v]) => (
+                            <span key={k} className={snap.inv[k] >= v ? "text-white" : "text-[#ff6b7a]"}>{ITEM_NAME[k]} {snap.inv[k]}/{v}</span>
+                          ))}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-3 text-xs text-white/50">Reishi Shards (blue) are in caves, Spirit Crystals (purple) deep below. Pink Soul Hearts raise your life. Hollows drop Mask Fragments; Menos Grande drop Menos Cores. Hueco Mundo lies far to the west, the Frozen Peaks to the east.</p>
+              </div>
             </div>
           )}
         </>
