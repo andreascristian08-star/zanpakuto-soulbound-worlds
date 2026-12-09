@@ -32,3 +32,7 @@ use the editor.
 ## Game architecture
 - The game lives in src/game: engine.ts (canvas engine class, no React), zanpakuto.ts (roster data), BleachGame.tsx (React HUD). Why: keeps the 60fps loop out of React renders; HUD polls engine.snapshot() every 100ms.
 - Engine is constructed only inside useEffect. Why: canvas/window are browser-only and the route is SSR'd.
+- Saves live in the Cloud table `worlds` (one row per world, own rows only) and are written from the browser client in BleachGame.tsx. Why: RLS scopes rows to the player, so no server function is needed.
+- A save stores the world seed plus a diff against the freshly generated tiles (Game.serialize/load), never the whole map. Why: keeps rows small; changing generate() invalidates old saves, so bump SaveData.v when it changes.
+- Game.update() must not touch the canvas or DOM. Why: src/test/engine.test.ts runs it headless with a fake canvas.
+- The hotbar is per-game state (Game.hotbar), changed only through give()/assign(). Why: the HUD mirrors it from snapshot().
