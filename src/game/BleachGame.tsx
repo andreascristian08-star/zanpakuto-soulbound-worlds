@@ -417,7 +417,7 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
             <Tracker snap={snap} />
           </div>
           <Banner note={snap.note} />
-          {snap.prompt && <div className="pointer-events-none absolute bottom-[4.75rem] left-1/2 -translate-x-1/2 rounded-sm border border-white/30 bg-black/70 px-3 py-1 text-sm" data-testid="prompt"><span className="text-primary">T</span> · {snap.prompt}</div>}
+          {snap.prompt && <div className="pointer-events-none absolute bottom-[4.75rem] left-1/2 -translate-x-1/2 rounded-sm border border-white/30 bg-black/70 px-3 py-1 text-sm" data-testid="prompt">Press <span className="rounded-sm border border-primary px-1 font-sans text-xs font-bold text-primary">T</span> · {snap.prompt}</div>}
           {/* boss bar */}
           {snap.boss && (
             <div className="absolute left-1/2 top-20 w-[min(32rem,60vw)] -translate-x-1/2 text-center">

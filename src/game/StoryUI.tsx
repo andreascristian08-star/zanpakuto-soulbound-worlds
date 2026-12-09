@@ -123,7 +123,7 @@ function RealmRows({ snap, game }: { snap: Snapshot; game?: Game }) {
           <li key={r} className={`rounded-sm border-2 p-2 ${here ? "border-primary" : been ? "border-white/30" : "border-white/10"}`}>
             <div className="flex items-center justify-between gap-2">
               <span className="font-display text-lg">{been || open ? d.name : "???"}</span>
-              <span className={`text-xs ${here ? "text-primary" : been ? "text-[#7dffa0]" : "text-[#ff6b7a]"}`}>{here ? "You are here" : been ? "Visited" : "🔒 Locked"}</span>
+              <span className={`text-xs ${here ? "text-primary" : been ? "text-[#7dffa0]" : open ? "text-[#ffd23c]" : "text-[#ff6b7a]"}`}>{here ? "You are here" : been ? "Visited" : open ? "Way open" : "🔒 Locked"}</span>
             </div>
             <div className="text-xs text-white/70">{been || open ? d.blurb : "You do not know the way yet."}</div>
             {!been && d.via && <div className="mt-1 text-xs text-[#ffd23c]">{open ? `Forge a ${ITEM_NAME[d.via]} at a Zanpakuto Shrine, place it and step through.` : `To unlock: ${condText(d.needs)}, then forge a ${ITEM_NAME[d.via]}.`}</div>}

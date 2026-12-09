@@ -1845,7 +1845,7 @@ export class Game {
     this.drawPlayer(now);
     // lighting
     for (const pr of this.projs) lights.push([pr.x / TS, pr.y / TS, 3 + pr.r / 5, 0.8]);
-    for (const e of this.enemies) if (isBoss(e)) lights.push([(e.x + e.w / 2) / TS, (e.y + Math.min(60, e.h / 2)) / TS, e.kind === "grande" ? 13 : 7, 0.8]);
+    for (const e of this.enemies) if (isBoss(e)) lights.push([(e.x + e.w / 2) / TS, (e.y + Math.min(60, e.h / 2)) / TS, e.kind === "grande" ? 18 : 7, e.kind === "grande" ? 1 : 0.8]);
     const lw = x1 - x0 + 1, lh = y1 - y0 + 1;
     if (!this.light) this.light = document.createElement("canvas");
     if (this.light.width !== lw || this.light.height !== lh) { this.light.width = lw; this.light.height = lh; }
@@ -2129,7 +2129,8 @@ export class Game {
       c.beginPath(); c.moveTo(-16, 52); c.lineTo(16, 52); c.lineTo(30 + sway * 0.3, 150); c.lineTo(36, 222);
       for (let i = 6; i >= -6; i--) c.lineTo(i * 6, 232 - ((i + 6) % 2) * 10);
       c.lineTo(-36, 222); c.lineTo(-30 + sway * 0.3, 150); c.closePath(); c.fill();
-      c.beginPath(); c.moveTo(-19, 58); c.lineTo(-13, 8); c.lineTo(0, -2); c.lineTo(13, 8); c.lineTo(19, 58); c.fill(); // cowl
+      c.strokeStyle = flash ? "#fff" : "#6b5a94"; c.lineWidth = 1.5; c.stroke(); // a rim of reiatsu, so the black robe reads against a night sky
+      c.beginPath(); c.moveTo(-19, 58); c.lineTo(-13, 8); c.lineTo(0, -2); c.lineTo(13, 8); c.lineTo(19, 58); c.fill(); c.stroke(); // cowl
       c.fillStyle = flash ? "#fff" : "#26262f"; for (const fx of [-20, -8, 6, 19]) R(fx + sway * 0.25, 84, 2, 128); // folds
       c.fillStyle = bone;
       for (let i = -4; i <= 4; i++) { c.beginPath(); c.moveTo(i * 5 - 3, 52); c.lineTo(i * 5, 67 + (4 - Math.abs(i)) * 2); c.lineTo(i * 5 + 3, 52); c.fill(); } // collar of spikes

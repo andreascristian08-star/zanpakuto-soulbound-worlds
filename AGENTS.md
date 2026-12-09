@@ -45,3 +45,9 @@ use the editor.
 - A recipe names its crafting station in Recipe.station (none = by hand); Game.nearStation() checks it. Why: the forge list and recipe book read the same field.
 - Doors are in DOORS and SOLID; only Game.hits() lets the player through them. Why: enemies, shots and sight must still be blocked.
 - window.__game is set in dev only, for browser checks to set up scenes. Why: there is no other way to reach the engine from a test page.
+- Story content (realms, bosses, people, quests, lore, chapters) is plain data in src/game/story.ts; the engine only reads it. Why: a new boss or quest is an appended entry, and boss numbers are tuned in BOSSES.
+- Each realm is its own map: generate() run with a realm-seeded rng, then plan()/stamp() add sites; SaveData holds one tile diff per realm. Why: generate() stays untouched and a realm is identical on every visit.
+- v1 saves diff against the map without buildings (Game.legacy): take `orig` before stamping tiles for them. Why: older worlds must keep loading.
+- Story progress changes only through Game.accept/complete/summon/travel, which enforce once-only quests and boss order. Why: owner rules, covered by src/test/engine.test.ts.
+- Story screens live in src/game/StoryUI.tsx and read the snapshot; ambience is src/game/audio.ts, one shared layer set retuned per scene. Why: no overlapping sound, HUD stays out of the engine.
+
