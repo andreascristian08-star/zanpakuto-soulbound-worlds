@@ -4,7 +4,7 @@ import type { Item } from "./engine";
 import type { Look } from "./look";
 
 export type Realm = "living" | "hueco" | "soul";
-export type BossId = "menos" | "vasto";
+export type BossId = "menos" | "kyoru" | "fischer" | "living4" | "vasto";
 export type SiteKind = "house" | "sky" | "cave" | "ruin" | "deepruin" | "rift" | "camp" | "village" | "gate" | "hall" | "barracks" | "lab" | "arrival";
 export type Foe = "hollow" | "flyer" | "leaper" | "caster" | "menos" | "adjuchas" | "brute" | "any";
 
@@ -13,8 +13,10 @@ export interface Cond { boss?: BossId; quest?: string; realm?: Realm; met?: stri
 export interface StoryState {
   quests: Record<string, { s: "active" | "done"; n: number }>;
   bosses: BossId[]; lore: string[]; met: string[]; known: string[]; realms: Realm[]; found: string[];
+  /** Carved tablets this player has read, by the tablet's place in the world. */
+  tabs: string[];
 }
-export const newStory = (): StoryState => ({ quests: {}, bosses: [], lore: [], met: [], known: [], realms: ["living"], found: [] });
+export const newStory = (): StoryState => ({ quests: {}, bosses: [], lore: [], met: [], known: [], realms: ["living"], found: [], tabs: [] });
 export const holds = (s: StoryState, c?: Cond) =>
   !c || ((!c.boss || s.bosses.includes(c.boss)) && (!c.quest || s.quests[c.quest]?.s === "done") && (!c.realm || s.realms.includes(c.realm)) && (!c.met || s.met.includes(c.met)));
 
@@ -32,35 +34,71 @@ export const REALM_ORDER: Realm[] = ["living", "hueco", "soul"];
 // ---------------------------------------------------------------- bosses
 /** Bosses are fought in this order. Change hp/dmg/attack numbers here; the engine reads them when the boss appears. */
 export interface BossDef {
-  id: BossId; name: string; title: string; realm: Realm; kind: "grande" | "boss"; summon: Item;
+  id: BossId; name: string; title: string; realm: Realm; kind: "grande" | "boss" | "kyoru" | "fischer";
+  /** The item that calls it, or null when the story brings it (Grand Fischer comes to you as a girl). */
+  summon: Item | null;
+  /** A slot kept for a boss whose details have not been written yet: it is skipped by the order rules until filled in. */
+  reserved?: boolean;
+  /** The place it must be called at (a site tag): its arena. */
+  at?: string; atName?: string;
   needs?: Cond; night?: boolean; surface?: boolean;
-  hp: number; dmg: number; atk: Record<string, number>;
-  hint: string; intro: string; defeat: string; drops: [Item, number][]; lore?: string;
+  hp: number; dmg: number; xp: number; atk: Record<string, number>;
+  hint: string; intro: string; defeat: string; lines?: string[]; drops: [Item, number][]; lore?: string;
 }
 export const BOSSES: BossDef[] = [
   {
     id: "menos", name: "Menos Grande", title: "The giant behind the sky", realm: "living", kind: "grande", summon: "bait",
     needs: { quest: "rift" }, night: true, surface: true,
-    hp: 2600, dmg: 28, atk: { speed: 24, ceroCharge: 1.5, ceroTime: 0.9, ceroDmg: 30, stompDmg: 24, summons: 2, rest: 2.2 },
+    // contact 8, stomp 15, Cero 8 every half second inside the beam
+    hp: 300, dmg: 8, xp: 400, atk: { speed: 24, ceroCharge: 1.5, ceroTime: 2.6, ceroDmg: 8, ceroTick: 0.5, stompDmg: 15, summons: 0, rest: 2.2 },
     hint: "Hollow Bait draws it out. It can only tear through the sky at night, above ground.",
     intro: "The sky splits open. A white mask leans through the tear... the Menos Grande has come!",
     defeat: "The Menos Grande crumbles into light. The tear it came through leads somewhere.",
     drops: [["gillian", 1], ["core", 4], ["crystal", 10], ["mask", 12]], lore: "menos_fall",
   },
   {
+    id: "kyoru", name: "Kyoru", title: "The Arrancar who stepped through", realm: "living", kind: "kyoru", summon: "beacon",
+    at: "living:rift", atName: "the scorched crater",
+    // 250 life; each travelling slash does 20, flies 20 blocks and stands 5 blocks tall
+    hp: 250, dmg: 0, xp: 600, atk: { slashDmg: 20, slashLen: 20, slashHigh: 5, slashSpeed: 520, dash: 640, windup: 0.3, rest: 0.35 },
+    hint: "The sky stayed thin where the Menos Grande leaned on it. Light an Arrancar Beacon at the scorched crater and something with a sword will answer.",
+    intro: "A seam opens in the air above the crater. A man in white steps out, already bored. \"So you are what killed the Gillian.\"",
+    defeat: "Kyoru looks at the hole in his chest as if he had forgotten it. \"Faster than me. Huh.\" He comes apart like ash.",
+    lines: ["Too slow.", "Over here.", "Is that all a Menos is worth?", "Keep up."],
+    drops: [["fang", 1], ["core", 2], ["crystal", 12], ["mask", 10]], lore: "kyoru_fall",
+  },
+  {
+    id: "fischer", name: "Grand Fischer", title: "The angler of souls", realm: "living", kind: "fischer", summon: null,
+    at: "living:village", atName: "the empty village",
+    // phase 1: 500 life, charge 25, falling Ceros 40 after exactly 1 s of warning. phase 2: 700 life, sword 8, same Ceros
+    hp: 500, dmg: 0, xp: 1200, atk: { hp2: 700, chargeDmg: 25, chargeWind: 0.7, chargeSpeed: 560, ceroDmg: 40, ceroWarn: 1, ceros: 4, swordDmg: 8, swordReach: 64, cine: 4.2 },
+    hint: "After Kyoru falls, a girl is seen standing alone in the empty village. Only those who can see spirits can see her.",
+    intro: "The girl's smile splits too wide. Fur and bone pour out of her like water from a cracked jar. \"You can see me. Then you are mine.\"",
+    defeat: "Grand Fischer's sword breaks first, then the rest of him. For a moment a great many quiet faces look out of the dust, and are gone.",
+    lines: ["Fifty years, and none of you learn.", "Shall I wear someone you miss?", "Run. It seasons the meat."],
+    drops: [["lure", 1], ["core", 5], ["crystal", 20], ["mask", 16]], lore: "fischer_fall",
+  },
+  {
+    id: "living4", name: "???", title: "The fourth shadow", realm: "living", kind: "boss", summon: null, reserved: true,
+    hp: 1, dmg: 0, xp: 0, atk: {}, hint: "The stones count a fourth. Its name has been cut away.", intro: "", defeat: "", drops: [],
+  },
+  {
     id: "vasto", name: "Vasto Lorde", title: "King of the white desert", realm: "hueco", kind: "boss", summon: "horn",
-    hp: 3200, dmg: 34, atk: {},
+    hp: 3200, dmg: 34, xp: 2500, atk: {},
     hint: "It answers only a Hollow King's Horn, and only on its own sands.",
     intro: "A crushing reiatsu descends... the Vasto Lorde has come!",
     defeat: "The Vasto Lorde is purified! It left a Hogyoku Fragment.",
     drops: [["hogyoku", 1], ["core", 2], ["crystal", 15], ["mask", 20]], lore: "vasto_fall",
   },
 ];
+/** Bosses that can actually be fought, in story order (reserved slots are left out until they are written). */
+export const BOSS_ORDER = () => BOSSES.filter((b) => !b.reserved);
 export const bossById = (id: BossId) => BOSSES.find((b) => b.id === id);
 /** What still stands between the player and summoning this boss, in order. Empty when it can be fought. */
 export function bossBlockers(s: StoryState, b: BossDef): string[] {
   const out: string[] = [];
-  for (const e of BOSSES) { if (e.id === b.id) break; if (!s.bosses.includes(e.id)) out.push(`Defeat the ${e.name}`); }
+  for (const e of BOSS_ORDER()) { if (e.id === b.id) break; if (!s.bosses.includes(e.id)) out.push(`Defeat ${e.kind === "grande" || e.kind === "boss" ? "the " : ""}${e.name}`); }
+  if (b.reserved) out.push("This enemy has not shown itself yet");
   if (!holds(s, b.needs)) out.push(condText(b.needs));
   if (!s.realms.includes(b.realm)) out.push(`Reach ${REALMS[b.realm].name}`);
   return out;
@@ -74,6 +112,8 @@ export const LORE: LoreDef[] = [
   { id: "rift", title: "Scorched ground", text: "The earth here is fused black. Something pressed against the sky from the other side until it cracked. Whatever it was, it was tall enough to look down on the treetops." },
   { id: "menos", title: "The Menos Grande", text: "Hundreds of starving Hollows devour each other until one body holds them all: a Menos Grande. It wears black, hides behind a white mask, and fires a blast called a Cero." },
   { id: "menos_fall", title: "After the giant", text: "A Menos never comes alone. If one could reach the Living World, the wall between the worlds is thinning, and the tear it used can be opened again from this side.", when: { boss: "menos" } },
+  { id: "kyoru_fall", title: "The man in white", text: "He was an Arrancar: a Hollow that tore off its own mask and took a sword and a human shape. Someone is making them, and sending the unfinished ones across to test the wall.", when: { boss: "kyoru" } },
+  { id: "fischer_fall", title: "The angler's lure", text: "For fifty years it fished with a lure shaped like a child, taking only those who could see her. When its mask came away it did not die: it found a sword instead. Hollows are learning to become something else.", when: { boss: "fischer" } },
   { id: "balance", title: "Stone of the first reapers", text: "\"For every soul sent on, one returns. Should the scales tip, the worlds will fold into one another.\" The carving is older than any building nearby." },
   { id: "konso", title: "The burial rite", text: "A carving of a sword hilt pressed to a forehead. Konso: the rite that sends a wandering soul to Soul Society before it can turn Hollow." },
   { id: "village", title: "The empty village", text: "Bowls still on the tables. Nobody ran: they simply stopped being here. Hollows do not leave bodies behind." },
@@ -205,11 +245,23 @@ export interface NpcDef {
   id: string; name: string; title: string; realm: Realm; site: SiteKind; look: Look; trait: string;
   /** Always present. Others appear in a world with this chance (default 0.7). */
   key?: boolean; chance?: number;
+  /** Only present while this holds, and gone once `until` has been defeated. */
+  when?: Cond; until?: BossId;
+  /** A choice in conversation that turns this person into a boss fight. */
+  act?: { label: string; boss: BossId };
   /** Greetings: the last one whose condition holds is used. */
   greet: Line[]; topics: Topic[];
 }
 const L = (hair: string, style: number, skin: string, robe: string, sash: string): Look => ({ hair, style, skin, robe, sash });
 export const NPCS: NpcDef[] = [
+  { id: "girl", name: "A girl in a white dress", title: "Alone in the empty village", realm: "living", site: "village", look: L("#1a1a22", 2, "#f8dcc0", "#f2f2f2", "#f2f2f2"), trait: "She never blinks.",
+    when: { boss: "kyoru" }, until: "fischer", act: { label: "Reach out and take her hand", boss: "fischer" },
+    greet: [{ text: "...You can see me? Nobody sees me. I have been waiting by the river such a long time." }],
+    topics: [
+      { id: "who", label: "Who are you?", text: "I had a name. I think it washed away. Everyone here went somewhere without me. Will you stay? Just for a little while." },
+      { id: "village", label: "What happened to this village?", text: "They came down to the water one at a time to help me. They were all so kind. They all had such bright, bright souls." },
+      { id: "river", label: "There is no river here.", text: "No? ...How strange. There was one, where I was fishing. Come closer. I cannot hear you from there." },
+    ] },
   { id: "urahara", name: "Kisuke Urahara", title: "Shopkeeper", realm: "living", site: "house", key: true, look: L("#f1d67a", 1, "#f8dcc0", "#173a2a", "#e9e6dc"), trait: "Cheerful, evasive, three steps ahead.",
     greet: [
       { text: "Welcome, welcome! A brand-new soul reaper with a blade that hasn't told you its secrets yet. Lucky me." },
@@ -298,6 +350,8 @@ export const CHAPTERS: Chapter[] = [
   { id: "c1", title: "A blade without a name", text: "You woke with a zanpakuto in your hand. A shopkeeper named Urahara lives close by: find his house and talk to him.", done: { met: "urahara" } },
   { id: "c2", title: "A tear in the sky", text: "Urahara's instruments point at a patch of scorched ground. Find the crater.", done: { quest: "rift" } },
   { id: "c3", title: "The giant behind the sky", text: "Craft Hollow Bait and use it above ground at night to draw out the Menos Grande.", done: { boss: "menos" } },
+  { id: "c3b", title: "The one who stepped through", text: "The sky stayed thin where the giant leaned on it. Forge an Arrancar Beacon and light it at the scorched crater.", done: { boss: "kyoru" } },
+  { id: "c3c", title: "The girl in the empty village", text: "People speak of a girl standing alone in the empty village. Find her, and be careful what you reach for.", done: { boss: "fischer" } },
   { id: "c4", title: "The road to the white desert", text: "Bring word to Urahara, then forge a Garganta at a Zanpakuto Shrine and step through.", done: { realm: "hueco" } },
   { id: "c5", title: "King of the sands", text: "Earn the trust of the desert's lost souls, forge a Hollow King's Horn and face the Vasto Lorde.", done: { boss: "vasto" } },
   { id: "c6", title: "The gate of souls", text: "With two Hell Butterflies to guide you, forge a Senkaimon and cross to Soul Society.", done: { realm: "soul" } },

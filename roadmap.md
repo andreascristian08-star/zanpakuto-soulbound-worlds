@@ -8,3 +8,10 @@
 - [ ] Roster is 74 soul reapers, not 100 — waiting on more names from the user
 - [x] Story expansion: realms and portals, NPCs and quests, Menos Grande boss, journal, location sound
 - [ ] Remaining bosses and exact boss numbers — waiting on details from the user
+- [ ] Major update: unique tablets
+- [ ] Major update: Living World bosses (Menos Grande numbers, Kyoru, Grand Fischer, slot 4)
+- [ ] Major update: races, hidden powers, levels, transformations
+- [ ] Major update: attributes, stamina, dodge, skill trees, weapon mastery
+- [ ] Major update: weapons, rarity, bows, right click, storage chests
+- [ ] Major update: multiplayer worlds with join codes
+- [ ] Living World boss 4 — waiting on details from the user

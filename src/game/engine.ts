@@ -2,7 +2,10 @@ import { ELEMENT_COLOR, type Element, type Zanpakuto } from "./zanpakuto";
 import { bodyRects, defaultLook, type Look } from "./look";
 import { iconRects } from "./icons";
 import { Ambience, type Scene } from "./audio";
-import { BOSSES, NPCS, REALMS, REALM_ORDER, TABLETS, bossBlockers, bossById, chapterOf, condText, holds, loreById, newStory, npcById, questById, questReady, questsDue, questsActive, questsOffered, reportTo,
+import { FORMS, RACES, RACE_NAME, REVEAL_LEVEL, formById, kindName, legacyCharacter, powerById, traitOf, type Character, type FormDef, type Power, type Race } from "./races";
+import { ARROWS, MAX_LEVEL, gainXp, masteryLevel, newRpg, respec, skillBlock, skillById, spend, statsOf, weaponOf, xpNeed, WEAPONS, type Attr, type Rpg, type Stats, type WType, type Weapon } from "./rpg";
+import { makeTablets, type Tablet, type TabletSlot } from "./tablets";
+import { BOSSES, BOSS_ORDER, NPCS, REALMS, REALM_ORDER, TABLETS, bossBlockers, bossById, chapterOf, condText, holds, loreById, newStory, npcById, questById, questReady, questsDue, questsActive, questsOffered, reportTo,
   type BossDef, type BossId, type Cond, type NpcDef, type Realm, type SiteKind, type StoryState } from "./story";
 
 export const TS = 16;
@@ -13,7 +16,7 @@ const AIR = 0, DIRT = 1, GRASS = 2, STONE = 3, LOG = 4, LEAF = 5, SHARD = 6, CRY
   SAND = 12, SANDSTONE = 13, SNOW = 14, ICE = 15, HEART = 16, CHEST = 17, QUARTZ = 18, PINE = 19, DARK = 20, SAKURA = 21, LANTERN = 22, BRICK = 23,
   BENCH = 24, FURNACE = 25, GLASS = 26, SANDBRICK = 27, SNOWBRICK = 28, ICEBRICK = 29, CLAYBRICK = 30, DEEPBRICK = 31, IRONBLOCK = 32, SHARDBLOCK = 33, CRYSTALBLOCK = 34,
   ROOFTILE = 35, SHOJI = 36, QUARTZBLOCK = 37, PLATFORM = 38, FENCE = 39, DOOR = 40, IRONDOOR = 41, SHOJIDOOR = 42, BED = 43, CAMPFIRE = 44, BOOKSHELF = 45, PAPERLAMP = 46,
-  TABLET = 47, GARGANTA = 48, SENKAIMON = 49, MOON = 50, WHITEWALL = 51, RELIC = 52;
+  TABLET = 47, GARGANTA = 48, SENKAIMON = 49, MOON = 50, WHITEWALL = 51, RELIC = 52, CHESTBOX = 53;
 const SOLID = new Set([DIRT, GRASS, STONE, SHARD, CRYSTAL, SEKKI, PLANK, SAND, SANDSTONE, SNOW, ICE, DARK, BRICK,
   GLASS, SANDBRICK, SNOWBRICK, ICEBRICK, CLAYBRICK, DEEPBRICK, IRONBLOCK, SHARDBLOCK, CRYSTALBLOCK, ROOFTILE, SHOJI, QUARTZBLOCK, DOOR, IRONDOOR, SHOJIDOOR, MOON, WHITEWALL]);
 const DOORS = new Set([DOOR, IRONDOOR, SHOJIDOOR]);
@@ -40,6 +43,7 @@ function tint(hex: string, f: number) {
 }
 const SHADES: Record<number, string[]> = {};
 for (const k of Object.keys(TILE_COLOR)) { const col = TILE_COLOR[Number(k)] ?? "#f0f"; SHADES[Number(k)] = [tint(col, 0.9), col, tint(col, 1.07)]; }
+HARD[CHESTBOX] = 0.6; TILE_COLOR[CHESTBOX] = "#a8743f"; TOOL_CLASS[CHESTBOX] = "axe";
 const MINI: Record<number, number[]> = { 2: [88, 185, 71], 6: [95, 212, 255], 7: [198, 155, 255], 10: [230, 30, 60], 11: [255, 190, 60], 16: [255, 93, 143], 17: [230, 190, 80], 22: [120, 230, 255], 44: [255, 138, 43], 46: [255, 196, 90] };
 for (const k of Object.keys(TILE_COLOR)) { const n = parseInt((TILE_COLOR[Number(k)] ?? "#000").slice(1), 16); if (!MINI[Number(k)]) MINI[Number(k)] = [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 
@@ -47,7 +51,9 @@ export const ITEMS = ["dirt", "stone", "wood", "planks", "torch", "shrine", "sha
   "coal", "iron", "ironbar", "clay", "sandstone", "ice", "deepstone", "quartz", "glass", "sandbrick", "snowbrick", "icebrick", "claybrick", "deepbrick", "ironblock", "shardblock", "crystalblock",
   "rooftile", "shoji", "quartzblock", "platform", "fence", "bench", "furnace", "bed", "campfire", "bookshelf", "paperlamp", "door", "irondoor", "shojidoor", "bomb",
   "pick_stone", "pick_iron", "pick_reishi", "pick_crystal", "axe_stone", "axe_iron", "axe_reishi", "shovel_stone", "shovel_iron", "shovel_reishi",
-  "garganta", "senkaimon", "moon", "whitewall", "relic", "gillian", "horn", "sigil", "butterfly", "thread", "seal", "parcel"] as const;
+  "garganta", "senkaimon", "moon", "whitewall", "relic", "gillian", "horn", "sigil", "butterfly", "thread", "seal", "parcel",
+  "claws", "boneclaws", "adjuclaws", "vastoclaws", "kojaku", "ginrei", "heilig", "kingbow", "seele", "knife", "dagger", "fangblade", "ironsword", "reishiblade", "shortbow", "longbow", "arrow",
+  "chest", "beacon", "fang", "lure", "respec"] as const;
 export type Item = (typeof ITEMS)[number];
 export const ITEM_NAME: Record<Item, string> = {
   dirt: "Dirt", stone: "Stone", wood: "Wood", planks: "Planks", torch: "Torch", shrine: "Zanpakuto Shrine",
@@ -63,6 +69,9 @@ export const ITEM_NAME: Record<Item, string> = {
   axe_stone: "Stone Axe", axe_iron: "Iron Axe", axe_reishi: "Reishi Axe", shovel_stone: "Stone Shovel", shovel_iron: "Iron Shovel", shovel_reishi: "Reishi Shovel",
   garganta: "Garganta", senkaimon: "Senkaimon", moon: "Moonstone", whitewall: "Seireitei Wall", relic: "Lost Memento", gillian: "Gillian Mask", horn: "Hollow King's Horn",
   sigil: "Garganta Sigil", butterfly: "Hell Butterfly", thread: "Reishi Thread", seal: "Court Seal", parcel: "Wrapped Parcel",
+  claws: "Hollow Claws", boneclaws: "Bone Claws", adjuclaws: "Adjuchas Talons", vastoclaws: "Vasto Lorde Talons", kojaku: "Kojaku Spirit Bow", ginrei: "Ginrei Kojaku", heilig: "Heilig Bogen", kingbow: "Bow of the Lichtreich",
+  seele: "Seele Schneider", knife: "Iron Knife", dagger: "Reishi Dagger", fangblade: "Arrancar Fang", ironsword: "Iron Katana", reishiblade: "Reishi Blade", shortbow: "Short Bow", longbow: "Long Bow", arrow: "Arrow",
+  chest: "Storage Chest", beacon: "Arrancar Beacon", fang: "Kyoru's Fang", lure: "Angler's Lure", respec: "Kikanshinki",
 };
 export const ITEM_COLOR: Record<Item, string> = {
   dirt: "#6b4428", stone: "#6c6f78", wood: "#5a3a22", planks: "#a8743f", torch: "#ffb02b", shrine: "#c8102e",
@@ -78,6 +87,9 @@ export const ITEM_COLOR: Record<Item, string> = {
   axe_stone: "#9aa3b0", axe_iron: "#dfe3ea", axe_reishi: "#5fd4ff", shovel_stone: "#9aa3b0", shovel_iron: "#dfe3ea", shovel_reishi: "#5fd4ff",
   garganta: "#a45cff", senkaimon: "#ffe9a0", moon: "#cfd6ff", whitewall: "#ecebe4", relic: "#d9b44a", gillian: "#f5f5f5", horn: "#f1ead8",
   sigil: "#a45cff", butterfly: "#b45cff", thread: "#7fe6ff", seal: "#d9b44a", parcel: "#8a4fd0",
+  claws: "#f0ece0", boneclaws: "#e9e3d2", adjuclaws: "#cfd0dc", vastoclaws: "#ff4b5c", kojaku: "#8fd8ff", ginrei: "#b9e6ff", heilig: "#dff6ff", kingbow: "#ffe07a",
+  seele: "#8fd8ff", knife: "#c3c9d4", dagger: "#5fd4ff", fangblade: "#f5f5f5", ironsword: "#dfe3ea", reishiblade: "#5fd4ff", shortbow: "#a8743f", longbow: "#7d5129", arrow: "#c9b48a",
+  chest: "#a8743f", beacon: "#ff7ad9", fang: "#f5f5f5", lure: "#ff5d8f", respec: "#9fe8ff",
 };
 export interface Tool { kind: ToolKind; power: number; tier: number; all?: boolean }
 /** Tools dig their own kind of block `power` times faster than the starting Soul Pick, and other blocks at half speed. */
@@ -92,14 +104,15 @@ export type Station = "bench" | "furnace" | "shrine";
 export const STATION_NAME: Record<Station, string> = { bench: "Workbench", furnace: "Furnace", shrine: "Zanpakuto Shrine" };
 const DROP: Record<number, Item> = { 1: "dirt", 2: "dirt", 3: "stone", 4: "wood", 6: "shard", 7: "crystal", 8: "sekki", 9: "planks", 10: "shrine", 11: "torch", 12: "sand", 13: "sandstone", 14: "snow", 15: "ice", 18: "quartz", 20: "deepstone", 22: "lantern", 23: "brick",
   24: "bench", 25: "furnace", 26: "glass", 27: "sandbrick", 28: "snowbrick", 29: "icebrick", 30: "claybrick", 31: "deepbrick", 32: "ironblock", 33: "shardblock", 34: "crystalblock",
-  35: "rooftile", 36: "shoji", 37: "quartzblock", 38: "platform", 39: "fence", 40: "door", 41: "irondoor", 42: "shojidoor", 43: "bed", 44: "campfire", 45: "bookshelf", 46: "paperlamp", 48: "garganta", 49: "senkaimon", 50: "moon", 51: "whitewall", 52: "relic" };
+  35: "rooftile", 36: "shoji", 37: "quartzblock", 38: "platform", 39: "fence", 40: "door", 41: "irondoor", 42: "shojidoor", 43: "bed", 44: "campfire", 45: "bookshelf", 46: "paperlamp", 48: "garganta", 49: "senkaimon", 50: "moon", 51: "whitewall", 52: "relic", 53: "chest" };
 /** Tiles drawn from their item's pixel art. */
 const TILE_ART: Record<number, Item> = {};
 for (let t = BENCH; t <= PAPERLAMP; t++) { const it = DROP[t]; if (it && !DOORS.has(t)) TILE_ART[t] = it; }
+TILE_ART[CHESTBOX] = "chest";
 const PLACE: Partial<Record<Item, number>> = { dirt: DIRT, stone: STONE, planks: PLANK, torch: TORCH, shrine: SHRINE, sekki: SEKKI, sand: SAND, snow: SNOW, lantern: LANTERN, brick: BRICK,
   sandstone: SANDSTONE, ice: ICE, deepstone: DARK, glass: GLASS, sandbrick: SANDBRICK, snowbrick: SNOWBRICK, icebrick: ICEBRICK, claybrick: CLAYBRICK, deepbrick: DEEPBRICK, ironblock: IRONBLOCK,
   shardblock: SHARDBLOCK, crystalblock: CRYSTALBLOCK, rooftile: ROOFTILE, shoji: SHOJI, quartzblock: QUARTZBLOCK, platform: PLATFORM, fence: FENCE, bench: BENCH, furnace: FURNACE,
-  bed: BED, campfire: CAMPFIRE, bookshelf: BOOKSHELF, paperlamp: PAPERLAMP, door: DOOR, irondoor: IRONDOOR, shojidoor: SHOJIDOOR, garganta: GARGANTA, senkaimon: SENKAIMON, whitewall: WHITEWALL };
+  bed: BED, campfire: CAMPFIRE, bookshelf: BOOKSHELF, paperlamp: PAPERLAMP, door: DOOR, irondoor: IRONDOOR, shojidoor: SHOJIDOOR, garganta: GARGANTA, senkaimon: SENKAIMON, whitewall: WHITEWALL, chest: CHESTBOX };
 
 export type Slot = "sword" | "pick" | Item;
 export const ITEM_DESC: Record<Slot, string> = {
@@ -131,16 +144,31 @@ export const ITEM_DESC: Record<Slot, string> = {
   gillian: "The mask of the Menos Grande. It still remembers the tear it came through.", horn: "Blow it in Hueco Mundo to challenge the Vasto Lorde.",
   sigil: "Only earned from a quest. Holds a Garganta open.", butterfly: "Only earned from quests. Guides a soul through the Senkaimon.",
   thread: "Only earned from quests. Woven into the finest shihakusho.", seal: "Only earned from quests. Marks you as trusted by the court.", parcel: "Someone is waiting for this. Carry it to them.",
+  claws: "A Hollow's own claws. Fast, short, and every hit feeds you.", boneclaws: "Claws layered in bone. Still feed you.", adjuclaws: "Talons of an Adjuchas. Wounds keep bleeding.", vastoclaws: "Talons fit for a Vasto Lorde.",
+  kojaku: "A Quincy's bow of gathered spirit. Hold right click to aim, hold left click to draw, release to fire. Spends reiatsu, never arrows.", ginrei: "A finer spirit bow: stronger, faster arrows.",
+  heilig: "A great bow of holy light. Its arrows pass through enemies.", kingbow: "The bow carried before the hidden empire's king.",
+  seele: "A humming blade of reishi. Quincy call it an arrow. Each hit restores your reiatsu.", knife: "Small and very quick. Anyone can use it.", dagger: "A quick blade that leaves bleeding wounds.",
+  fangblade: "Forged from Kyoru's Fang. You move faster while holding it.", ironsword: "A plain, honest sword. Anyone can use it.", reishiblade: "A sword edged with reishi. Its hits slow the target.",
+  shortbow: "A wooden bow. Hold right click to aim, left click to draw and release. Uses arrows.", longbow: "A longer bow: harder hits, flatter flight. Uses arrows.", arrow: "Ammunition for wooden bows.",
+  chest: "Place it, then right click it to store and take out items. It can be renamed.", beacon: "Light it at the scorched crater. Something with a sword will answer.",
+  fang: "The broken sword-tip of the Arrancar Kyoru. A smith could use it.", lure: "What is left of Grand Fischer's lure. It still looks a little like someone.", respec: "A memory replacer. Use it to take back every attribute point you have spent.",
 };
 export interface SaveData {
   v: 1 | 2; seed: number; wielder: string; diff: number[]; x: number; y: number; hp: number; rei: number; maxHp: number;
   inv: Partial<Record<Item, number>>; hotbar: (Slot | null)[]; unlocked: AbilityId[]; time: number; day: number; look?: Look; spawn?: [number, number];
   /** v1 worlds were made before buildings existed: `deco` records that they have since been added. */
   deco?: boolean; realm?: Realm; realms?: Partial<Record<Realm, number[]>>; at?: Partial<Record<Realm, [number, number]>>; beds?: Partial<Record<Realm, [number, number]>>; story?: StoryState;
+  /** Every carved tablet written for this world, by its place. Saved so a tablet never changes or repeats. */
+  tablets?: Record<string, Tablet>;
+  chests?: Record<string, Chest>; rpg?: Rpg; char?: Character; stam?: number; arrow?: number;
+  /** The player already knows their power's name (always true for worlds older than races). */
+  known?: boolean;
 }
+export interface Chest { name: string; items: Partial<Record<Item, number>> }
 
-export type AbilityId = "shikai" | "wave" | "shunpo" | "byakurai" | "shakkaho" | "rikujo" | "kaido" | "bankai" | "hollow" | "final" | "pick2" | "armor" | "haori" | "edge1" | "edge2" | "edge3" | "charm" | "royal" | "edge4";
-export type RecipeCat = "basics" | "tools" | "blocks" | "furniture" | "gear" | "kido" | "zanpakuto" | "realms";
+export type AbilityId = "shikai" | "wave" | "shunpo" | "byakurai" | "shakkaho" | "rikujo" | "kaido" | "bankai" | "hollow" | "final" | "pick2" | "armor" | "haori" | "edge1" | "edge2" | "edge3" | "charm" | "royal" | "edge4"
+  | "true" | "res" | "segunda" | "voll" | "schrift" | "cero" | "lanza" | "regen" | "sstrike" | "arrow2" | "arrow3" | "lurecharm" | "blend";
+export type RecipeCat = "basics" | "tools" | "blocks" | "furniture" | "gear" | "kido" | "zanpakuto" | "realms" | "weapons";
 export interface Recipe {
   id: string;
   cat: RecipeCat;
@@ -153,10 +181,17 @@ export interface Recipe {
   needs?: Cond;
   ability?: AbilityId;
   item?: { item: Item; n: number };
+  /** Only these races can make it (default: everyone). */
+  races?: Race[];
+  /** What other races call the same thing. */
+  names?: Partial<Record<Race, string>>;
+  /** Only for characters carrying more than one race. */
+  hybrid?: boolean;
 }
 
-export function recipes(z: Zanpakuto): Recipe[] {
-  return [
+/** Everything this character can ever make: race-only recipes for other races are left out. */
+export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder)): Recipe[] {
+  const all: Recipe[] = [
     { id: "planks", cat: "basics", name: "Planks ×4", desc: "Building material", cost: { wood: 1 }, item: { item: "planks", n: 4 } },
     { id: "torch", cat: "basics", name: "Torch ×3", desc: "Lights up caves", cost: { wood: 1 }, item: { item: "torch", n: 3 } },
     { id: "brick", cat: "basics", name: "Stone Brick ×4", desc: "A tough, tidy building block", cost: { stone: 2 }, item: { item: "brick", n: 4 } },
@@ -201,49 +236,78 @@ export function recipes(z: Zanpakuto): Recipe[] {
     { id: "pick2", cat: "gear", name: "Digger's Gloves", desc: "Passive: every tool digs twice as fast", cost: { shard: 6, wood: 4 }, ability: "pick2" },
     { id: "candy", cat: "gear", name: "Soul Candy ×2", desc: "Eat to refill your reiatsu", cost: { shard: 3 }, item: { item: "candy", n: 2 } },
     { id: "elixir", cat: "gear", name: "Healing Elixir", desc: "Drink to restore 60 life", cost: { shard: 3, mask: 2 }, station: "shrine", item: { item: "elixir", n: 1 } },
-    { id: "armor", cat: "gear", name: "Reinforced Shihakusho", desc: "Passive: take 25% less damage", cost: { shard: 12, mask: 5 }, station: "shrine", ability: "armor" },
+    { id: "armor", cat: "gear", name: "Reinforced Shihakusho", names: { hollow: "Hierro", quincy: "Blut Vene" }, desc: "Passive: take 25% less damage", cost: { shard: 12, mask: 5 }, station: "shrine", ability: "armor" },
     { id: "charm", cat: "gear", name: "Soul Charm", desc: "Passive: pull items from far away, heal faster", cost: { shard: 20, crystal: 4 }, station: "shrine", ability: "charm" },
-    { id: "haori", cat: "gear", name: "Captain's Haori", desc: "Passive: take 45% less damage, faster reiatsu", cost: { crystal: 15, mask: 15 }, station: "shrine", requires: "armor", ability: "haori" },
+    { id: "haori", cat: "gear", name: "Captain's Haori", names: { hollow: "Bone Armour", quincy: "Sanrei Glove" }, desc: "Passive: take 45% less damage, faster reiatsu", cost: { crystal: 15, mask: 15 }, station: "shrine", requires: "armor", ability: "haori" },
     { id: "bait", cat: "realms", name: "Hollow Bait", desc: "Crush it above ground at night to draw out the Menos Grande", cost: { mask: 10, shard: 8 }, station: "shrine", needs: { quest: "rift" }, item: { item: "bait", n: 1 } },
     { id: "garganta", cat: "realms", name: "Garganta", desc: "A portal to Hueco Mundo. Place it and press T beside it", cost: { sigil: 1, gillian: 1, deepstone: 20, crystal: 10 }, station: "shrine", needs: { boss: "menos" }, item: { item: "garganta", n: 1 } },
     { id: "horn", cat: "realms", name: "Hollow King's Horn", desc: "Blow it in Hueco Mundo to challenge the Vasto Lorde", cost: { mask: 15, core: 2, moon: 8 }, station: "shrine", needs: { realm: "hueco" }, item: { item: "horn", n: 1 } },
     { id: "senkaimon", cat: "realms", name: "Senkaimon", desc: "A portal to Soul Society. Place it and press T beside it", cost: { butterfly: 2, moon: 10, shoji: 8, quartzblock: 12 }, station: "shrine", needs: { boss: "vasto" }, item: { item: "senkaimon", n: 1 } },
-    { id: "royal", cat: "gear", name: "Royal Guard Shihakusho", desc: "Passive: take 65% less damage", cost: { thread: 3, seal: 1, crystal: 30 }, station: "shrine", requires: "haori", ability: "royal" },
+    { id: "royal", cat: "gear", name: "Royal Guard Shihakusho", names: { hollow: "Vasto Lorde Carapace", quincy: "Schutzstaffel Mantle" }, desc: "Passive: take 65% less damage", cost: { thread: 3, seal: 1, crystal: 30 }, station: "shrine", requires: "haori", ability: "royal" },
     { id: "whitewall", cat: "blocks", name: "Seireitei Wall ×4", desc: "The white plaster blocks of the Seireitei", cost: { quartz: 1, stone: 1 }, station: "bench", item: { item: "whitewall", n: 4 } },
     { id: "edge4", cat: "zanpakuto", name: "Spirit King's Edge", desc: "Passive: +30% damage. Reforged with reishi thread and a court seal", cost: { seal: 1, thread: 2, moon: 12 }, station: "shrine", requires: "edge3", ability: "edge4" },
-    { id: "byakurai", cat: "kido", name: "Hado #4: Byakurai", desc: "[X] Piercing lightning beam", cost: { shard: 8, stone: 10 }, station: "shrine", ability: "byakurai" },
-    { id: "shakkaho", cat: "kido", name: "Hado #31: Shakkaho", desc: "[Z] Exploding ball of red fire", cost: { shard: 14, mask: 5 }, station: "shrine", ability: "shakkaho" },
-    { id: "kaido", cat: "kido", name: "Kaido", desc: "[H] Heal 40 health", cost: { shard: 12, mask: 4 }, station: "shrine", ability: "kaido" },
-    { id: "shunpo", cat: "kido", name: "Shunpo", desc: "[Shift] Flash step toward your cursor", cost: { shard: 15, mask: 6 }, station: "shrine", ability: "shunpo" },
-    { id: "rikujo", cat: "kido", name: "Bakudo #61: Rikujokoro", desc: "[C] Six rods of light bind enemies near your cursor", cost: { crystal: 6, shard: 10 }, station: "shrine", ability: "rikujo" },
-    { id: "shikai", cat: "zanpakuto", name: `Shikai: ${z.blade}`, desc: "Passive: +50% sword damage, longer reach, elemental power", cost: { shard: 10, mask: 3 }, station: "shrine", ability: "shikai" },
+    { id: "byakurai", cat: "kido", races: RACES, names: { hollow: "Bala", quincy: "Heizen" }, name: "Hado #4: Byakurai", desc: "[X] Piercing lightning beam", cost: { shard: 8, stone: 10 }, station: "shrine", ability: "byakurai" },
+    { id: "shakkaho", cat: "kido", races: RACES, names: { hollow: "Cero Cornea", quincy: "Gint: Volcore" }, name: "Hado #31: Shakkaho", desc: "[Z] Exploding ball of red fire", cost: { shard: 14, mask: 5 }, station: "shrine", ability: "shakkaho" },
+    { id: "kaido", cat: "kido", races: ["reaper", "hollow"], names: { hollow: "Instant Regeneration" }, name: "Kaido", desc: "[H] Heal 40 health", cost: { shard: 12, mask: 4 }, station: "shrine", ability: "kaido" },
+    { id: "shunpo", cat: "kido", races: RACES, names: { hollow: "Sonido", quincy: "Hirenkyaku" }, name: "Shunpo", desc: "[G] Flash step toward your cursor", cost: { shard: 15, mask: 6 }, station: "shrine", ability: "shunpo" },
+    { id: "rikujo", cat: "kido", races: ["reaper", "quincy"], names: { quincy: "Gritz" }, name: "Bakudo #61: Rikujokoro", desc: "[C] Six rods of light bind enemies near your cursor", cost: { crystal: 6, shard: 10 }, station: "shrine", ability: "rikujo" },
     { id: "edge1", cat: "zanpakuto", name: "Tempered Edge I", desc: "Passive: +15% damage", cost: { shard: 12, stone: 20 }, station: "shrine", requires: "shikai", ability: "edge1" },
     { id: "edge2", cat: "zanpakuto", name: "Tempered Edge II", desc: "Passive: another +15% damage", cost: { crystal: 8, mask: 8 }, station: "shrine", requires: "edge1", ability: "edge2" },
     { id: "edge3", cat: "zanpakuto", name: "Tempered Edge III", desc: "Passive: another +15% damage", cost: { crystal: 20, core: 2 }, station: "shrine", requires: "edge2", ability: "edge3" },
     { id: "wave", cat: "zanpakuto", name: z.technique, desc: "[Q] Your zanpakuto's signature technique", cost: { crystal: 10, mask: 10 }, station: "shrine", requires: "shikai", ability: "wave" },
     { id: "hollow", cat: "zanpakuto", name: "Hollowfication", desc: "[V] Mask on for 15s: ×1.6 damage, infinite reiatsu", cost: { mask: 30, core: 1 }, station: "shrine", requires: "shikai", ability: "hollow" },
-    { id: "bankai", cat: "zanpakuto", name: `Bankai: ${z.canon ? z.blade : "Awakened Asauchi"}`, desc: "[R] Toggle: ×2.5 damage, faster, drains reiatsu. +50 max reiatsu", cost: { crystal: 25, core: 3 }, station: "shrine", requires: "wave", ability: "bankai" },
     { id: "final", cat: "zanpakuto", name: `Final ${z.technique}`, desc: "[F] A world-splitting blast. Costs 80 reiatsu", cost: { hogyoku: 1, crystal: 30 }, station: "shrine", requires: "bankai", ability: "final" },
+    // ---- Hollow
+    { id: "cero", cat: "zanpakuto", races: ["hollow"], name: "Cero", desc: "[Q] A blast of red spirit. In Resurrección it takes your own element and shape", cost: { mask: 8, shard: 6 }, station: "shrine", ability: "cero" },
+    { id: "boneclaws", cat: "weapons", races: ["hollow"], name: "Bone Claws", desc: "Upgrade: stronger claws that still feed you", cost: { claws: 1, mask: 12, stone: 20 }, station: "shrine", item: { item: "boneclaws", n: 1 } },
+    { id: "adjuclaws", cat: "weapons", races: ["hollow"], name: "Adjuchas Talons", desc: "Upgrade: wounds keep bleeding", cost: { boneclaws: 1, moon: 10, core: 2 }, station: "shrine", item: { item: "adjuclaws", n: 1 } },
+    { id: "vastoclaws", cat: "weapons", races: ["hollow"], name: "Vasto Lorde Talons", desc: "Upgrade: the finest claws there are", cost: { adjuclaws: 1, hogyoku: 1, crystal: 25 }, station: "shrine", item: { item: "vastoclaws", n: 1 } },
+    // ---- Quincy
+    { id: "ginrei", cat: "weapons", races: ["quincy"], name: "Ginrei Kojaku", desc: "Upgrade: a stronger, faster spirit bow", cost: { kojaku: 1, shard: 15, ironbar: 4 }, station: "shrine", item: { item: "ginrei", n: 1 } },
+    { id: "heilig", cat: "weapons", races: ["quincy"], name: "Heilig Bogen", desc: "Upgrade: arrows pass through enemies", cost: { ginrei: 1, crystal: 18, core: 2 }, station: "shrine", item: { item: "heilig", n: 1 } },
+    { id: "kingbow", cat: "weapons", races: ["quincy"], name: "Bow of the Lichtreich", desc: "Upgrade: the finest bow there is", cost: { heilig: 1, hogyoku: 1, crystal: 25 }, station: "shrine", item: { item: "kingbow", n: 1 } },
+    { id: "seele", cat: "weapons", races: ["quincy"], name: "Seele Schneider", desc: "A reishi blade for close range. Hits restore reiatsu", cost: { shard: 20, ironbar: 6, crystal: 6 }, station: "shrine", item: { item: "seele", n: 1 } },
+    { id: "arrow2", cat: "zanpakuto", races: ["quincy"], name: "Arrow: Licht Zweig", desc: "[Y] to switch arrows. Three arrows in a fan", cost: { shard: 14, crystal: 4 }, station: "shrine", ability: "arrow2" },
+    { id: "arrow3", cat: "zanpakuto", races: ["quincy"], name: "Arrow: Durchbohren", desc: "[Y] to switch arrows. A heavy arrow that passes through everything", cost: { crystal: 12, core: 1 }, station: "shrine", requires: "arrow2", ability: "arrow3" },
+    // ---- hybrids only
+    { id: "blend", cat: "gear", hybrid: true, name: "Twin-Soul Sigil", desc: "Passive: every ability costs 20% less reiatsu. Only a soul with two natures can bind it", cost: { mask: 15, shard: 15, crystal: 10 }, station: "shrine", ability: "blend" },
+    // ---- weapons anyone can make
+    { id: "knife", cat: "weapons", name: "Iron Knife", desc: "Small and very quick", cost: { ironbar: 2, wood: 1 }, station: "bench", item: { item: "knife", n: 1 } },
+    { id: "dagger", cat: "weapons", name: "Reishi Dagger", desc: "Upgrade of the knife: wounds bleed", cost: { knife: 1, ironbar: 3, shard: 6 }, station: "bench", item: { item: "dagger", n: 1 } },
+    { id: "fangblade", cat: "weapons", name: "Arrancar Fang", desc: "Upgrade of the dagger, forged from Kyoru's Fang", cost: { dagger: 1, fang: 1, crystal: 10 }, station: "shrine", item: { item: "fangblade", n: 1 } },
+    { id: "ironsword", cat: "weapons", name: "Iron Katana", desc: "A plain, honest sword", cost: { ironbar: 5, wood: 2 }, station: "bench", item: { item: "ironsword", n: 1 } },
+    { id: "reishiblade", cat: "weapons", name: "Reishi Blade", desc: "Upgrade of the katana: hits slow the target", cost: { ironsword: 1, shard: 20, crystal: 4 }, station: "shrine", item: { item: "reishiblade", n: 1 } },
+    { id: "shortbow", cat: "weapons", name: "Short Bow", desc: "Right click to aim, left click to shoot. Uses arrows", cost: { wood: 6, planks: 2 }, station: "bench", item: { item: "shortbow", n: 1 } },
+    { id: "longbow", cat: "weapons", name: "Long Bow", desc: "Upgrade of the short bow", cost: { shortbow: 1, ironbar: 3, wood: 6 }, station: "bench", item: { item: "longbow", n: 1 } },
+    { id: "arrow", cat: "weapons", name: "Arrows ×10", desc: "For wooden bows", cost: { wood: 1, stone: 1 }, item: { item: "arrow", n: 10 } },
+    { id: "chest", cat: "furniture", name: "Storage Chest", desc: "Right click to store items", cost: { planks: 8, ironbar: 1 }, station: "bench", item: { item: "chest", n: 1 } },
+    { id: "beacon", cat: "realms", name: "Arrancar Beacon", desc: "Light it at the scorched crater to call out Kyoru", cost: { mask: 10, shard: 15, core: 1 }, station: "shrine", needs: { boss: "menos" }, item: { item: "beacon", n: 1 } },
+    { id: "respec", cat: "gear", name: "Kikanshinki", desc: "Use it to take back every spent attribute point", cost: { crystal: 20, core: 2 }, station: "shrine", item: { item: "respec", n: 1 } },
+    { id: "lurecharm", cat: "gear", name: "Angler's Charm", desc: "Passive: +8% critical chance. Made from Grand Fischer's lure", cost: { lure: 1, crystal: 10 }, station: "shrine", ability: "lurecharm" },
   ];
+  const mine = (r: Recipe) => (r.races ?? (r.cat === "zanpakuto" || r.cat === "kido" ? ["reaper"] : RACES)).some((q) => c.races.includes(q)) && (!r.hybrid || c.races.length > 1);
+  return all.filter(mine).map((r) => { const n = c.races.includes("reaper") ? undefined : r.names?.[c.pick] ?? c.races.map((q) => r.names?.[q]).find(Boolean); return n ? { ...r, name: n } : r; });
 }
 
 type Biome = "desert" | "forest" | "snow";
 const biomeOf = (realm: Realm, tx: number): Biome => (realm === "hueco" ? "desert" : realm === "soul" ? "forest" : tx < WW * 0.27 ? "desert" : tx > WW * 0.73 ? "snow" : "forest");
 
-export type Kind = "hollow" | "flyer" | "leaper" | "caster" | "menos" | "boss" | "adjuchas" | "brute" | "grande";
+export type Kind = "hollow" | "flyer" | "leaper" | "caster" | "menos" | "boss" | "adjuchas" | "brute" | "grande" | "kyoru" | "fischer";
 const KIND: Record<Kind, { w: number; h: number; hp: number; dmg: number }> = {
   hollow: { w: 22, h: 26, hp: 60, dmg: 16 }, flyer: { w: 22, h: 18, hp: 40, dmg: 12 }, leaper: { w: 28, h: 20, hp: 110, dmg: 22 },
   caster: { w: 18, h: 30, hp: 70, dmg: 12 }, menos: { w: 40, h: 110, hp: 600, dmg: 30 }, boss: { w: 30, h: 46, hp: 3200, dmg: 34 },
-  adjuchas: { w: 36, h: 28, hp: 240, dmg: 28 }, brute: { w: 30, h: 40, hp: 300, dmg: 30 }, grande: { w: 72, h: 232, hp: 2600, dmg: 28 },
+  adjuchas: { w: 36, h: 28, hp: 240, dmg: 28 }, brute: { w: 30, h: 40, hp: 300, dmg: 30 }, grande: { w: 72, h: 232, hp: 300, dmg: 8 }, kyoru: { w: 14, h: 30, hp: 250, dmg: 0 }, fischer: { w: 56, h: 46, hp: 500, dmg: 0 },
 };
-const isBoss = (e: { kind: Kind }) => e.kind === "boss" || e.kind === "grande";
+const isBoss = (e: { kind: Kind }) => e.kind === "boss" || e.kind === "grande" || e.kind === "kyoru" || e.kind === "fischer";
+/** A red column that falls from the sky after a warning on the ground. */
+interface Hazard { x: number; gy: number; warn: number; fire: number; dmg: number; hit: boolean }
 const REALM_SEED: Record<Realm, number> = { living: 0, hueco: 7919, soul: 15401 };
 function applyDiff(tiles: Uint8Array, d: number[]) { for (let i = 0; i + 1 < d.length; i += 2) { const idx = d[i] ?? -1; if (idx >= 0 && idx < tiles.length) tiles[idx] = d[i + 1] ?? 0; } }
 /** A generated place: a house, ruin, cave room, sky island and so on. `y` is its floor row. */
 export interface Site { id: string; kind: SiteKind; tag: string; x: number; y: number; w: number; nx: number; npc?: string; lore?: string; relic?: boolean; name?: string; portal?: number }
 interface RealmMap { tiles: Uint8Array; walls: Uint8Array; seen: Uint8Array; orig: Uint8Array; top: Int16Array; skyFloor: Int16Array; spawn: { x: number; y: number }; bedSet: boolean }
 export interface Npc { id: string; def: NpcDef; x: number; y: number; face: number }
-export interface Dialog { kind: "talk" | "lore" | "travel"; id: string }
+export interface Dialog { kind: "talk" | "lore" | "travel" | "chest"; id: string }
 type Put = (x: number, y: number, t: number) => void;
 
 const WAVE: Record<Element, { n: number; spread: number; r: number; speed: number; life: number; explode: number; home: boolean }> = {
@@ -260,12 +324,12 @@ const WAVE: Record<Element, { n: number; spread: number; r: number; speed: numbe
 };
 
 interface Body { x: number; y: number; vx: number; vy: number; w: number; h: number; ground: boolean }
-interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number; aggro: boolean; lost: number; look: number; wdir: number; wt: number; boss?: BossId; aim?: number }
-interface Proj { x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam"; elemental: boolean; bomb: boolean }
+interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number; aggro: boolean; lost: number; look: number; wdir: number; wt: number; boss?: BossId; aim?: number; ph?: number; tick?: number; id?: number; n?: number }
+interface Proj { x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
 interface Drop { x: number; y: number; vy: number; item: Item; n: number }
 interface FloatText { x: number; y: number; life: number; text: string; color: string }
-interface Player extends Body { face: number; hp: number; rei: number; inv: number; swing: number; swingDur: number; swingA: number; swingDir: number; swingHit: Set<Enemy>; dash: number; combo: number; comboT: number; jumps: number; anim: number }
+interface Player extends Body { face: number; hp: number; rei: number; inv: number; swing: number; swingDur: number; swingA: number; swingDir: number; swingHit: Set<Enemy>; dash: number; combo: number; comboT: number; jumps: number; anim: number; stam: number; stamT: number; aim: boolean; charge: number }
 
 function rng(seed: number) {
   let a = seed >>> 0;
@@ -335,6 +399,17 @@ export interface Snapshot {
   where: Record<string, [number, number]>;
   /** While a portal is open: why each realm cannot be entered, or null when the way is clear. */
   travel: Record<Realm, string | null> | null;
+  level: number; xp: number; xpNeed: number; points: number; attrs: Record<Attr, number>; skills: string[]; skillPoints: number; mastery: Partial<Record<WType, number>>;
+  stam: number; maxStam: number; char: Character; revealed: boolean;
+  /** Each race's power as the player may see it: nameless until it is revealed. */
+  powers: { race: Race; name: string; wielder: string; technique: string; element: Element; second: string }[];
+  forms: { id: string; race: Race; name: string; level: number; unlocked: boolean; blurb: string }[];
+  form: string; aiming: boolean; charge: number; arrow: number; arrows: number[];
+  reading: { title: string; text: string; id: string; cat: string; sealed: string } | null;
+  tablets: Tablet[]; tabletCount: number;
+  chest: { key: string; name: string; items: Partial<Record<Item, number>> } | null;
+  party: { name: string; level: number; race: string; host: boolean }[];
+  cine: boolean;
 }
 
 export class Game {
