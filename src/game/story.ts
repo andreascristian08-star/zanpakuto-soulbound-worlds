@@ -231,7 +231,7 @@ export const questsDue = (npc: string, s: StoryState) => QUESTS.filter((q) => re
 export function condText(c?: Cond): string {
   if (!c) return "";
   const out: string[] = [];
-  if (c.boss) out.push(`Defeat the ${bossById(c.boss)?.name ?? "boss"}`);
+  if (c.boss) { const b = bossById(c.boss); out.push(`Defeat ${!b || b.kind === "grande" || b.kind === "boss" ? "the " : ""}${b?.name ?? "boss"}`); }
   if (c.quest) out.push(`Finish "${questById(c.quest)?.title ?? c.quest}"`);
   if (c.realm) out.push(`Reach ${REALMS[c.realm].name}`);
   if (c.met) out.push(`Meet ${npcById(c.met)?.name ?? c.met}`);

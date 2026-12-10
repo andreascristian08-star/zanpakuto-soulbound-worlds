@@ -3,7 +3,7 @@ import { bodyRects, defaultLook, type Look } from "./look";
 import { iconRects } from "./icons";
 import { Ambience, type Scene } from "./audio";
 import { FORMS, RACES, RACE_NAME, REVEAL_LEVEL, formById, kindName, legacyCharacter, powerById, traitOf, type Character, type FormDef, type Power, type Race } from "./races";
-import { ARROWS, MAX_LEVEL, gainXp, masteryLevel, newRpg, respec, skillBlock, skillById, spend, statsOf, weaponOf, xpNeed, WEAPONS, type Attr, type Rpg, type Stats, type WType, type Weapon } from "./rpg";
+import { ARROWS, MAX_LEVEL, skillPointsAt, gainXp, masteryLevel, newRpg, respec, skillBlock, skillById, spend, statsOf, weaponOf, xpNeed, WEAPONS, type Attr, type Rpg, type Stats, type WType, type Weapon } from "./rpg";
 import { makeTablets, type Tablet, type TabletSlot } from "./tablets";
 import { BOSSES, BOSS_ORDER, NPCS, REALMS, REALM_ORDER, TABLETS, bossBlockers, bossById, chapterOf, condText, holds, loreById, newStory, npcById, questById, questReady, questsDue, questsActive, questsOffered, reportTo,
   type BossDef, type BossId, type Cond, type NpcDef, type Realm, type SiteKind, type StoryState } from "./story";
@@ -324,6 +324,9 @@ const WAVE: Record<Element, { n: number; spread: number; r: number; speed: numbe
 };
 
 interface Body { x: number; y: number; vx: number; vy: number; w: number; h: number; ground: boolean }
+/** Another player in a shared world, as last heard from. */
+export interface Remote { id: string; name: string; realm: Realm; x: number; y: number; w: number; h: number; tx: number; ty: number; face: number; look: Look; hp: number; maxHp: number; level: number; race: string; held: Slot | null; form: string; swing: number; moving: boolean; seen: number }
+type Target = { x: number; y: number; w: number; h: number } & ({ id: string; realm: Realm } | object);
 interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number; aggro: boolean; lost: number; look: number; wdir: number; wt: number; boss?: BossId; aim?: number; ph?: number; tick?: number; id?: number; n?: number }
 interface Proj { x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
@@ -439,7 +442,7 @@ export class Game {
   log: string[] = [];
   time = 0.3;
   keys = new Set<string>();
-  mouse = { x: 0, y: 0, down: false };
+  mouse: { x: number; y: number; down: boolean; right?: boolean } = { x: 0, y: 0, down: false };
   prevDown = false;
   mine = { x: -1, y: -1, p: 0 };
   cam = { x: -1, y: -1 };
@@ -463,12 +466,31 @@ export class Game {
   sfx = new Sfx();
   dayL = 1;
 
-  constructor(canvas: HTMLCanvasElement, z: Zanpakuto, seed: number, save?: SaveData, look?: Look) {
+  char: Character;
+  rpg: Rpg = newRpg();
+  st: Stats;
+  known = false;
+  formId = "bankai";
+  morph: { t: number; race: Race } | null = null;
+  hazards: Hazard[] = [];
+  cine: { x: number; y: number; t: number; dur: number } | null = null;
+  tablets: Record<string, Tablet> = {};
+  tabCtx = new Map<string, TabletSlot>();
+  chests: Record<string, Chest> = {};
+  arrow = 0;
+  swapT = 0;
+  lastRace: Race | null = null;
+  /** How many players share this world: bosses grow with the party. */
+  party = 1;
+  eid = 0;
+  constructor(canvas: HTMLCanvasElement, z: Zanpakuto, seed: number, save?: SaveData, look?: Look, char?: Character) {
     this.canvas = canvas;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("no canvas");
     this.ctx = ctx;
     this.z = z;
+    this.char = save?.char ?? char ?? legacyCharacter(z.wielder);
+    this.st = statsOf(this.rpg, this.char);
     this.r = rng(seed);
     this.seed = seed;
     this.generate();
@@ -479,20 +501,31 @@ export class Game {
     const sr = rng(seed + 7);
     for (let i = 0; i < 110; i++) this.stars.push([sr(), sr() * 0.7, sr() < 0.15 ? 2 : 1, sr() * 6]);
     this.look = look ?? defaultLook(z.wielder);
-    this.recs = recipes(z);
-    this.p = { x: this.spawn.x, y: this.spawn.y, vx: 0, vy: 0, w: 12, h: 28, ground: false, face: 1, hp: 100, rei: 100, inv: 0, swing: 0, swingDur: 0.25, swingA: 0, swingDir: 1, swingHit: new Set(), dash: 0, combo: 0, comboT: 0, jumps: 1, anim: 0 };
-    this.say(`Your zanpakuto: ${z.blade} (${z.wielder}). Gather Reishi Shards and Hollow Masks to forge its powers.`);
+    this.recs = recipes(z, this.char);
+    this.p = { x: this.spawn.x, y: this.spawn.y, vx: 0, vy: 0, w: 12, h: 28, ground: false, face: 1, hp: 100, rei: 100, inv: 0, swing: 0, swingDur: 0.25, swingA: 0, swingDir: 1, swingHit: new Set(), dash: 0, combo: 0, comboT: 0, jumps: 1, anim: 0, stam: 100, stamT: 0, aim: false, charge: 0 };
+    if (!save) { // a new character starts with their race's own weapon
+      const own: Slot[] = this.char.races.map((q) => (q === "reaper" ? "sword" : q === "hollow" ? "claws" : "kojaku"));
+      for (const w of own) if (w !== "sword") this.inv[w] = 1;
+      this.hotbar = [own[0] ?? "sword", "pick", "torch", ...own.slice(1), null, null, null, null, null, null, null].slice(0, 10);
+      this.say(`You are ${kindName(this.char)}. Your power is still asleep: its name comes to you at level ${REVEAL_LEVEL}.`);
+    }
     if (save) this.load(save);
+    this.restat();
+    this.inscribe();
     this.npcs = this.people();
   }
   biome(tx: number) { return biomeOf(this.realm, tx); }
 
   destroy() { void this.sfx.ac?.close().catch(() => undefined); }
   say(s: string) { this.log.unshift(s); if (this.log.length > 5) this.log.pop(); }
-  maxRei() { return 100 + (this.unlocked.has("bankai") ? 50 : 0) + (this.unlocked.has("final") ? 50 : 0); }
+  maxRei() { return this.st.rei + 100 + (this.unlocked.has("bankai") ? 50 : 0) + (this.unlocked.has("final") ? 50 : 0); }
 
   get(x: number, y: number) { if (x < 0 || y < 0 || x >= WW || y >= WH) return SEKKI; return this.tiles[y * WW + x] ?? AIR; }
+  get hpMax() { return this.maxHp + this.st.hp; }
+  /** Called for every block change, so a shared world can pass it on. */
+  onSet: ((x: number, y: number, t: number) => void) | null = null;
   set(x: number, y: number, t: number) {
+    if (this.onSet && x >= 0 && y >= 0 && x < WW && y < WH && this.tiles[y * WW + x] !== t) this.onSet(x, y, t);
     if (x < 0 || y < 0 || x >= WW || y >= WH) return;
     this.tiles[y * WW + x] = t;
     this.recalcTop(x);
@@ -650,49 +683,62 @@ export class Game {
     this.projs.push({ life: 1, friendly: true, color: "#fff", r: 6, pierce: true, hit: new Set(), explode: 0, home: false, shape: "orb", elemental: false, bomb: false, ...o });
   }
   mult() {
-    let m = 1;
+    let m = this.st.dmg;
     if (this.unlocked.has("shikai")) m *= 1.5;
-    if (this.bankai) m *= 2.5;
+    if (this.unlocked.has("schrift")) m *= 1.25;
+    if (this.bankai) m *= this.formMult();
     if (this.hollow > 0) m *= 1.6;
     for (const id of ["edge1", "edge2", "edge3"] as const) if (this.unlocked.has(id)) m *= 1.15;
     if (this.unlocked.has("edge4")) m *= 1.3;
     if (["lightning", "dark"].includes(this.z.element) && this.unlocked.has("shikai")) m *= 1.25;
+    if (this.swapT > 0) m *= 1.4; // a hybrid's resonance after changing between their two natures
     return m;
   }
+  /** Damage multiplier of the active transformation. Souls with several natures get less from each one. */
+  formMult() {
+    const f = formById(this.formId), n = this.char.races.length;
+    return f ? 1 + (f.mult - 1) * this.st.form * (n === 3 ? 0.72 : n === 2 ? 0.85 : 1) : 1;
+  }
+  /** Called when the local player damages an enemy, so a shared world can pass it on. */
+  onHit: ((e: Enemy, dmg: number) => void) | null = null;
   hurtEnemy(e: Enemy, dmg: number, kx: number, elemental: boolean, crit = false) {
-    e.hp -= dmg; e.hurt = 0.15; e.aggro = true; e.lost = 6;
+    if (e.kind === "fischer" && (e.state === 9 || this.cine)) return;
+    if (this.onHit) this.onHit(e, dmg); else e.hp -= dmg;
+    e.hurt = 0.15; e.aggro = true; e.lost = 6;
     const el = this.z.element;
     let kb = 180;
     if (elemental) {
       if (el === "wind") kb = 480;
       if (el === "fire" || el === "poison") e.dot = 3;
       if (el === "ice" || el === "earth") e.slow = 2.5;
-      if (el === "blood" || el === "water") this.p.hp = Math.min(this.maxHp, this.p.hp + dmg * 0.08);
+      if (el === "blood" || el === "water") this.p.hp = Math.min(this.hpMax, this.p.hp + dmg * 0.08);
     }
-    if (e.kind !== "menos" && !isBoss(e)) { e.vx = Math.sign(kx || 1) * kb; e.vy = -160; }
+    if (e.kind !== "menos" && !isBoss(e) && !this.onHit) { e.vx = Math.sign(kx || 1) * kb; e.vy = -160; }
     const ex = e.x + e.w / 2, ey = e.y + e.h / 2;
     this.burst(ex, ey, crit ? 12 : 6, elemental ? ELEMENT_COLOR[el] : "#e8e8e8", 220, 0.4);
     this.text(ex, e.y - 4, String(Math.round(dmg)), crit ? "#ffd23c" : "#ffffff");
     this.shake = Math.min(10, this.shake + (crit ? 4 : 1.5));
     this.sfx.play("hit");
   }
-  hurtPlayer(d: number, fromX: number) {
+  /** `tick` is for beams that burn steadily: it ignores the brief safety after a hit and does not throw the player. */
+  hurtPlayer(d: number, fromX: number, tick = false) {
     const p = this.p;
-    if (p.inv > 0 || p.dash > 0) return;
-    let m = this.unlocked.has("royal") ? 0.35 : this.unlocked.has("haori") ? 0.55 : this.unlocked.has("armor") ? 0.75 : 1;
+    if (p.dash > 0 || this.cine || (!tick && p.inv > 0)) return;
+    let m = this.st.taken * (p.aim ? 1 - this.st.aimGuard : 1);
+    m *= this.unlocked.has("royal") ? 0.35 : this.unlocked.has("haori") ? 0.55 : this.unlocked.has("armor") ? 0.75 : 1;
     if (this.hollow > 0) m *= 0.6;
     const dmg = Math.max(1, Math.round(d * m));
     p.hp -= dmg;
-    p.inv = 0.7; p.vx = Math.sign(p.x - fromX || 1) * 260; p.vy = -220;
+    if (!tick) { p.inv = 0.7; p.vx = Math.sign(p.x - fromX || 1) * 260; p.vy = -220; }
     this.burst(p.x + 6, p.y + 14, 10, "#c0102a", 200, 0.5);
     this.text(p.x + 6, p.y - 6, `-${dmg}`, "#ff5468");
     this.shake = Math.min(12, this.shake + 6); this.sfx.play("hurt");
     if (p.hp <= 0) {
       this.say("You fell... your soul reforms at the spawn point.");
-      p.hp = this.maxHp; p.rei = this.maxRei(); p.x = this.spawn.x; p.y = this.spawn.y; p.vx = p.vy = 0; p.inv = 2;
+      p.hp = this.hpMax; p.rei = this.maxRei(); this.hazards = []; p.x = this.spawn.x; p.y = this.spawn.y; p.vx = p.vy = 0; p.inv = 2;
       this.bankai = false; this.hollow = 0;
       const b = this.enemies.find(isBoss);
-      if (b) { this.enemies = this.enemies.filter((e) => !isBoss(e)); this.say(`The ${(b.boss ? bossById(b.boss)?.name : undefined) ?? "boss"} fades back into the dark.`); }
+      if (b && this.party <= 1) { this.enemies = this.enemies.filter((e) => !isBoss(e)); this.npcs = this.people(); this.say(`The ${(b.boss ? bossById(b.boss)?.name : undefined) ?? "boss"} fades back into the dark.`); }
     }
   }
   explode(x: number, y: number, rad: number, dmg: number, color: string, friendly: boolean) {
@@ -713,41 +759,58 @@ export class Game {
   useAbility(id: AbilityId) {
     if (!this.unlocked.has(id) || (this.cds[id] ?? 0) > 0) return;
     const p = this.p, a = this.aim(), el = this.z.element, col = ELEMENT_COLOR[el];
-    const pay = (c: number) => { if (this.hollow > 0) return true; if (p.rei < c) { this.say("Not enough reiatsu."); return false; } p.rei -= c; return true; };
+    const sp = this.st.spirit;
+    const pay = (c0: number) => { const c = c0 * this.st.cost * (this.unlocked.has("blend") ? 0.8 : 1); if (this.hollow > 0) return true; if (p.rei < c) { this.say("Not enough reiatsu."); return false; } p.rei -= c; return true; };
     const cx = p.x + p.w / 2, cy = p.y + 12, base = Math.atan2(a.dy, a.dx);
     if (id === "wave" && pay(25)) {
       const w = WAVE[el];
       for (let i = 0; i < w.n; i++) {
         const ang = base + (i - (w.n - 1) / 2) * w.spread;
-        this.shoot({ x: cx, y: cy, vx: Math.cos(ang) * w.speed, vy: Math.sin(ang) * w.speed, life: w.life, dmg: (w.n > 1 ? 40 / w.n : 28) * this.mult(), color: col, r: w.r * (this.bankai ? 1.5 : 1), explode: w.explode, home: w.home, shape: "wave", elemental: true });
+        this.shoot({ x: cx, y: cy, vx: Math.cos(ang) * w.speed, vy: Math.sin(ang) * w.speed, life: w.life, dmg: (w.n > 1 ? 40 / w.n : 28) * this.mult() * sp, color: col, r: w.r * (this.bankai ? 1.5 : 1), explode: w.explode, home: w.home, shape: "wave", elemental: true });
       }
       this.cds[id] = 0.8; p.face = Math.sign(a.dx) || 1; this.sfx.play("wave");
     } else if (id === "byakurai" && pay(15)) {
-      this.shoot({ x: cx, y: cy, vx: a.dx * 950, vy: a.dy * 950, life: 0.5, dmg: 20 * (this.bankai ? 1.5 : 1), color: "#cfeaff", r: 4, shape: "beam" });
+      this.shoot({ x: cx, y: cy, vx: a.dx * 950, vy: a.dy * 950, life: 0.5, dmg: 20 * sp * (this.bankai ? 1.5 : 1), color: "#cfeaff", r: 4, shape: "beam" });
       this.cds[id] = 0.5; this.sfx.play("wave");
     } else if (id === "shakkaho" && pay(22)) {
-      this.shoot({ x: cx, y: cy, vx: a.dx * 430, vy: a.dy * 430, life: 1.6, dmg: 38 * (this.bankai ? 1.5 : 1), color: "#ff3b3b", r: 9, pierce: false, explode: 62 });
+      this.shoot({ x: cx, y: cy, vx: a.dx * 430, vy: a.dy * 430, life: 1.6, dmg: 38 * sp * (this.bankai ? 1.5 : 1), color: "#ff3b3b", r: 9, pierce: false, explode: 62 });
       this.cds[id] = 1.2; this.sfx.play("wave");
     } else if (id === "rikujo" && pay(20)) {
       let n = 0;
       for (const e of this.enemies) if (Math.hypot(e.x + e.w / 2 - a.wx, e.y + e.h / 2 - a.wy) < 100 + e.w / 2) { e.bind = isBoss(e) ? 1.5 : e.kind === "menos" ? 2.5 : 4.5; n++; this.burst(e.x + e.w / 2, e.y + e.h / 2, 10, "#ffe680", 160, 0.5, 3, 0); }
       this.cds[id] = n ? 7 : 1; this.say(n ? "Bakudo #61: Rikujokoro!" : "No enemy near your cursor."); if (n) this.sfx.play("heal");
     } else if (id === "shunpo" && pay(12)) {
-      p.vx = a.dx * 1100; p.vy = a.dy * 1100; p.dash = 0.15; this.cds[id] = 0.6; this.sfx.play("jump");
+      p.vx = a.dx * 1100; p.vy = a.dy * 1100; p.dash = 0.15; this.cds[id] = 0.6 * this.st.dodgeCd; this.sfx.play("jump");
     } else if (id === "kaido" && pay(40)) {
-      p.hp = Math.min(this.maxHp, p.hp + 40); this.cds[id] = 6; this.text(cx, p.y - 6, "+40", "#7dffa0"); this.sfx.play("heal");
+      p.hp = Math.min(this.hpMax, p.hp + 40); this.cds[id] = 6; this.text(cx, p.y - 6, "+40", "#7dffa0"); this.sfx.play("heal");
       for (let i = 0; i < 24; i++) this.parts.push({ x: cx + (Math.random() - 0.5) * 20, y: cy + 10, vx: 0, vy: -40 - Math.random() * 120, life: 0.8, color: "#7dffa0", s: 3, g: 0 });
     } else if (id === "bankai") {
-      if (this.bankai) { this.bankai = false; this.cds[id] = 3; this.say("Bankai sealed."); }
-      else if (pay(30)) {
-        this.bankai = true; this.cds[id] = 1; this.say(`BANKAI! ${this.z.blade} unleashed!`);
-        this.burst(cx, cy, 80, col, 420, 0.9, 4, 0); this.shake = 14; this.flash = 0.5; this.hitstop = 0.25; this.sfx.play("big");
-        for (const e of this.enemies) if (!isBoss(e) && Math.hypot(e.x - p.x, e.y - p.y) < 160) { e.vx = Math.sign(e.x - p.x || 1) * 500; e.vy = -250; }
-      }
+      this.transform();
+    } else if (id === "cero" && pay(22)) {
+      // a Hollow's Cero: plain red until Resurrección, when it takes the shape of their own power
+      const res = this.bankai && (this.formId === "res" || this.formId === "segunda"), hp = this.power("hollow"), w = WAVE[hp?.element ?? el];
+      if (res) for (let i = 0; i < w.n; i++) { const ang = base + (i - (w.n - 1) / 2) * w.spread; this.shoot({ x: cx, y: cy, vx: Math.cos(ang) * w.speed * 1.2, vy: Math.sin(ang) * w.speed * 1.2, life: w.life, dmg: (w.n > 1 ? 60 / w.n : 44) * this.mult() * sp, color: ELEMENT_COLOR[hp?.element ?? el], r: w.r * 1.3, explode: w.explode, home: w.home, shape: "orb", elemental: true }); }
+      else this.shoot({ x: cx, y: cy, vx: a.dx * 700, vy: a.dy * 700, life: 1.1, dmg: 30 * this.mult() * sp, color: "#ff2347", r: 10, shape: "orb" });
+      this.cds[id] = 1; p.face = Math.sign(a.dx) || 1; this.sfx.play("cero"); this.shake = Math.min(10, this.shake + 4);
+    } else if (id === "lanza") {
+      if (!(this.bankai && this.formId === "segunda")) { this.say("The Lanza only forms in Segunda Etapa."); return; }
+      if (!pay(60)) return;
+      this.shoot({ x: cx, y: cy, vx: a.dx * 900, vy: a.dy * 900, life: 1.4, dmg: 150 * this.mult() * sp, color: "#39ff8a", r: 9, pierce: false, explode: 110, shape: "beam", elemental: true });
+      this.cds[id] = 14; this.shake = 14; this.flash = 0.4; this.say("Lanza del Relámpago!"); this.sfx.play("big");
+    } else if (id === "regen") {
+      if (!(this.bankai && this.formId === "voll")) { this.say("Licht Regen needs the wings of Vollständig."); return; }
+      if (!pay(35)) return;
+      for (let i = 0; i < 12; i++) this.shoot({ x: a.wx + (i - 5.5) * 14 + (Math.random() - 0.5) * 10, y: a.wy - 260 - Math.random() * 60, vx: (Math.random() - 0.5) * 40, vy: 640, life: 0.9, dmg: 14 * this.mult() * sp, color: "#8fd8ff", r: 4, pierce: false, thru: true, shape: "arrow", elemental: this.unlocked.has("schrift"), wt: "bow" });
+      this.cds[id] = 6; this.say("Licht Regen!"); this.sfx.play("wave");
+    } else if (id === "sstrike" && pay(50)) {
+      // the Schrift itself: three volleys in the shape of the player's letter
+      const qp = this.power("quincy"), qe = qp?.element ?? el, w = WAVE[qe], n = w.n * 3;
+      for (let i = 0; i < n; i++) { const ang = base + (i - (n - 1) / 2) * Math.max(0.09, w.spread * 0.6); this.shoot({ x: cx, y: cy, vx: Math.cos(ang) * w.speed, vy: Math.sin(ang) * w.speed, life: w.life * 1.2, dmg: 150 / n * this.mult() * sp, color: ELEMENT_COLOR[qe], r: w.r, explode: w.explode, home: w.home, shape: "wave", elemental: true, wt: "bow" }); }
+      this.cds[id] = 12; this.shake = 12; this.flash = 0.4; this.say(`${qp?.name ?? "Schrift"}: ${qp?.technique ?? "release"}!`); this.sfx.play("big");
     } else if (id === "hollow") {
       this.hollow = 15; this.cds[id] = 45; this.say("Your inner Hollow takes over!"); this.burst(cx, cy, 50, "#1a0005", 300, 0.8, 5, 0); this.burst(cx, cy, 20, "#ff2347", 300, 0.6, 3, 0); this.shake = 10; this.sfx.play("cero");
     } else if (id === "final" && pay(80)) {
-      this.shoot({ x: cx, y: cy, vx: a.dx * 760, vy: a.dy * 760, life: 1.6, dmg: 160 * this.mult(), color: col, r: 60, shape: "wave", elemental: true });
+      this.shoot({ x: cx, y: cy, vx: a.dx * 760, vy: a.dy * 760, life: 1.6, dmg: 160 * this.mult() * sp, color: col, r: 60, shape: "wave", elemental: true });
       this.cds[id] = 20; this.shake = 16; this.flash = 0.7; this.hitstop = 0.3; this.say(`FINAL ${this.z.technique.toUpperCase()}!`); this.sfx.play("big");
       p.vx -= a.dx * 300; p.vy -= a.dy * 200;
     }
@@ -756,15 +819,19 @@ export class Game {
   craft(rc: Recipe, times = 1) {
     if (rc.needs && !holds(this.story, rc.needs)) return this.say(`Not yet. First: ${condText(rc.needs)}.`);
     if (rc.station && !this.nearStation(rc.station)) return this.say(`Stand near a ${STATION_NAME[rc.station]}.`);
-    const isTool = !!rc.item && !!TOOLS[rc.item.item];
-    if (rc.item && isTool && this.inv[rc.item.item] > 0) return this.say("You already have that tool.");
+    const isTool = !!rc.item && (!!TOOLS[rc.item.item] || !!WEAPONS[rc.item.item]);
+    if (rc.item && isTool && this.inv[rc.item.item] > 0) return this.say("You already have one of those.");
     if (rc.requires && !this.unlocked.has(rc.requires)) return;
     if (rc.ability && this.unlocked.has(rc.ability)) return;
     const cost = Object.entries(rc.cost) as [Item, number][];
     let made = 0;
     for (let i = 0; i < (rc.ability || isTool ? 1 : times); i++) {
       if (cost.some(([k, v]) => this.inv[k] < v)) break;
-      for (const [k, v] of cost) this.inv[k] -= v;
+      for (const [k, v] of cost) {
+        this.inv[k] -= v;
+        // an upgraded weapon takes the old one's place on the hotbar
+        if (rc.item && WEAPONS[k] && this.inv[k] <= 0) { const at = this.hotbar.indexOf(k); if (at >= 0) this.hotbar[at] = this.hotbar.includes(rc.item.item) ? null : rc.item.item; }
+      }
       if (rc.item) this.give(rc.item.item, rc.item.n);
       made++;
     }
@@ -788,7 +855,7 @@ export class Game {
     for (let ty = cy - 2; ty <= cy + 2; ty++) for (let tx = cx - 2; tx <= cx + 2; tx++) {
       if (Math.hypot(tx - cx, ty - cy) > 2.3 || tx < 0 || ty < 0 || tx >= WW || ty >= WH - 2) continue;
       const t = this.get(tx, ty);
-      if (t !== AIR && t !== SEKKI && t !== SHRINE && t !== HEART && t !== CHEST && t !== TABLET && t !== GARGANTA && t !== SENKAIMON && t !== RELIC) this.breakTile(tx, ty, t);
+      if (t !== AIR && t !== SEKKI && t !== SHRINE && t !== HEART && t !== CHEST && t !== TABLET && t !== GARGANTA && t !== SENKAIMON && t !== RELIC && t !== CHESTBOX) this.breakTile(tx, ty, t);
     }
   }
   isNight() { return this.realm === "hueco" || this.time > 0.75 || this.time < 0.25; }
@@ -801,7 +868,7 @@ export class Game {
     this.inv[item] += n;
     const ex = this.pickups.find((q) => q.item === item);
     if (ex) { ex.n += n; ex.t = 2.5; } else { this.pickups.unshift({ item, n, t: 2.5 }); if (this.pickups.length > 6) this.pickups.pop(); }
-    if ((PLACE[item] !== undefined || TOOLS[item] || item === "bait" || item === "horn" || item === "elixir" || item === "candy" || item === "bomb") && !this.hotbar.includes(item)) { const i = this.hotbar.indexOf(null); if (i >= 0) this.hotbar[i] = item; }
+    if ((PLACE[item] !== undefined || TOOLS[item] || WEAPONS[item] || item === "beacon" || item === "respec" || item === "bait" || item === "horn" || item === "elixir" || item === "candy" || item === "bomb") && !this.hotbar.includes(item)) { const i = this.hotbar.indexOf(null); if (i >= 0) this.hotbar[i] = item; }
   }
   assign(i: number, s: Slot | null) {
     if (i < 0 || i >= this.hotbar.length) return;
@@ -820,6 +887,9 @@ export class Game {
     if (note && (note.t -= dt) <= 0) this.notes.shift();
     if (this.hitstop > 0) { this.hitstop -= dt; return; }
     const p = this.p, k = this.keys;
+    if (this.morph && (this.morph.t -= dt) <= 0) this.morph = null;
+    this.swapT = Math.max(0, this.swapT - dt);
+    if (this.cine && (this.cine.t -= dt) <= 0) this.endCine();
     const prev = this.time;
     this.time = (this.time + dt / 600) % 1;
     if (prev < 0.25 && this.time >= 0.25) { this.day++; if (this.invasion) { this.invasion = false; this.say("The Hollow Invasion is over."); } this.say(`Day ${this.day} dawns.`); }
@@ -831,11 +901,18 @@ export class Game {
     p.inv = Math.max(0, p.inv - dt); p.dash = Math.max(0, p.dash - dt); p.comboT = Math.max(0, p.comboT - dt);
     if (this.hollow > 0) this.hollow = Math.max(0, this.hollow - dt);
     const maxRei = this.maxRei();
-    if (this.bankai) { p.rei -= 4 * dt; if (p.rei <= 0) { p.rei = 0; this.bankai = false; this.say("Out of reiatsu: Bankai fades."); } }
-    else p.rei = Math.min(maxRei, p.rei + 7 * (this.unlocked.has("haori") ? 1.5 : 1) * dt);
-    p.hp = Math.min(this.maxHp, p.hp + ((this.unlocked.has("charm") ? 2 : 0.8) + (this.warm ? 2.5 : 0)) * dt);
-
-    const speed = this.bankai ? 260 : 190;
+    const form = this.bankai ? formById(this.formId) : undefined;
+    if (this.bankai) { p.rei -= (this.formId === "true" ? 2.5 : this.formId === "segunda" || this.formId === "voll" ? 5 : 4) * this.st.drain * dt; if (p.rei <= 0) { p.rei = 0; this.bankai = false; this.say(`Out of reiatsu: ${form?.name ?? "Bankai"} fades.`); } }
+    else p.rei = Math.min(maxRei, p.rei + 7 * (this.unlocked.has("haori") ? 1.5 : 1) * this.st.reiRegen * dt);
+    p.hp = Math.min(this.hpMax, p.hp + ((this.unlocked.has("charm") ? 2 : 0.8) + (this.warm ? 2.5 : 0) + this.st.hpRegen + (form?.race === "hollow" ? 1.5 : 0)) * dt);
+    const held = this.hotbar[this.sel] ?? null, heldW = weaponOf(held);
+    // a soul with two natures hits harder for a moment after changing between them
+    if (heldW?.race && heldW.race !== this.lastRace) { if (this.lastRace && this.char.races.length > 1 && this.char.races.includes(heldW.race)) { this.swapT = 3; this.text(p.x + 6, p.y - 10, "Resonance", "#ffd23c"); } this.lastRace = heldW.race; }
+    const moving = k.has("a") || k.has("d") || k.has("arrowleft") || k.has("arrowright");
+    const sprint = k.has("shift") && moving && p.stam > 0 && !p.aim;
+    if (sprint) { p.stam = Math.max(0, p.stam - 22 * dt); p.stamT = 0.6; }
+    else if ((p.stamT -= dt) <= 0) p.stam = Math.min(this.st.stamina, p.stam + this.st.stamRegen * dt);
+    const speed = (this.bankai ? 260 : 190) * this.st.speed * (sprint ? 1.45 : 1) * (p.aim ? 0.45 : 1) * (heldW?.perk === "swift" ? 1.08 : 1);
     let dir = 0;
     if (k.has("a") || k.has("arrowleft")) dir -= 1;
     if (k.has("d") || k.has("arrowright")) dir += 1;
@@ -844,11 +921,12 @@ export class Game {
       p.vx += (dir * speed - p.vx) * Math.min(1, dt * (p.ground ? 14 : 6));
       if (dir && p.swing <= 0) p.face = dir;
       if (jump && p.ground) { p.vy = this.bankai ? -520 : -470; this.sfx.play("jump"); }
-      else if (jump && !this.jumpHeld && !p.ground && p.jumps > 0) {
+      else if (jump && !this.jumpHeld && !p.ground && (p.jumps > 0 || this.winged())) {
         p.jumps--; p.vy = -430; this.sfx.play("jump");
         for (let i = -3; i <= 3; i++) this.parts.push({ x: p.x + 6 + i * 4, y: p.y + 29, vx: i * 12, vy: 10, life: 0.35, color: ELEMENT_COLOR[this.z.element], s: 3, g: 0 });
       }
       if (!jump && p.vy < -200) p.vy = -200;
+      if (jump && this.winged() && p.vy > 70) p.vy = 70; // wings: hold jump to glide
       p.vy = Math.min(p.vy + 1500 * dt, 900);
     } else {
       this.ghosts.push({ x: p.x, y: p.y, face: p.face, life: 0.3 });
@@ -880,26 +958,32 @@ export class Game {
     // use item
     const a = this.aim();
     const slot = this.hotbar[this.sel] ?? null;
-    const click = this.mouse.down && !this.prevDown;
+    const click = this.mouse.down && !this.prevDown, released = !this.mouse.down && this.prevDown;
     this.prevDown = this.mouse.down;
+    if (this.mouse.right && !this.prevRight) this.rightClick();
+    this.prevRight = this.mouse.right;
+    const wpn = weaponOf(slot);
+    if (wpn?.type === "bow" && slot) this.useBow(wpn, slot, dt, click, released); else { p.aim = false; p.charge = 0; }
     if (p.swing > 0) p.swing -= dt;
     const shikai = this.unlocked.has("shikai");
     if (this.mouse.down && slot) {
-      if (slot === "sword") {
-        if (p.swing <= 0) {
+      if (wpn) {
+        if (wpn.type !== "bow" && p.swing <= 0) {
           p.combo = p.comboT > 0 ? (p.combo + 1) % 3 : 0;
-          const dur = (p.combo === 2 ? 0.34 : 0.24) * (this.bankai ? 0.75 : 1);
+          const dur = (p.combo === 2 ? 1.4 : 1) / (wpn.speed * this.st.atkSpeed) * (this.bankai ? 0.75 : 1);
           p.swing = p.swingDur = dur; p.swingA = Math.atan2(a.dy, a.dx); p.swingDir = p.combo === 1 ? -1 : 1;
           p.swingHit = new Set(); p.face = Math.sign(a.dx) || 1; p.comboT = dur + 0.4; this.sfx.play("swing");
           if (p.combo === 2) {
             p.vx += a.dx * 240;
-            if (shikai) this.shoot({ x: p.x + 6, y: p.y + 12, vx: a.dx * 430, vy: a.dy * 430, life: 0.35, dmg: 9 * this.mult(), color: ELEMENT_COLOR[this.z.element], r: 9, shape: "wave", elemental: true });
+            if (this.imbued(slot)) this.shoot({ x: p.x + 6, y: p.y + 12, vx: a.dx * 430, vy: a.dy * 430, life: 0.35, dmg: 9 * this.mult() * this.st.spirit, color: ELEMENT_COLOR[this.z.element], r: 9, shape: "wave", elemental: true });
           }
+          // True Bankai: every swing throws the blade's element
+          if (this.bankai && this.formId === "true" && slot === "sword" && p.combo !== 2) this.shoot({ x: p.x + 6, y: p.y + 12, vx: a.dx * 520, vy: a.dy * 520, life: 0.5, dmg: 14 * this.mult() * this.st.spirit, color: ELEMENT_COLOR[this.z.element], r: 11, shape: "wave", elemental: true });
         }
       } else if (slot === "elixir" || slot === "candy") {
         if (click && this.inv[slot] > 0 && (this.cds["potion"] ?? 0) <= 0) {
           this.inv[slot]--; this.cds["potion"] = slot === "elixir" ? 8 : 4; this.sfx.play("heal");
-          if (slot === "elixir") { p.hp = Math.min(this.maxHp, p.hp + 60); this.text(p.x + 6, p.y - 6, "+60", "#ff7aa5"); }
+          if (slot === "elixir") { p.hp = Math.min(this.hpMax, p.hp + 60); this.text(p.x + 6, p.y - 6, "+60", "#ff7aa5"); }
           else { p.rei = maxRei; this.text(p.x + 6, p.y - 6, "reiatsu full", "#7dffa0"); }
           this.burst(p.x + 6, p.y + 12, 16, ITEM_COLOR[slot], 140, 0.6, 3, -80);
         }
@@ -908,7 +992,9 @@ export class Game {
           this.inv.bomb--; this.cds["bomb"] = 0.6; this.sfx.play("swing");
           this.shoot({ x: p.x + 6, y: p.y + 8, vx: a.dx * 380, vy: a.dy * 380 - 80, life: 1.6, dmg: 40, color: "#ffb02b", r: 5, pierce: false, explode: 56, bomb: true });
         }
-      } else if (slot === "bait" || slot === "horn") {
+      } else if (slot === "respec") {
+        if (click && this.inv.respec > 0) this.useRespec();
+      } else if (slot === "bait" || slot === "horn" || slot === "beacon") {
         if (click && this.inv[slot] > 0) this.summon(slot);
       } else {
         const tx = Math.floor(a.wx / TS), ty = Math.floor(a.wy / TS);
@@ -943,8 +1029,9 @@ export class Game {
     if (!this.mouse.down || !toolOf(slot)) this.mine.p = Math.max(0, this.mine.p - dt * 2);
 
     // sword hits
-    if (p.swing > 0) {
-      const reach = (shikai ? 54 : 40) * (this.bankai ? 1.3 : 1) * (this.z.element === "light" ? 1.2 : 1) * (p.combo === 2 ? 1.25 : 1);
+    if (p.swing > 0 && wpn) {
+      const imbued = this.imbued(slot), ml = 1 + masteryLevel(this.rpg.mastery[wpn.type]) * 0.02;
+      const reach = (wpn.range + (slot === "sword" && shikai ? 14 : 0)) * (this.bankai ? 1.3 : 1) * (this.z.element === "light" ? 1.2 : 1) * (p.combo === 2 ? 1.25 : 1);
       const cx = p.x + p.w / 2, cy = p.y + 12;
       for (const e of this.enemies) {
         if (p.swingHit.has(e)) continue;
@@ -954,8 +1041,14 @@ export class Game {
         const ea = Math.atan2(e.y + e.h / 2 - cy, e.x + e.w / 2 - cx) - p.swingA;
         if (d > 16 && Math.abs(Math.atan2(Math.sin(ea), Math.cos(ea))) > 1.5) continue;
         p.swingHit.add(e);
-        const crit = Math.random() < 0.1;
-        this.hurtEnemy(e, 12 * this.mult() * (p.combo === 2 ? 1.8 : 1) * (0.85 + Math.random() * 0.3) * (crit ? 2 : 1), Math.cos(p.swingA), shikai, crit);
+        const crit = Math.random() < this.st.crit + (this.unlocked.has("lurecharm") ? 0.08 : 0);
+        const dealt = wpn.dmg * this.mult() * this.st.melee * ml * (p.combo === 2 ? 1.8 + this.st.finisher : 1) * (0.85 + Math.random() * 0.3) * (crit ? 2 : 1);
+        this.hurtEnemy(e, dealt, Math.cos(p.swingA), imbued, crit);
+        this.rpg.mastery[wpn.type] = (this.rpg.mastery[wpn.type] ?? 0) + 1;
+        if (wpn.perk === "leech") p.hp = Math.min(this.hpMax, p.hp + dealt * 0.06);
+        else if (wpn.perk === "bleed") e.dot = 3;
+        else if (wpn.perk === "chill") e.slow = 2;
+        else if (wpn.perk === "drain") p.rei = Math.min(maxRei, p.rei + 3);
         if (p.combo === 2 || crit) this.hitstop = 0.05;
       }
     }
@@ -968,6 +1061,7 @@ export class Game {
         if (best) { const sp = Math.hypot(pr.vx, pr.vy), dx = best.x + best.w / 2 - pr.x, dy = best.y + best.h / 2 - pr.y, l = Math.hypot(dx, dy) || 1; pr.vx += (dx / l * sp - pr.vx) * Math.min(1, dt * 7); pr.vy += (dy / l * sp - pr.vy) * Math.min(1, dt * 7); }
       }
       if (pr.bomb) pr.vy += 700 * dt;
+      if (pr.grav) pr.vy += pr.grav * dt;
       pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
       if (!pr.pierce && this.solid(Math.floor(pr.x / TS), Math.floor(pr.y / TS))) {
         pr.life = 0;
@@ -979,17 +1073,19 @@ export class Game {
           if (pr.hit.has(e)) continue;
           if (pr.x + pr.r > e.x && pr.x - pr.r < e.x + e.w && pr.y + pr.r > e.y && pr.y - pr.r < e.y + e.h) {
             pr.hit.add(e);
+            if (pr.wt) this.rpg.mastery[pr.wt] = (this.rpg.mastery[pr.wt] ?? 0) + 1;
             if (pr.explode) { this.explode(pr.x, pr.y, pr.explode, pr.dmg, pr.color, true); if (pr.bomb) this.blast(pr.x, pr.y); pr.life = 0; break; }
             this.hurtEnemy(e, pr.dmg, pr.vx, pr.elemental);
-            if (!pr.pierce || pr.home) { pr.life = 0; break; }
+            if ((!pr.pierce && !pr.thru) || pr.home) { pr.life = 0; break; }
           }
         }
         if (Math.random() < 0.8) this.parts.push({ x: pr.x + (Math.random() - 0.5) * pr.r, y: pr.y + (Math.random() - 0.5) * pr.r, vx: (Math.random() - 0.5) * 60, vy: (Math.random() - 0.5) * 60, life: 0.35, color: pr.color, s: 3, g: 0 });
-      } else if (pr.x + pr.r * 0.6 > p.x && pr.x - pr.r * 0.6 < p.x + p.w && pr.y + pr.r * 0.6 > p.y && pr.y - pr.r * 0.6 < p.y + p.h) { this.hurtPlayer(pr.dmg, pr.x - pr.vx); pr.life = 0; }
+      } else if (pr.x + pr.r * 0.6 > p.x && pr.x - pr.r * 0.6 < p.x + p.w && pr.y + (pr.tall ?? pr.r * 0.6) > p.y && pr.y - (pr.tall ?? pr.r * 0.6) < p.y + p.h) { this.hurtPlayer(pr.dmg, pr.x - pr.vx); if (!pr.tall) pr.life = 0; }
     }
     this.projs = this.projs.filter((x) => x.life > 0);
 
-    this.updateEnemies(dt);
+    if (!this.guest) this.updateEnemies(dt); else this.guestEnemies(dt);
+    this.updateHazards(dt);
 
     // spawning
     this.spawnT -= dt;
@@ -1001,7 +1097,7 @@ export class Game {
       const safe = !under && !!this.safe && ptx > this.safe[0] && ptx < this.safe[1];
       const cap = boss ? 2 : this.invasion && !under ? 12 : night || under || desert ? 7 : 3;
       const chance = this.invasion && !under ? 0.9 : night ? 0.55 : under || desert ? 0.38 : 0.12;
-      if (!safe && this.enemies.length < cap && this.r() < chance) this.spawnEnemy(night, under, desert, depth, boss);
+      if (!safe && !this.guest && this.enemies.length < cap && this.r() < chance) this.spawnEnemy(night, under, desert, depth, boss);
     }
 
     // drops
@@ -1034,15 +1130,23 @@ export class Game {
     this.amb.tick(this.sfx.ac, this.scene(), this.sfx.muted, dt);
   }
   jumpHeld = false;
+  prevRight = false;
+  /** In a shared world a guest does not run the enemies: the host does, and sends them over. */
+  guest = false;
 
   breakTile(tx: number, ty: number, t: number) {
+    if (t === CHESTBOX) { // a chest with something in it stays where it is, so nothing is lost or copied
+      const key = `${this.realm}:${ty * WW + tx}`, ch = this.chests[key];
+      if (ch && Object.values(ch.items).some((n) => (n ?? 0) > 0)) { this.mine = { x: -1, y: -1, p: 0 }; if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 2; this.say("Empty the chest before breaking it."); } return; }
+      delete this.chests[key];
+    }
     this.set(tx, ty, AIR);
     this.mine = { x: -1, y: -1, p: 0 };
     this.sfx.play("break");
     const px = tx * TS + 8, py = ty * TS + 8;
     this.burst(px, py, 6, TILE_COLOR[t] ?? "#ccc", 110, 0.4, 2, 400);
     if (t === HEART) {
-      if (this.maxHp < 200) { this.maxHp += 20; this.p.hp = Math.min(this.maxHp, this.p.hp + 20); this.say(`A Soul Heart! Max life is now ${this.maxHp}.`); this.text(px, py - 8, "+20 max life", "#ff7aa5"); }
+      if (this.maxHp < 200) { this.maxHp += 20; this.p.hp = Math.min(this.hpMax, this.p.hp + 20); this.say(`A Soul Heart! Max life is now ${this.maxHp}.`); this.text(px, py - 8, "+20 max life", "#ff7aa5"); }
       else this.drops.push({ x: px, y: py, vy: -100, item: "crystal", n: 3 });
       this.burst(px, py, 24, "#ff5d8f", 200, 0.7, 3, 0); this.sfx.play("heal");
       return;
@@ -1078,8 +1182,10 @@ export class Game {
   }
 
   updateEnemies(dt: number) {
-    const p = this.p;
+    if (this.cine) return; // the fight holds its breath while Grand Fischer tears off his mask
+    const me = this.p;
     for (const e of this.enemies) {
+      const p = this.targetOf(e);
       e.t += dt; e.cd -= dt; e.hurt -= dt; e.slow -= dt;
       if (e.dot > 0) { e.dot -= dt; e.hp -= 6 * dt; if (Math.random() < dt * 6) this.parts.push({ x: e.x + Math.random() * e.w, y: e.y + Math.random() * e.h, vx: 0, vy: -40, life: 0.4, color: ELEMENT_COLOR[this.z.element], s: 2, g: 0 }); }
       const sm = e.slow > 0 ? 0.45 : 1;
@@ -1144,7 +1250,7 @@ export class Game {
           if (Math.abs(dx) > 50) e.x += Math.sign(dx) * (A["speed"] ?? 24) * (rage ? 1.6 : 1) * sm * dt;
           if (e.st <= 0) {
             const roll = this.r(), far = Math.abs(dx) > 150;
-            e.state = roll < (far ? 0.65 : 0.35) ? 1 : roll < (far ? 0.8 : 0.8) ? 3 : 5;
+            e.state = roll < (far ? 0.65 : 0.35) ? 1 : roll < 0.8 || !(A["summons"] ?? 0) ? 3 : 5;
             e.st = e.state === 1 ? (A["ceroCharge"] ?? 1.5) : e.state === 3 ? 0.9 : 1;
             if (e.state === 1) this.sfx.play("cero");
           }
@@ -1154,12 +1260,21 @@ export class Game {
         } else if (e.state === 2) { // firing: the beam holds its line, or sweeps after the player once enraged
           const cur = e.aim ?? want;
           if (rage) e.aim = cur + Math.max(-1, Math.min(1, Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * 4)) * dt * 0.8;
-          if (e.cd <= 0) { e.cd = 0.045; const ang = e.aim ?? want; this.shoot({ x: mx, y: my, vx: Math.cos(ang) * 760, vy: Math.sin(ang) * 760, life: 1.3, dmg: A["ceroDmg"] ?? 30, friendly: false, color: "#ff1d3d", r: 13 }); }
+          // the Cero is one steady beam: it burns anyone inside it once every `ceroTick` seconds
+          const ang = e.aim ?? want, ca = Math.cos(ang), sa = Math.sin(ang);
+          e.tick = (e.tick ?? 0) - dt;
+          if (e.tick <= 0) {
+            let any = false;
+            for (const t of this.everyone()) { const rx = t.x + 6 - mx, ry = t.y + 14 - my, along = rx * ca + ry * sa; if (along > 0 && along < 900 && Math.abs(ry * ca - rx * sa) < 22) { this.strike(t, A["ceroDmg"] ?? 8, mx, true); any = true; } }
+            if (any) e.tick = A["ceroTick"] ?? 0.5;
+          }
+          if (Math.random() < dt * 40) { const d = Math.random() * 600; this.parts.push({ x: mx + ca * d, y: my + sa * d, vx: (Math.random() - 0.5) * 80, vy: (Math.random() - 0.5) * 80, life: 0.4, color: "#ff5468", s: 3, g: 0 }); }
           if (e.st <= 0) { e.state = 0; e.st = rest; }
         } else if (e.state === 3) { // raising a foot, then a shockwave along the ground both ways
           if (e.st <= 0) {
             this.shake = 14; this.sfx.play("boom");
             const fy = e.y + e.h - 12;
+            for (const t of this.everyone()) if (Math.abs(t.x + 6 - (e.x + e.w / 2)) < 64 && t.y + t.h > e.y + e.h - 56) this.strike(t, A["stompDmg"] ?? 15, e.x + e.w / 2);
             for (const sd of [-1, 1]) this.shoot({ x: e.x + e.w / 2 + sd * 30, y: fy, vx: sd * 310, vy: 0, life: 1.7, dmg: A["stompDmg"] ?? 24, friendly: false, color: "#d8d2c0", r: 11, shape: "wave" });
             this.burst(e.x + e.w / 2, e.y + e.h, 30, "#cfc9b8", 260, 0.7, 3, 300);
             e.state = 0; e.st = rest;
@@ -1169,6 +1284,10 @@ export class Game {
           for (let i = 0; i < n; i++) { const fl = this.mkEnemy("flyer", e.x + e.w / 2 + (i - (n - 1) / 2) * 70, e.y + 30, true); fl.vy = -120; }
           this.sfx.play("cero"); this.shake = 8; e.state = 0; e.st = rest;
         }
+      } else if (e.kind === "kyoru") {
+        this.kyoru(e, p, dt, sm);
+      } else if (e.kind === "fischer") {
+        this.fischer(e, p, dt, sm);
       } else {
         const rage = e.hp < e.max / 2;
         e.st -= dt;
@@ -1201,31 +1320,44 @@ export class Game {
         e.y = Math.min(e.y, (WH - 8) * TS);
       }
       const hitTop = e.kind === "grande" ? e.y + e.h - 46 : e.y; // only the giant's feet crush
-      if (!(e.kind === "grande" && e.state === 9) && p.x < e.x + e.w && p.x + p.w > e.x && p.y < e.y + e.h && p.y + p.h > hitTop)
-        this.hurtPlayer(((e.boss ? bossById(e.boss)?.dmg : undefined) ?? KIND[e.kind].dmg) * (e.kind === "boss" && e.state === 2 ? 1.3 : 1), e.x + e.w / 2);
+      const touch = ((e.boss ? bossById(e.boss)?.dmg : undefined) ?? KIND[e.kind].dmg) * (e.kind === "boss" && e.state === 2 ? 1.3 : 1);
+      if (touch > 0 && !(e.kind === "grande" && e.state === 9)) for (const t of this.everyone()) if (t.x < e.x + e.w && t.x + t.w > e.x && t.y < e.y + e.h && t.y + t.h > hitTop) this.strike(t, touch, e.x + e.w / 2);
     }
     for (const e of this.enemies) if (e.hp <= 0) {
-      const ex = e.x + e.w / 2, ey = e.y + e.h / 2;
-      this.burst(ex, ey, isBoss(e) ? 120 : 26, "#ffffff", 320, 0.8, 4, 0); this.burst(ex, ey, 14, "#16161a", 260, 0.7, 4);
-      this.sfx.play("kill");
-      const drop = (item: Item, n: number) => this.drops.push({ x: ex + (Math.random() - 0.5) * 16, y: ey, vy: -180, item, n });
-      this.onKill(e);
-      if (isBoss(e)) {
-        const b = e.boss ? bossById(e.boss) : undefined;
-        for (const [it, n] of b?.drops ?? []) drop(it, n);
-        this.say(b?.defeat ?? "It is purified."); this.shake = 16; this.flash = 0.8; this.hitstop = 0.4; this.sfx.play("big");
-        if (b) this.bossDown(b);
-      } else if (e.kind === "menos") { drop("core", 1); drop("mask", 6); this.say("A Menos was purified!"); this.shake = 12; }
-      else if (e.kind === "adjuchas" || e.kind === "brute") { drop("mask", 3); if (this.r() < 0.4) drop(e.kind === "adjuchas" ? "moon" : "crystal", 1); }
-      else if (e.kind === "leaper" || e.kind === "caster") { drop("mask", 2 + Math.floor(this.r() * 2)); if (this.r() < 0.3) drop("shard", 2); }
-      else if (this.r() < 0.75) drop("mask", 1 + Math.floor(this.r() * 2));
+      if (e.kind === "fischer" && (e.ph ?? 1) < 2) { this.startCine(e); continue; }
+      this.onDeath?.(e);
+      this.reward(e);
     }
-    this.enemies = this.enemies.filter((e) => e.hp > 0 && (isBoss(e) || Math.abs(e.x - p.x) < 1600));
+    this.enemies = this.enemies.filter((e) => e.hp > 0 && (isBoss(e) || this.everyone().some((t) => Math.abs(e.x - t.x) < 1600)));
   }
+  /** Called on the host when an enemy dies, so everyone in a shared world gets their own reward. */
+  onDeath: ((e: Enemy) => void) | null = null;
+  /** What this player gets when an enemy falls: its drops, experience, quest progress and, for a boss, the story moving on. */
+  reward(e: Pick<Enemy, "kind" | "max" | "x" | "y" | "w" | "h" | "boss">) {
+    const ex = e.x + e.w / 2, ey = e.y + e.h / 2;
+    this.burst(ex, ey, isBoss(e) ? 120 : 26, "#ffffff", 320, 0.8, 4, 0); this.burst(ex, ey, 14, "#16161a", 260, 0.7, 4);
+    this.sfx.play("kill");
+    const drop = (item: Item, n: number) => this.drops.push({ x: ex + (Math.random() - 0.5) * 16, y: ey, vy: -180, item, n });
+    this.onKill(e);
+    if (this.st.lifeOnKill) this.p.hp = Math.min(this.hpMax, this.p.hp + this.st.lifeOnKill);
+    const b = e.boss ? bossById(e.boss) : undefined;
+    this.addXp(b ? b.xp : Math.round(e.max / 6));
+    if (isBoss(e)) {
+      for (const [it, n] of b?.drops ?? []) drop(it, n);
+      this.say(b?.defeat ?? "It is purified."); this.shake = 16; this.flash = 0.8; this.hitstop = 0.4; this.sfx.play("big");
+      this.pillar = { x: ex, y: e.y + e.h, t: 2.4 }; this.hazards = [];
+      if (b) this.bossDown(b);
+    } else if (e.kind === "menos") { drop("core", 1); drop("mask", 6); this.say("A Menos was purified!"); this.shake = 12; }
+    else if (e.kind === "adjuchas" || e.kind === "brute") { drop("mask", 3); if (this.r() < 0.4) drop(e.kind === "adjuchas" ? "moon" : "crystal", 1); }
+    else if (e.kind === "leaper" || e.kind === "caster") { drop("mask", 2 + Math.floor(this.r() * 2)); if (this.r() < 0.3) drop("shard", 2); }
+    else if (this.r() < 0.75) drop("mask", 1 + Math.floor(this.r() * 2));
+  }
+  /** The pillar of light a boss leaves as it comes apart. */
+  pillar: { x: number; y: number; t: number } | null = null;
 
   /** True when the enemy has a clear line of sight to the player within its vision range. */
   sees(e: Enemy) {
-    const p = this.p, ex = e.x + e.w / 2, ey = e.y + Math.min(16, e.h / 3);
+    const p = this.targetOf(e), ex = e.x + e.w / 2, ey = e.y + Math.min(16, e.h / 3);
     const dx = p.x + p.w / 2 - ex, dy = p.y + p.h / 2 - ey, d = Math.hypot(dx, dy);
     if (d > (e.kind === "menos" ? 520 : 360)) return false;
     const n = Math.ceil(d / 8);
@@ -1243,7 +1375,7 @@ export class Game {
   }
   mkEnemy(kind: Kind, x: number, y: number, aggro = false): Enemy {
     const s = KIND[kind];
-    const e: Enemy = { x, y, vx: 0, vy: 0, w: s.w, h: s.h, ground: false, kind, hp: s.hp, max: s.hp, cd: 0, hurt: 0, dot: 0, slow: 0, bind: 0, t: 0, state: 0, st: 0, face: 1, aggro, lost: aggro ? 99 : 0, look: 0, wdir: 0, wt: 2 };
+    const e: Enemy = { id: ++this.eid, x, y, vx: 0, vy: 0, w: s.w, h: s.h, ground: false, kind, hp: s.hp, max: s.hp, cd: 0, hurt: 0, dot: 0, slow: 0, bind: 0, t: 0, state: 0, st: 0, face: 1, aggro, lost: aggro ? 99 : 0, look: 0, wdir: 0, wt: 2 };
     this.enemies.push(e);
     return e;
   }
@@ -1348,7 +1480,7 @@ export class Game {
       add("lab", { x: C + 42, y: L + 18 }, 19, { npc: "mayuri", name: "A hidden laboratory", nx: C + 47 });
     }
     for (const n of NPCS) {
-      if (n.realm !== realm) continue;
+      if (n.realm !== realm || n.when) continue;
       if (r() > (n.chance ?? 0.7) && !n.key) continue; // some people only turn up in some worlds
       if (n.site === "house") add("house", surface(9, n.id === "urahara" ? within(16, 70) : far(realm === "soul" ? 0 : 30)), 9, { npc: n.id });
       else if (n.site === "sky") { const a = surface(17, far(40)); add("sky", { x: a.x, y: island(a.x) }, 17, { npc: n.id, name: "A sky island" }); }
@@ -1395,7 +1527,7 @@ export class Game {
   }
   build(s: Site, put: Put, wl: Put, realm: Realm) {
     const r = rng(this.seed + s.x * 131 + s.y * 7), k = s.kind, y = s.y;
-    const tab = (x: number, ty: number, lore?: string) => { put(x, ty, TABLET); this.loreAt.set(`${realm}:${ty * WW + x}`, lore ?? "balance"); };
+    const tab = (x: number, ty: number, lore?: string) => { const key = `${realm}:${ty * WW + x}`; put(x, ty, TABLET); this.loreAt.set(key, lore ?? "balance"); this.tabCtx.set(key, { key, realm, kind: s.kind, biome: biomeOf(realm, x), deep: ty > (this.top[x] ?? 0) + 12 }); };
     const ground = (x: number) => { let gy = y - 8; while (gy < WH - 5 && !this.solid(x, gy)) gy++; return gy; };
     const mat = realm === "hueco" ? { wall: SANDBRICK, floor: SANDBRICK, roof: SANDBRICK, door: AIR } : { wall: PLANK, floor: PLANK, roof: ROOFTILE, door: DOOR };
     if (k === "house") { this.box(put, wl, s.x, y, s.w, 4, mat); put(s.x + 2, y - 4, PAPERLAMP); put(s.x + s.w - 2, y - 1, BOOKSHELF); }
@@ -1467,7 +1599,7 @@ export class Game {
   stampCourt(put: Put, wl: Put) {
     if (!this.court) return;
     const { C, L } = this.court, X0 = C - 82, X1 = C + 82, m = { wall: WHITEWALL, floor: BRICK, roof: ROOFTILE, door: SHOJIDOOR };
-    const tab = (x: number, y: number, lore: string) => { put(x, y, TABLET); this.loreAt.set(`soul:${y * WW + x}`, lore); };
+    const tab = (x: number, y: number, lore: string) => { const key = `soul:${y * WW + x}`; put(x, y, TABLET); this.loreAt.set(key, lore); this.tabCtx.set(key, { key, realm: "soul", kind: "hall", biome: "forest", deep: false }); };
     for (let x = X0 - 12; x <= X1 + 12; x++) {
       const outd = x < X0 ? X0 - x : x > X1 ? x - X1 : 0, lvl = outd ? Math.round(L + ((this.top[x] ?? L) - L) * outd / 12) : L;
       for (let y = 6; y < lvl; y++) put(x, y, AIR);
@@ -1516,7 +1648,12 @@ export class Game {
   }
   people(): Npc[] {
     const stand = (tx: number, row: number) => { let y = row - 4; while (y > 2 && this.solid(tx, y)) y--; while (y < WH - 1 && !this.solid(tx, y)) y++; return y * TS - 28.01; };
-    return (this.sites[this.realm] ?? []).flatMap((s) => { const def = s.npc ? npcById(s.npc) : undefined; return def ? [{ id: def.id, def, x: s.nx * TS + 2, y: stand(s.nx, s.y), face: 1 }] : []; });
+    const sites = this.sites[this.realm] ?? [];
+    const settled = sites.flatMap((s) => { const def = s.npc ? npcById(s.npc) : undefined; return def ? [{ id: def.id, def, x: s.nx * TS + 2, y: stand(s.nx, s.y), face: 1 }] : []; });
+    // people the story brings: here only while their condition holds, and gone once their boss has fallen
+    const drawn = NPCS.filter((n) => n.when && n.realm === this.realm && holds(this.story, n.when) && !(n.until && (this.story.bosses.includes(n.until) || this.enemies.some((e) => e.boss === n.until))))
+      .flatMap((def) => { const s = sites.find((q) => q.kind === def.site), tx = s ? s.x + (s.w >> 1) : 0; return s ? [{ id: def.id, def, x: tx * TS + 2, y: stand(tx, s.y), face: 1 }] : []; });
+    return [...settled, ...drawn];
   }
   /** Make another realm the live map, building it on the first visit. The caller places the player. */
   swap(to: Realm) {
@@ -1531,7 +1668,7 @@ export class Game {
       this.r = rng(this.seed + REALM_SEED[to]); // its own dice, so the realm is the same on every visit
       this.generate(); this.enrich(to);
       this.r = keep;
-      this.sites[to] = this.plan(to); this.stamp(to, true);
+      this.sites[to] = this.plan(to); this.stamp(to, true); this.inscribe();
       this.orig = this.tiles.slice();
       const d = this.pending[to];
       if (d) { applyDiff(this.tiles, d); delete this.pending[to]; for (let x = 0; x < WW; x++) this.recalcTop(x); }
@@ -1541,7 +1678,7 @@ export class Game {
       if (bed) { this.spawn = { x: bed[0], y: bed[1] }; this.bedSet = true; }
     }
     this.safe = to === "soul" && this.court ? [this.court.C - 82, this.court.C + 82] : null;
-    this.enemies = []; this.projs = []; this.drops = []; this.ghosts = []; this.mine = { x: -1, y: -1, p: 0 }; this.cam = { x: -1, y: -1 };
+    this.enemies = []; this.projs = []; this.drops = []; this.ghosts = []; this.hazards = []; this.cine = null; this.mine = { x: -1, y: -1, p: 0 }; this.cam = { x: -1, y: -1 };
     this.npcs = this.people();
   }
 
@@ -1567,7 +1704,7 @@ export class Game {
     for (const n of this.npcs) { const d = Math.hypot(n.x + 6 - cx, n.y + 14 - cy); if (d < bd) { bd = d; best = n; } }
     if (best) return { kind: "npc", id: best.id, label: `Talk to ${best.def.name}` };
     const px = Math.floor(cx / TS), py = Math.floor(cy / TS);
-    for (let y = py - 2; y <= py + 1; y++) for (let x = px - 2; x <= px + 2; x++) if (this.get(x, y) === TABLET) return { kind: "lore", id: this.loreAt.get(`${this.realm}:${y * WW + x}`) ?? "balance", label: "Read the carved stone" };
+    for (let y = py - 2; y <= py + 1; y++) for (let x = px - 2; x <= px + 2; x++) if (this.get(x, y) === TABLET) return { kind: "lore", id: `${this.realm}:${y * WW + x}`, label: "Read the carved stone" };
     const via = this.portalNear();
     if (via) return { kind: "portal", id: via === GARGANTA ? "hueco" : "soul", label: via === GARGANTA ? "Step up to the Garganta" : "Step up to the Senkaimon" };
     return null;
@@ -1580,7 +1717,8 @@ export class Game {
       if (!this.story.met.includes(t.id)) { this.story.met.push(t.id); this.know([t.id]); }
       this.dialog = { kind: "talk", id: t.id }; this.sfx.play("talk"); this.chapterCheck();
     } else if (t.kind === "lore") {
-      const l = loreById(t.id);
+      const tb = this.tablets[t.id], l = tb ? undefined : loreById(this.loreAt.get(t.id) ?? "balance");
+      if (tb && (!tb.needs || this.story.bosses.includes(tb.needs)) && !this.story.tabs.includes(t.id)) { this.story.tabs.push(t.id); this.sfx.play("discover"); this.say(`Journal: tablet ${tb.id}, "${tb.title}", recorded.`); this.addXp(15); }
       if (l && holds(this.story, l.when)) { if (!this.story.lore.includes(l.id)) this.sfx.play("discover"); this.learn(l.id); }
       this.dialog = { kind: "lore", id: t.id };
     } else { this.dialog = { kind: "travel", id: t.id }; this.sfx.play("talk"); }
@@ -1612,11 +1750,12 @@ export class Game {
     st.s = "done";
     for (const [item, n] of q.reward) this.give(item, n);
     this.learn(q.lore);
+    this.addXp(60 + this.rpg.level * 4);
     this.say(`Quest complete: ${q.title}.`); this.banner("Quest complete", q.title); this.sfx.play("quest");
     this.chapterCheck();
     return true;
   }
-  onKill(e: Enemy) {
+  onKill(e: Pick<Enemy, "kind">) {
     for (const q of questsActive(this.story)) {
       const o = q.obj, st = this.story.quests[q.id];
       if (o.kind !== "kill" || !st || st.n >= o.n || (o.foe !== "any" && o.foe !== e.kind) || (o.realm && o.realm !== this.realm)) continue;
@@ -1626,14 +1765,16 @@ export class Game {
   bossDown(b: BossDef) {
     if (!this.story.bosses.includes(b.id)) this.story.bosses.push(b.id);
     this.learn(b.lore); this.banner(`${b.name} defeated`, b.title); this.chapterCheck();
+    this.npcs = this.people();
   }
   /** Why a boss cannot be called right now, or null. Bosses come in story order and only in their own realm. */
   summonBlock(b: BossDef): string | null {
     if (this.enemies.some(isBoss)) return "A great enemy is already here.";
     const first = bossBlockers(this.story, b)[0];
     if (first) return `Nothing answers. First: ${first}.`;
-    if (this.realm !== b.realm) return `The ${b.name} can only be called in ${REALMS[b.realm].name}.`;
+    if (this.realm !== b.realm) return `${b.name} can only be called in ${REALMS[b.realm].name}.`;
     const ptx = Math.floor(this.p.x / TS);
+    if (b.at) { const s = (this.sites[this.realm] ?? []).find((q) => q.tag === b.at); if (!s || ptx < s.x - 14 || ptx > s.x + s.w + 14) return `It will only answer at ${b.atName ?? "its own ground"}.`; }
     if (b.surface && Math.floor(this.p.y / TS) - (this.top[ptx] ?? 0) > 12) return "It needs open sky. Go above ground.";
     if (b.night && !this.isNight()) return "The sky is too bright. Wait for night.";
     return null;
@@ -1644,13 +1785,26 @@ export class Game {
     const why = this.summonBlock(b);
     if (why) { if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 1.5; this.say(why); } return false; }
     this.inv[item]--;
-    const e = this.mkEnemy(b.kind, p.x - 200, p.y - 260, true);
-    e.hp = e.max = b.hp; e.boss = b.id; e.st = 2.5;
-    if (b.kind === "grande") {
-      const side = p.face > 0 ? 1 : -1, tx = Math.floor((p.x + side * 230) / TS);
-      e.x = p.x + side * 230 - e.w / 2; e.y = (this.top[tx] ?? Math.floor(p.y / TS)) * TS - e.h; e.state = 9; e.st = 3.2; e.face = -side;
-    }
+    this.spawnBoss(b);
+    return true;
+  }
+  /** Bring a boss into the world. Its life grows with the party, so a solo fight is never the hard version. */
+  spawnBoss(b: BossDef, at?: { x: number; y: number }) {
+    const p = this.p, e = this.mkEnemy(b.kind, p.x - 200, p.y - 260, true);
+    e.hp = e.max = Math.round(b.hp * (1 + 0.6 * (this.party - 1))); e.boss = b.id; e.st = 2.5;
+    const side = p.face > 0 ? 1 : -1, ground = (x: number) => (this.top[Math.max(0, Math.min(WW - 1, Math.floor(x / TS)))] ?? Math.floor(p.y / TS)) * TS;
+    if (b.kind === "grande") { e.x = p.x + side * 230 - e.w / 2; e.y = ground(p.x + side * 230) - e.h; e.state = 9; e.st = 3.2; e.face = -side; }
+    else if (b.kind === "kyoru") { e.x = p.x + side * 170; e.y = ground(e.x + 7) - e.h; e.state = 9; e.st = 1.8; e.face = -side; }
+    else if (b.kind === "fischer") { e.x = (at?.x ?? p.x + side * 120) - e.w / 2; e.y = (at ? at.y + 28 : ground(e.x)) - e.h; e.state = 9; e.st = 2.6; e.ph = 1; e.face = Math.sign(p.x - e.x) || 1; }
     this.say(b.intro); this.banner(b.name, b.title); this.shake = 14; this.flash = 0.4; this.sfx.play("cero");
+    return e;
+  }
+  /** Take the choice a person offers that turns them into a boss (the girl in the empty village). */
+  provoke() {
+    const d = this.dialog, def = d?.kind === "talk" ? npcById(d.id) : undefined, b = def?.act ? bossById(def.act.boss) : undefined, n = this.npcs.find((q) => q.id === def?.id);
+    if (!def || !b || !n || this.enemies.some(isBoss) || bossBlockers(this.story, b).length) return false;
+    this.closeDialog(); this.npcs = this.npcs.filter((q) => q !== n);
+    this.spawnBoss(b, { x: n.x + 6, y: n.y });
     return true;
   }
   /** Why the player cannot cross to a realm right now, or null when the way is open. */
@@ -1697,6 +1851,296 @@ export class Game {
     return b === "snow" ? "snow" : b === "desert" ? "dunes" : this.isNight() ? "night" : "forest";
   }
 
+  // ---------- character: race, level, forms, attributes ----------
+  restat() { this.st = statsOf(this.rpg, this.char); this.p.hp = Math.min(this.p.hp, this.hpMax); }
+  power(race: Race): Power | undefined { return powerById(this.char.powers[race]); }
+  /** The player knows their power's name: from level 20, or always in worlds older than races. */
+  revealed() { return this.known || this.rpg.level >= REVEAL_LEVEL; }
+  /** The race whose weapon is in hand, or the race the player chose. */
+  heldRace(): Race { const w = weaponOf(this.hotbar[this.sel]); return w?.race && this.char.races.includes(w.race) ? w.race : this.char.pick; }
+  winged() { return this.bankai && (this.formId === "voll" || this.formId === "segunda"); }
+  /** True when swings with this weapon carry the player's element. */
+  imbued(slot: Slot | null) { return (slot === "sword" && this.unlocked.has("shikai")) || (weaponOf(slot)?.type === "claw" && this.bankai && formById(this.formId)?.race === "hollow"); }
+  addXp(n: number) {
+    if (n <= 0 || this.rpg.level >= MAX_LEVEL) return;
+    const was = this.revealed(), up = gainXp(this.rpg, n);
+    if (!up) return;
+    this.restat(); this.p.hp = this.hpMax; this.p.rei = this.maxRei();
+    this.banner(`Level ${this.rpg.level}`, `${this.rpg.points} attribute ${this.rpg.points === 1 ? "point" : "points"} to spend`);
+    this.burst(this.p.x + 6, this.p.y + 12, 40, "#ffd23c", 260, 0.8, 3, -60); this.sfx.play("quest");
+    if (!was && this.revealed()) { const pw = this.power(this.char.pick); if (pw) this.say(`Your power has a name: ${pw.name}. It once answered to ${pw.wielder}.`); }
+    this.checkForms();
+  }
+  /** Open every transformation the player's level allows, and nothing above it. */
+  checkForms() {
+    for (const f of FORMS) {
+      if (!this.char.races.includes(f.race) || this.rpg.level < f.level || this.unlocked.has(f.id)) continue;
+      this.unlocked.add(f.id);
+      const extra: AbilityId | undefined = f.id === "segunda" ? "lanza" : f.id === "voll" ? "regen" : f.id === "schrift" ? "sstrike" : undefined;
+      if (extra) this.unlocked.add(extra);
+      const pw = this.power(f.race);
+      this.banner(`${f.name} awakened`, pw ? `${pw.name}${f.id === "schrift" && pw.second ? ` · "${pw.second}"` : ""}` : RACE_NAME[f.race]);
+      this.say(f.blurb); this.flash = 0.5; this.shake = 10; this.morph = { t: 1.4, race: f.race }; this.sfx.play("big");
+    }
+  }
+  /** [R] Release or seal the strongest transformation of the race whose weapon is in hand. */
+  transform() {
+    if ((this.cds["form"] ?? 0) > 0) return;
+    const p = this.p, cx = p.x + 6, cy = p.y + 12;
+    if (this.bankai) { this.bankai = false; this.cds["form"] = 3; this.say(`${formById(this.formId)?.name ?? "Bankai"} sealed.`); return; }
+    const first = this.heldRace(), pick = (r: Race) => [...FORMS].reverse().find((q) => q.toggle && q.race === r && this.unlocked.has(q.id));
+    let f: FormDef | undefined = pick(first);
+    for (const r of this.char.races) f ??= pick(r);
+    if (!f) { const next = FORMS.find((q) => q.toggle && this.char.races.includes(q.race) && !this.unlocked.has(q.id)); this.say(next ? `${next.name} awakens at level ${next.level}. You are level ${this.rpg.level}.` : "Nothing answers."); this.cds["form"] = 1; return; }
+    if (p.rei < 30) { this.say("Not enough reiatsu."); return; }
+    p.rei -= 30; this.bankai = true; this.formId = f.id; this.cds["form"] = 1;
+    const pw = this.power(f.race), col = ELEMENT_COLOR[pw?.element ?? this.z.element];
+    this.say(f.race === "reaper" ? `${f.name.toUpperCase()}! ${pw?.name ?? "Your blade"} unleashed!` : f.race === "hollow" ? `${f.id === "segunda" ? "Resurrección: Segunda Etapa" : `${pw?.name ?? "Return"}. Resurrección`}!` : `Quincy: Vollständig! ${pw?.name ?? ""}`);
+    this.morph = { t: 1.4, race: f.race }; this.shake = 14; this.flash = 0.5; this.hitstop = 0.25; this.sfx.play("big");
+    // each race changes in its own way: a pillar of the blade's element, a closing storm of black and red, or rising light and feathers
+    if (f.race === "reaper") this.burst(cx, cy, 80, col, 420, 0.9, 4, 0);
+    else if (f.race === "hollow") for (let i = 0; i < 70; i++) { const a = Math.random() * Math.PI * 2, d = 90 + Math.random() * 60; this.parts.push({ x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d, vx: -Math.cos(a) * d * 2, vy: -Math.sin(a) * d * 2, life: 0.5, color: i % 3 ? "#0a0006" : "#ff2347", s: 4, g: 0 }); }
+    else for (let i = 0; i < 60; i++) this.parts.push({ x: cx + (Math.random() - 0.5) * 70, y: cy + 16, vx: (Math.random() - 0.5) * 30, vy: -120 - Math.random() * 260, life: 1, color: i % 4 ? "#bfe9ff" : "#ffffff", s: 3, g: -40 });
+    for (const e of this.enemies) if (!isBoss(e) && Math.hypot(e.x - p.x, e.y - p.y) < 160) { e.vx = Math.sign(e.x - p.x || 1) * 500; e.vy = -250; }
+  }
+  /** [Q] and [F]: each race has its own power on these keys. The race whose weapon is in hand goes first. */
+  cast(k: "q" | "f") {
+    const map: Record<Race, AbilityId> = k === "q" ? { reaper: "wave", hollow: "cero", quincy: "regen" } : { reaper: "final", hollow: "lanza", quincy: "sstrike" };
+    const first = this.heldRace();
+    for (const r of [first, ...this.char.races.filter((q) => q !== first)]) if (this.unlocked.has(map[r])) { this.useAbility(map[r]); return; }
+  }
+  /** A quick dash that cannot be hit, paid for with stamina. */
+  dodge() {
+    const p = this.p, k = this.keys;
+    if (this.paused || (this.cds["dodge"] ?? 0) > 0 || p.stam < 25 || p.dash > 0) return false;
+    const dir = (k.has("d") || k.has("arrowright") ? 1 : 0) - (k.has("a") || k.has("arrowleft") ? 1 : 0) || p.face;
+    p.stam -= 25; p.stamT = 0.6; p.dash = 0.2; p.vx = dir * 520; p.vy = 0; this.cds["dodge"] = 0.8 * this.st.dodgeCd; this.sfx.play("jump");
+    return true;
+  }
+  /** Spend attribute points as planned. All or nothing. */
+  spendPoints(plan: Partial<Record<Attr, number>>) { const ok = spend(this.rpg, plan); if (ok) { this.restat(); this.sfx.play("quest"); } return ok; }
+  learnSkill(id: string) {
+    const why = skillBlock(this.rpg, this.char, id);
+    if (why) { this.say(why); return false; }
+    this.rpg.skills.push(id); this.restat(); this.say(`Learned ${skillById(id)?.name ?? "a skill"}.`); this.sfx.play("quest");
+    return true;
+  }
+  useRespec() {
+    if (this.inv.respec <= 0) return false;
+    this.inv.respec--; respec(this.rpg); this.restat(); this.say("Your attribute points have been returned."); this.sfx.play("heal");
+    return true;
+  }
+  arrowsKnown() { return [0, ...(this.unlocked.has("arrow2") ? [1] : []), ...(this.unlocked.has("arrow3") ? [2] : [])]; }
+  /** [Y] Switch to the next kind of spirit arrow the player has learned. */
+  cycleArrow() { const k = this.arrowsKnown(); this.arrow = k[(k.indexOf(this.arrow) + 1) % k.length] ?? 0; this.say(`Arrow: ${ARROWS[this.arrow]?.name ?? ""}.`); }
+  /** Bows: hold right click to aim, hold left click to draw, release to fire. Spirit bows spend reiatsu, wooden bows spend arrows. */
+  useBow(w: Weapon, _slot: Slot, dt: number, click: boolean, released: boolean) {
+    const p = this.p, a = this.aim();
+    p.aim = !!this.mouse.right;
+    if (!p.aim) { if (click && (this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 2; this.say("Hold right click to aim, then left click to shoot."); } p.charge = 0; return; }
+    p.face = Math.sign(a.dx) || 1;
+    if (this.mouse.down) { p.charge = Math.min(1, p.charge + dt * 1.1 * this.st.charge); return; }
+    const charge = p.charge;
+    p.charge = 0;
+    if (!released || (this.cds["bow"] ?? 0) > 0) return;
+    const type = ARROWS[w.rei ? this.arrow : 0] ?? ARROWS[0];
+    if (w.rei) {
+      const cost = w.rei * type.cost * (1 + charge) * this.st.cost * (this.unlocked.has("blend") ? 0.8 : 1);
+      if (p.rei < cost) { this.say("Not enough reiatsu to form an arrow."); return; }
+      p.rei -= cost;
+    } else if (w.ammo) {
+      if (this.inv[w.ammo] <= 0) { this.say("Out of arrows."); return; }
+      this.inv[w.ammo]--;
+    }
+    const voll = this.bankai && this.formId === "voll" && !!w.rei, n = type.n + this.st.arrows + (voll ? 2 : 0);
+    const schrift = !!w.rei && this.unlocked.has("schrift"), el = this.power("quincy")?.element ?? this.z.element;
+    const crit = Math.random() < this.st.crit + (this.unlocked.has("lurecharm") ? 0.08 : 0);
+    const dmg = w.dmg * (1 + charge * 1.5) * type.dmg * this.mult() * (w.rei ? this.st.spirit : this.st.melee) * (1 + masteryLevel(this.rpg.mastery.bow) * 0.02) * (crit ? 2 : 1);
+    const base = Math.atan2(a.dy, a.dx), v = w.range * (0.8 + charge * 0.4);
+    for (let i = 0; i < n; i++) {
+      const ang = base + (i - (n - 1) / 2) * 0.09;
+      this.shoot({ x: p.x + 6 + a.dx * 10, y: p.y + 11 + a.dy * 10, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, life: 1.2, dmg, color: schrift ? ELEMENT_COLOR[el] : w.rei ? "#8fd8ff" : "#e6d6a8", r: charge >= 1 ? 5 : 4, pierce: false,
+        thru: type.pierce || w.perk === "pierce" || (charge >= 1 && this.st.pierce > 0), shape: "arrow", elemental: schrift, wt: "bow", grav: w.rei ? 0 : 260 });
+    }
+    this.cds["bow"] = 1 / (w.speed * this.st.atkSpeed); this.sfx.play(w.rei ? "wave" : "swing");
+  }
+
+  // ---------- right click, storage chests ----------
+  rightClick() {
+    if (this.dialog || this.paused) return;
+    const a = this.aim(), tx = Math.floor(a.wx / TS), ty = Math.floor(a.wy / TS), p = this.p;
+    if (Math.hypot(tx * TS + 8 - (p.x + 6), ty * TS + 8 - (p.y + 14)) > TS * 6.5) return;
+    const t = this.get(tx, ty);
+    if (t === CHEST) this.breakTile(tx, ty, t);
+    else if (t === CHESTBOX) this.openChest(`${this.realm}:${ty * WW + tx}`);
+  }
+  openChest(key: string) {
+    this.chests[key] ??= { name: "Chest", items: {} };
+    this.dialog = { kind: "chest", id: key }; this.paused = this.party <= 1; this.keys.clear(); this.mouse.down = false; this.mouse.right = false; this.sfx.play("talk");
+  }
+  openedChest() { const d = this.dialog; return d?.kind === "chest" ? this.chests[d.id] : undefined; }
+  /** Called after a chest changes, so a shared world can pass it on. */
+  onChest: ((key: string, c: Chest) => void) | null = null;
+  /** Move items from the pack into the open chest. The count leaves one side before it reaches the other, so nothing is copied. */
+  stash(item: Item, n: number) {
+    const ch = this.openedChest(), d = this.dialog;
+    n = Math.floor(n);
+    if (!ch || !d || !(n > 0) || this.inv[item] < n || item === "claws" || item === "kojaku") return false;
+    this.inv[item] -= n; ch.items[item] = (ch.items[item] ?? 0) + n;
+    if (this.inv[item] <= 0) this.hotbar = this.hotbar.map((q) => (q === item ? null : q));
+    this.onChest?.(d.id, ch); this.sfx.play("pick");
+    return true;
+  }
+  unstash(item: Item, n: number) {
+    const ch = this.openedChest(), d = this.dialog, have = ch?.items[item] ?? 0;
+    n = Math.floor(n);
+    if (!ch || !d || !(n > 0) || have < n) return false;
+    if (have === n) delete ch.items[item]; else ch.items[item] = have - n;
+    this.give(item, n); this.onChest?.(d.id, ch); this.sfx.play("pick");
+    return true;
+  }
+  renameChest(name: string) { const ch = this.openedChest(), d = this.dialog; if (!ch || !d) return; ch.name = name.trim().slice(0, 24) || "Chest"; this.onChest?.(d.id, ch); }
+
+  // ---------- tablets ----------
+  /** Write every tablet that has no inscription yet. The first stone to carry each fixed story text keeps it; every other stone gets its own. */
+  inscribe() {
+    const claimed = new Set<string>(), slots: TabletSlot[] = [];
+    for (const [key, lore] of this.loreAt) {
+      if (this.tablets[key]) continue;
+      const realm = key.split(":")[0] ?? "";
+      if (!claimed.has(`${realm}:${lore}`)) { claimed.add(`${realm}:${lore}`); continue; }
+      const ctx = this.tabCtx.get(key);
+      if (ctx) slots.push(ctx);
+    }
+    if (slots.length) Object.assign(this.tablets, makeTablets(this.seed, slots, Object.values(this.tablets)));
+  }
+  /** What a tablet says, wherever it stands. */
+  tabletAt(key: string): { title: string; text: string; id: string; cat: string; sealed: string } | null {
+    const tb = this.tablets[key];
+    if (tb) { const need = tb.needs && !this.story.bosses.includes(tb.needs) ? bossById(tb.needs) : undefined; return { title: tb.title, text: tb.text, id: tb.id, cat: tb.cat, sealed: need ? `Defeat ${need.name}` : "" }; }
+    const l = loreById(this.loreAt.get(key) ?? "balance");
+    return l ? { title: l.title, text: l.text, id: "", cat: "Story", sealed: holds(this.story, l.when) ? "" : condText(l.when) } : null;
+  }
+
+  // ---------- shared worlds ----------
+  others = new Map<string, Remote>();
+  /** Everyone an enemy can hurt: this player and, on the host, the rest of the party. */
+  everyone(): Target[] { return this.others.size ? [this.p, ...this.others.values()].filter((t) => !("realm" in t) || t.realm === this.realm) : [this.p]; }
+  targetOf(e: Body): Target {
+    let best: Target = this.p, bd = Infinity;
+    for (const t of this.everyone()) { const d = Math.abs(t.x - e.x) + Math.abs(t.y - e.y); if (d < bd) { bd = d; best = t; } }
+    return best;
+  }
+  /** Called on the host when an enemy hurts another player: that player's game takes the damage. */
+  onStrike: ((id: string, dmg: number, fromX: number, tick: boolean) => void) | null = null;
+  strike(t: Target, dmg: number, fromX: number, tick = false) { if (t === this.p) this.hurtPlayer(dmg, fromX, tick); else if ("id" in t) this.onStrike?.(t.id, dmg, fromX, tick); }
+  /** A guest only carries the host's enemies forward between updates. */
+  guestEnemies(dt: number) { for (const e of this.enemies) { e.x += e.vx * dt; e.y += e.vy * dt; e.t += dt; e.hurt -= dt; } }
+
+  // ---------- bosses: Kyoru and Grand Fischer ----------
+  updateHazards(dt: number) {
+    for (const h of this.hazards) {
+      if (h.warn > 0) {
+        h.warn -= dt;
+        if (h.warn <= 0) { // the warning is over: the Cero lands
+          h.fire = 0.3; this.sfx.play("boom"); this.shake = Math.min(12, this.shake + 5);
+          this.burst(h.x, h.gy, 18, "#ff3b5c", 240, 0.5); this.burst(h.x, h.gy, 8, "#ffffff", 160, 0.3, 3, 0);
+          if (!this.guest) for (const t of this.everyone()) if (Math.abs(t.x + 6 - h.x) < 22 && t.y < h.gy + 8) this.strike(t, h.dmg, h.x);
+        }
+      } else h.fire -= dt;
+    }
+    this.hazards = this.hazards.filter((h) => h.warn > 0 || h.fire > 0);
+    if (this.pillar && (this.pillar.t -= dt) <= 0) this.pillar = null;
+  }
+  /** Mark the ground where Ceros will fall. Each mark shows for exactly `ceroWarn` seconds first. */
+  ceros(n: number, t: Target, A: Record<string, number>) {
+    for (let i = 0; i < n; i++) {
+      const x = t.x + 6 + (i === 0 ? 0 : (this.r() - 0.5) * 300), tx = Math.max(0, Math.min(WW - 1, Math.floor(x / TS)));
+      this.hazards.push({ x, gy: (this.top[tx] ?? 0) * TS, warn: A["ceroWarn"] ?? 1, fire: 0, dmg: A["ceroDmg"] ?? 40, hit: false });
+    }
+    this.sfx.play("cero");
+  }
+  /** Kyoru never stands still: he flash-steps to a new spot, near or far, and throws tall slashes that travel along the ground. */
+  kyoru(e: Enemy, p: Target, dt: number, sm: number) {
+    const b = bossById("kyoru"), A = b?.atk ?? {}, dx = p.x + 6 - (e.x + e.w / 2);
+    const ground = (x: number) => (this.top[Math.max(0, Math.min(WW - 1, Math.floor(x / TS)))] ?? 0) * TS - e.h;
+    e.st -= dt;
+    if (e.state === 9) { if (e.st <= 0) { e.state = 0; e.st = 0.3; } return; } // stepping out of the seam
+    if (e.state === 0) {
+      e.face = Math.sign(dx) || 1;
+      if (e.st <= 0) { const side = this.r() < 0.5 ? -1 : 1, near = this.r() < 0.45; e.aim = p.x + side * (near ? 70 + this.r() * 50 : 170 + this.r() * 110); e.state = 1; e.st = 0.7; }
+    } else if (e.state === 1) {
+      const tx = e.aim ?? e.x, d = tx - e.x, step = (A["dash"] ?? 640) * sm * dt;
+      this.parts.push({ x: e.x + 7, y: e.y + 15, vx: 0, vy: 0, life: 0.18, color: "rgba(230,240,255,0.5)", s: 12, g: 0 });
+      if (Math.abs(d) <= step || e.st <= 0) { if (Math.abs(d) <= step) e.x = tx; e.state = 2; e.st = A["windup"] ?? 0.3; e.n = 1 + Math.floor(this.r() * 3); e.face = Math.sign(p.x - e.x) || 1; }
+      else { e.x += Math.sign(d) * step; e.face = Math.sign(d); }
+    } else if (e.st <= 0) { // sword raised long enough: the slash leaves the blade
+      e.face = Math.sign(dx) || 1;
+      const sp = A["slashSpeed"] ?? 520, tall = ((A["slashHigh"] ?? 5) * TS) / 2;
+      this.shoot({ x: e.x + e.w / 2 + e.face * 10, y: e.y + e.h - tall, vx: e.face * sp, vy: 0, life: ((A["slashLen"] ?? 20) * TS) / sp, dmg: A["slashDmg"] ?? 20, friendly: false, color: "#bfe9ff", r: 10, tall, shape: "slash" });
+      this.sfx.play("swing");
+      e.n = (e.n ?? 1) - 1;
+      if (e.n > 0 && this.r() < 0.6) e.st = 0.22;
+      else { e.state = 0; e.st = (A["rest"] ?? 0.35) * (0.3 + this.r()); if (b?.lines && this.r() < 0.3) this.text(e.x + 7, e.y - 12, b.lines[Math.floor(this.r() * b.lines.length)] ?? "", "#bfe9ff"); }
+    }
+    e.x = Math.max(TS * 2, Math.min((WW - 3) * TS, e.x));
+    e.y += (ground(e.x + e.w / 2) - e.y) * Math.min(1, dt * 16);
+  }
+  /** Grand Fischer. Phase 1: charges and falling Ceros. Phase 2, after the mask comes off: a sword, and Ceros at the same time. */
+  fischer(e: Enemy, p: Target, dt: number, sm: number) {
+    const b = bossById("fischer"), A = b?.atk ?? {}, two = (e.ph ?? 1) >= 2, cx = e.x + e.w / 2;
+    const dx = p.x + 6 - cx, dy = p.y + 14 - (e.y + e.h / 2);
+    e.st -= dt; e.tick = (e.tick ?? 2) - dt;
+    e.vy = Math.min(e.vy + 1500 * dt, 900);
+    if (e.state === 9) { e.vx = 0; this.move(e, dt); if (e.st <= 0) { e.state = 0; e.st = 1; } return; } // the girl coming apart
+    if (e.state !== 2) e.face = Math.sign(dx) || 1;
+    if (two && e.tick <= 0) { this.ceros(3, p, A); e.tick = 3.2; } // phase 2 never stops raining
+    if (e.state === 0) {
+      e.vx += (Math.sign(dx) * (two ? 125 : 45) * sm - e.vx) * Math.min(1, dt * 5);
+      if (this.move(e, dt) && e.ground) e.vy = -480;
+      if (two) { if (Math.abs(dx) < (A["swordReach"] ?? 64) && Math.abs(dy) < 60 && e.cd <= 0) { e.state = 4; e.st = 0.2; e.n = 3; } }
+      else if (e.st <= 0) { if (this.r() < 0.5) { e.state = 1; e.st = A["chargeWind"] ?? 0.7; } else { e.state = 3; e.st = 0.6; } if (b?.lines && this.r() < 0.35) this.text(cx, e.y - 12, b.lines[Math.floor(this.r() * b.lines.length)] ?? "", "#ff9aa8"); }
+    } else if (e.state === 1) { // crouching before the charge
+      e.vx = 0; this.move(e, dt);
+      if (e.st <= 0) { e.state = 2; e.st = 0.85; e.vx = e.face * (A["chargeSpeed"] ?? 560) * sm; this.sfx.play("swing"); }
+    } else if (e.state === 2) { // charging: only now does touching him hurt
+      const wall = this.move(e, dt);
+      for (const t of this.everyone()) if (t.x < e.x + e.w && t.x + t.w > e.x && t.y < e.y + e.h && t.y + t.h > e.y) this.strike(t, A["chargeDmg"] ?? 25, cx);
+      if (Math.random() < dt * 40) this.parts.push({ x: cx - e.face * 20, y: e.y + e.h - 2, vx: -e.face * 60, vy: -40, life: 0.4, color: "#cfc9b8", s: 3, g: 200 });
+      if (wall || e.st <= 0) { if (wall) this.shake = Math.min(12, this.shake + 6); e.state = 0; e.st = wall ? 1.6 : 1.2; e.vx = 0; }
+    } else if (e.state === 3) { // a roar, then the sky answers
+      e.vx = 0; this.move(e, dt);
+      if (e.st <= 0) { this.ceros(A["ceros"] ?? 4, p, A); e.state = 0; e.st = 2.2; }
+    } else { // sword: three quick cuts
+      e.vx += (Math.sign(dx) * 70 * sm - e.vx) * Math.min(1, dt * 5); this.move(e, dt);
+      if (e.st <= 0) {
+        const reach = A["swordReach"] ?? 64;
+        for (const t of this.everyone()) { const tx = t.x + 6 - cx; if (Math.sign(tx || e.face) === e.face && Math.abs(tx) < reach + 12 && Math.abs(t.y + 14 - (e.y + e.h / 2)) < 60) this.strike(t, A["swordDmg"] ?? 8, cx); }
+        for (let i = 0; i < 8; i++) this.parts.push({ x: cx + e.face * (20 + i * 6), y: e.y + 6 + i * 4, vx: e.face * 120, vy: 0, life: 0.18, color: "#f2f2f2", s: 3, g: 0 });
+        this.sfx.play("swing");
+        e.n = (e.n ?? 1) - 1;
+        if (e.n > 0) e.st = 0.2; else { e.state = 0; e.cd = 0.7; }
+      }
+    }
+  }
+  /** Phase 1 has run out of life: stop the fight and let him take the mask off. */
+  startCine(e: Enemy) {
+    const dur = bossById("fischer")?.atk["cine"] ?? 4.2;
+    e.hp = 1; e.ph = 1.5; e.state = 8; e.vx = 0; e.hurt = 0;
+    this.hazards = []; this.projs = this.projs.filter((q) => q.friendly);
+    this.cine = { x: e.x + e.w / 2, y: e.y + e.h / 2, t: dur, dur };
+    this.say("Grand Fischer stops. His claws close on the edge of his own mask."); this.sfx.play("cero"); this.shake = 6;
+  }
+  endCine() {
+    const b = bossById("fischer"), e = this.enemies.find((q) => q.kind === "fischer");
+    this.cine = null;
+    if (!e || !b) return;
+    e.ph = 2; e.hp = e.max = Math.round((b.atk["hp2"] ?? 700) * (1 + 0.6 * (this.party - 1))); e.state = 0; e.st = 1; e.cd = 1; e.tick = 2.2;
+    this.banner("Grand Fischer", "The mask is gone. He has a sword."); this.say("\"A face. After fifty years... I have a face. Let me try it on you.\"");
+    this.flash = 0.8; this.shake = 16; this.hitstop = 0.3; this.sfx.play("big");
+    this.burst(e.x + e.w / 2, e.y + 10, 60, "#f5f5f5", 360, 0.9, 4, 300);
+  }
+
   // ---------- saving ----------
   seed = 0;
   orig: Uint8Array = new Uint8Array(0);
@@ -1717,19 +2161,19 @@ export class Game {
       ...(beds.living ? { spawn: beds.living } : {}),
       realm: this.realm, realms, beds, at: { ...this.at, [this.realm]: [Math.round(this.p.x), Math.round(this.p.y)] },
       story: JSON.parse(JSON.stringify(this.story)) as StoryState,
+      tablets: this.tablets, chests: JSON.parse(JSON.stringify(this.chests)) as Record<string, Chest>, rpg: JSON.parse(JSON.stringify(this.rpg)) as Rpg, char: this.char,
+      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(),
     };
   }
   load(s: SaveData) {
+    this.tablets = { ...(s.tablets ?? {}) }; this.chests = { ...(s.chests ?? {}) };
+    this.loadPlayer(s);
     applyDiff(this.tiles, s.diff);
     if (this.legacy && !s.deco) this.stamp("living", true, true); // an older world: add the new buildings around what the player built
     for (let x = 0; x < WW; x++) this.recalcTop(x);
-    this.p.hp = s.hp; this.p.rei = s.rei; this.maxHp = s.maxHp;
-    for (const k of Object.keys(this.inv) as Item[]) this.inv[k] = s.inv[k] ?? 0;
-    this.hotbar = this.hotbar.map((_, i) => s.hotbar[i] ?? null);
-    this.unlocked = new Set(s.unlocked); this.time = s.time; this.day = s.day;
+    this.time = s.time; this.day = s.day;
     if (s.look) this.look = s.look;
     if (s.spawn) { this.spawn = { x: s.spawn[0], y: s.spawn[1] }; this.bedSet = true; }
-    this.story = { ...newStory(), ...(s.story ?? {}) };
     this.pending = { ...(s.realms ?? {}) }; this.at = { ...(s.at ?? {}) }; this.beds = { ...(s.beds ?? {}) };
     const here = s.realm ?? "living";
     if (here !== "living") { const a = s.at?.living ?? [this.spawn.x, this.spawn.y]; this.p.x = a[0]; this.p.y = a[1]; this.swap(here); }
@@ -1737,6 +2181,24 @@ export class Game {
     this.chapterSeen = chapterOf(this.story).index;
     this.log = []; this.say(`Welcome back. Day ${this.day}.`);
   }
+
+  /** The part of a save that belongs to one player: in a shared world each player keeps their own. */
+  loadPlayer(s: Pick<SaveData, "hp" | "rei" | "maxHp" | "inv" | "hotbar" | "unlocked" | "story" | "rpg" | "known" | "stam" | "arrow">) {
+    const empty = newRpg();
+    this.rpg = s.rpg ? { ...empty, ...s.rpg, attrs: { ...empty.attrs, ...s.rpg.attrs } } : empty;
+    this.known = s.known ?? !s.rpg; // a world older than races: the blade's name was never hidden
+    this.unlocked = new Set(s.unlocked);
+    // a transformation can never be held below its level (worlds older than levels keep what they had forged)
+    if (s.rpg) for (const f of FORMS) if (this.rpg.level < f.level) { this.unlocked.delete(f.id); if (f.id === "segunda") this.unlocked.delete("lanza"); if (f.id === "voll") this.unlocked.delete("regen"); if (f.id === "schrift") this.unlocked.delete("sstrike"); }
+    this.st = statsOf(this.rpg, this.char);
+    this.maxHp = s.maxHp; this.p.hp = s.hp; this.p.rei = s.rei; this.p.stam = s.stam ?? 100; this.arrow = s.arrow ?? 0;
+    for (const k of Object.keys(this.inv) as Item[]) this.inv[k] = s.inv[k] ?? 0;
+    this.hotbar = this.hotbar.map((_, i) => s.hotbar[i] ?? null);
+    this.story = { ...newStory(), ...(s.story ?? {}) };
+    this.checkForms();
+  }
+  /** One player's part of the save. */
+  savePlayer() { const s = this.serialize(); return { hp: s.hp, rei: s.rei, maxHp: s.maxHp, inv: s.inv, hotbar: s.hotbar, unlocked: s.unlocked, story: s.story, rpg: s.rpg, known: s.known, stam: s.stam, arrow: s.arrow, look: s.look, char: s.char }; }
 
   // ---------- render ----------
   resize(w: number, h: number) {
@@ -2371,7 +2833,7 @@ export class Game {
   snapshot(): Snapshot {
     const h = Math.floor(this.time * 24), m = Math.floor((this.time * 24 - h) * 60);
     const ptx = Math.floor(this.p.x / TS), depth = Math.floor(this.p.y / TS) - (this.top[ptx] ?? 0), b = this.biome(ptx);
-    const boss = this.enemies.find(isBoss);
+    const boss = this.enemies.find(isBoss), known = this.revealed(), chest = this.openedChest();
     const where: Record<string, [number, number]> = {}, px = Math.floor((this.p.x + 6) / TS), py = Math.floor((this.p.y + 14) / TS);
     for (const n of this.npcs) where[n.id] = [Math.floor(n.x / TS) - px, Math.floor(n.y / TS) - py];
     for (const s of this.sites[this.realm] ?? []) { const d: [number, number] = [s.x + (s.w >> 1) - px, s.y - py], o = where[s.tag]; if (!o || Math.abs(d[0]) + Math.abs(d[1]) < Math.abs(o[0]) + Math.abs(o[1])) where[s.tag] = d; }
@@ -2379,7 +2841,7 @@ export class Game {
     const place = this.realm === "hueco" ? (depth > 12 ? "Menos Forest" : "Hueco Mundo") : depth > 90 ? "The Depths" : depth > 12 ? "Underground"
       : this.realm === "soul" ? (safe ? "Seireitei" : "Rukongai") : depth < -14 ? "Above the clouds" : b === "desert" ? "Pale Dunes" : b === "snow" ? "Frozen Peaks" : "Karakura Woods";
     return {
-      hp: this.p.hp, maxHp: this.maxHp, rei: this.p.rei, maxRei: this.maxRei(), inv: { ...this.inv }, sel: this.sel, hotbar: [...this.hotbar],
+      hp: this.p.hp, maxHp: this.hpMax, rei: this.p.rei, maxRei: this.maxRei(), inv: { ...this.inv }, sel: this.sel, hotbar: [...this.hotbar],
       unlocked: [...this.unlocked], cds: { ...this.cds }, bankai: this.bankai, hollow: this.hollow,
       time: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`, night: this.isNight(),
       nearShrine: this.nearShrine(), near: { bench: this.nearStation("bench"), furnace: this.nearStation("furnace"), shrine: this.nearShrine() }, depth, log: [...this.log], day: this.day, invasion: this.invasion, muted: this.sfx.muted,
@@ -2388,6 +2850,16 @@ export class Game {
       note: this.notes[0] ? { title: this.notes[0].title, sub: this.notes[0].sub } : null, where,
       travel: this.dialog?.kind === "travel" ? { living: this.travelBlock("living"), hueco: this.travelBlock("hueco"), soul: this.travelBlock("soul") } : null,
       pickups: this.pickups.map((q) => ({ item: q.item, n: q.n })),
+      level: this.rpg.level, xp: this.rpg.xp, xpNeed: xpNeed(this.rpg.level), points: this.rpg.points, attrs: { ...this.rpg.attrs }, skills: [...this.rpg.skills], skillPoints: Math.max(0, skillPointsAt(this.rpg.level) - this.rpg.skills.length),
+      mastery: { ...this.rpg.mastery }, stam: this.p.stam, maxStam: this.st.stamina, char: this.char, revealed: known,
+      powers: this.char.races.flatMap((r) => { const pw = this.power(r); return pw ? [{ race: r, name: known ? pw.name : "???", wielder: known ? pw.wielder : "???", technique: known ? pw.technique : "???", element: pw.element, second: this.unlocked.has("schrift") || r !== "quincy" ? pw.second ?? "" : "" }] : []; }),
+      forms: FORMS.filter((f) => this.char.races.includes(f.race)).map((f) => ({ id: f.id, race: f.race, name: f.name, level: f.level, unlocked: this.unlocked.has(f.id), blurb: f.blurb })),
+      form: this.bankai ? formById(this.formId)?.name ?? "Bankai" : "", aiming: this.p.aim, charge: this.p.charge, arrow: this.arrow, arrows: this.arrowsKnown(),
+      reading: this.dialog?.kind === "lore" ? this.tabletAt(this.dialog.id) : null,
+      tablets: this.story.tabs.flatMap((k) => (this.tablets[k] ? [this.tablets[k]] : [])), tabletCount: Object.keys(this.tablets).length,
+      chest: chest && this.dialog ? { key: this.dialog.id, name: chest.name, items: { ...chest.items } } : null,
+      party: [{ name: "You", level: this.rpg.level, race: kindName(this.char), host: !this.guest }, ...[...this.others.values()].map((o) => ({ name: o.name, level: o.level, race: o.race, host: false }))],
+      cine: !!this.cine,
     };
   }
 }
