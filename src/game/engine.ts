@@ -504,9 +504,11 @@ export class Game {
     this.recs = recipes(z, this.char);
     this.p = { x: this.spawn.x, y: this.spawn.y, vx: 0, vy: 0, w: 12, h: 28, ground: false, face: 1, hp: 100, rei: 100, inv: 0, swing: 0, swingDur: 0.25, swingA: 0, swingDir: 1, swingHit: new Set(), dash: 0, combo: 0, comboT: 0, jumps: 1, anim: 0, stam: 100, stamT: 0, aim: false, charge: 0 };
     if (!save) { // a new character starts with their race's own weapon
-      const own: Slot[] = this.char.races.map((q) => (q === "reaper" ? "sword" : q === "hollow" ? "claws" : "kojaku"));
+      const own = this.char.races.map((q): "sword" | "claws" | "kojaku" => (q === "reaper" ? "sword" : q === "hollow" ? "claws" : "kojaku"));
       for (const w of own) if (w !== "sword") this.inv[w] = 1;
-      this.hotbar = [own[0] ?? "sword", "pick", "torch", ...own.slice(1), null, null, null, null, null, null, null].slice(0, 10);
+      const bar: (Slot | null)[] = [own[0] ?? "sword", "pick", "torch", ...own.slice(1)];
+      while (bar.length < 10) bar.push(null);
+      this.hotbar = bar;
       this.say(`You are ${kindName(this.char)}. Your power is still asleep: its name comes to you at level ${REVEAL_LEVEL}.`);
     }
     if (save) this.load(save);
@@ -961,7 +963,7 @@ export class Game {
     const click = this.mouse.down && !this.prevDown, released = !this.mouse.down && this.prevDown;
     this.prevDown = this.mouse.down;
     if (this.mouse.right && !this.prevRight) this.rightClick();
-    this.prevRight = this.mouse.right;
+    this.prevRight = !!this.mouse.right;
     const wpn = weaponOf(slot);
     if (wpn?.type === "bow" && slot) this.useBow(wpn, slot, dt, click, released); else { p.aim = false; p.charge = 0; }
     if (p.swing > 0) p.swing -= dt;
@@ -1011,7 +1013,7 @@ export class Game {
             if (Math.random() < 0.35) { this.parts.push({ x: tx * TS + 8, y: ty * TS + 8, vx: (Math.random() - 0.5) * 120, vy: -Math.random() * 120, life: 0.3, color: TILE_COLOR[t] ?? "#fff", s: 2, g: 300 }); this.sfx.play("mine"); }
             if (this.mine.p >= 1) this.breakTile(tx, ty, t);
           }
-        } else if (reach && slot !== "pick") {
+        } else if (reach && slot !== "pick" && slot !== "sword") {
           const item = slot, tile = PLACE[item], cur = this.get(tx, ty);
           const door = tile !== undefined && DOORS.has(tile), above = this.get(tx, ty - 1);
           if (tile !== undefined && this.inv[item] > 0 && (cur === AIR || FOLIAGE.has(cur)) && (!door || above === AIR || FOLIAGE.has(above))) {

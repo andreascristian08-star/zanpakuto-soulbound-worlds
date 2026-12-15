@@ -179,7 +179,7 @@ function BossRows({ st }: { st: StoryState }) {
             {shown ? (
               <>
                 <div className="text-xs text-white/60">{b.title} · {REALMS[b.realm].name}</div>
-                {!beaten && <div className="mt-1 text-xs text-white/80">Summon with: {ITEM_NAME[b.summon]}. {b.hint}</div>}
+                {!beaten && <div className="mt-1 text-xs text-white/80">{b.summon ? `Summon with: ${ITEM_NAME[b.summon]}. ` : ""}{b.hint}</div>}
                 {!beaten && blockers.length > 0 && <div className="mt-1 text-xs text-[#ff6b7a]">Still needed: {blockers.join(" · ")}</div>}
               </>
             ) : <div className="text-xs text-white/45">Revealed once the {BOSSES[i - 1]?.name ?? "one before it"} has fallen.</div>}

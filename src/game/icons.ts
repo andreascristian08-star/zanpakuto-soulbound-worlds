@@ -87,6 +87,25 @@ const ore = (base: string, c: string) => [...block(base, "plain"), ...([[2, 3, 5
 const tool = (rows: string[], pal: Pal) => () => art(rows, pal);
 const door = (D: string, d: string, k: string) => () => art(DOOR, { D, d, k });
 
+const BLADE = [
+  "..............oL", ".............oLC", "............oLCo", "...........oLCo.", "..........oLCo..", ".........oLCo...", "........oLCo....", ".......oLCo.....",
+  "...oo.oLCo......", "...oGoLCo.......", "....oGGo........", "...oHoGGo.......", "..oHho.oo.......", ".oHho...........", ".oho............", "..o.............",
+];
+const KNIFE = [
+  "................", "................", "...........oL...", "..........oLCo..", ".........oLCo...", "........oLCo....", ".......oLCo.....", "....oooLCo......",
+  "....oGGoo.......", "...oHoGo........", "..oHho.o........", ".oHho...........", ".oho............", "..o.............",
+];
+const BOW = [
+  "......ooo.......", ".....oBBBs......", "....oBBo.s......", "...oBBo..s......", "...oBo...s......", "..oBBo...s......", "..oBo....s......", "..oBoAAAAsAAAAL.",
+  "..oBo....s......", "..oBBo...s......", "...oBo...s......", "...oBBo..s......", "....oBBo.s......", ".....oBBBs......", "......ooo.......",
+];
+const CLAW = [
+  "..L....L....L...", "..CL...CL...CL..", "..CC...CC...CC..", "..oCC..oCC..oCC.", "...oCC..oCC..oCo", "...oCCo.oCCo.oCo", "....oCCooCCooCCo", "....oDDDDDDDDDDo",
+  "....oDDDDDDDDDo.", ".....oDDDDDDDo..", "......oDDDDDo...", "......oHHHHHo...", "......oHhhhHo...", "......ooooooo...",
+];
+const blade = (c: string, rows = BLADE, G = "#d9b44a") => () => art(rows, { L: "#ffffff", C: c, G, H: "#7a2a2a", h: "#3a1010" });
+const bow = (B: string, A: string) => () => art(BOW, { B, s: "#e8e8ee", A, L: "#ffffff" });
+const claw = (c: string) => () => art(CLAW, { ...shade(c), H: "#2a2a34", h: "#15141c" }, 1);
 const BUILD: Record<IconId, () => Rect[]> = {
   sword: () => art([
     "..............oL", ".............oLC", "............oLCo", "...........oLCo.", "..........oLCo..", ".........oLCo...", "........oLCo....", ".......oLCo.....",
@@ -96,6 +115,18 @@ const BUILD: Record<IconId, () => Rect[]> = {
   pick_stone: tool(PICK, HEAD.stone), pick_iron: tool(PICK, HEAD.iron), pick_reishi: tool(PICK, HEAD.reishi), pick_crystal: tool(PICK, HEAD.crystal),
   axe_stone: tool(AXE, HEAD.stone), axe_iron: tool(AXE, HEAD.iron), axe_reishi: tool(AXE, HEAD.reishi),
   shovel_stone: tool(SHOVEL, HEAD.stone), shovel_iron: tool(SHOVEL, HEAD.iron), shovel_reishi: tool(SHOVEL, HEAD.reishi),
+  claws: claw("#f0ece0"), boneclaws: claw("#d9cfae"), adjuclaws: claw("#b9bccc"), vastoclaws: claw("#ff4b5c"),
+  kojaku: bow("#5fb8ff", "#bfe9ff"), ginrei: bow("#c3d9ea", "#dff6ff"), heilig: bow("#f2fbff", "#8fd8ff"), kingbow: bow("#ffd23c", "#fff2b0"),
+  shortbow: bow("#a8743f", "#c9b48a"), longbow: bow("#7d5129", "#c9b48a"),
+  seele: blade("#8fd8ff", BLADE, "#e8e8ee"), ironsword: blade("#c3c9d4"), reishiblade: blade("#5fd4ff"),
+  knife: blade("#c3c9d4", KNIFE), dagger: blade("#5fd4ff", KNIFE), fangblade: blade("#f5f5f5", KNIFE, "#ff4b5c"), fang: blade("#f5f5f5", KNIFE, "#8a8a94"),
+  arrow: () => art([
+    "............ooo.", "...........oLLo.", "..........oSLLo.", ".........oSooo..", "........oSo.....", ".......oSo......", "......oSo.......", ".....oSo........", "..o.oSo.........", ".oFoSo..........", ".oFFo...........", "oFFFFo..........", ".oooFo..........", "....o...........",
+  ], { L: "#c3c9d4", S: "#a8743f", F: "#e8e8ee" }, 1),
+  chest: () => art([
+    "..oooooooooooo..", ".oWWWWWWWWWWWWo.", ".oWwwwwwwwwwwWo.", ".oWWWWWWWWWWWWo.", ".oooooookkooooo.", ".oWWWWWokkoWWWo.", ".oWwwwwwkkwwwWo.", ".oWwwwwwwwwwwWo.", ".oWWWWWWWWWWWWo.", ".oooooooooooooo.",
+  ], { ...WOOD, k: "#e6be50" }, 6),
+  beacon: () => [...gem("#ff7ad9"), [7, 14, 2, 2, "#3a1010"]], lure: () => lump("#ff5d8f"), respec: () => gem("#9fe8ff"),
   dirt: () => block("#6b4428", "plain"), stone: () => block("#6c6f78", "plain"), wood: () => block("#6f4a2c", "bark"), planks: () => block("#a8743f", "plank"),
   sand: () => block("#e6e2d6", "smooth"), snow: () => block("#eef4fa", "smooth"), sekki: () => block("#24222c", "metal"), brick: () => block("#8b8f9a", "brick"),
   sandstone: () => block("#b3ac9b", "plain"), ice: () => block("#9fd3ee", "smooth"), deepstone: () => block("#2c2838", "plain"),
