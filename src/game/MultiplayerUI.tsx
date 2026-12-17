@@ -131,7 +131,7 @@ export function MultiplayerMenu({ userId, soloWorlds, onAction, onBack }: {
           <label className="block text-sm text-muted-foreground">Start from
             <select value={source} onChange={(e) => setSource(e.target.value)} className={`${FIELD} mt-1`}>
               <option value="new">A brand-new world (roll a zanpakuto)</option>
-              {soloWorlds.map((w) => <option key={w.id} value={w.id}>A copy of my world: {w.wielder}, day {w.day}</option>)}
+              {soloWorlds.map((w, i) => <option key={w.id} value={w.id}>A copy of my World {soloWorlds.length - i}, day {w.day}</option>)}
             </select>
           </label>
           {source !== "new" && <p className="text-xs text-muted-foreground">Your single-player world stays as it is: friends join a copy of it.</p>}
@@ -458,7 +458,7 @@ export function MpHud({ plan, mp, panel, setPanel }: {
           </ul>
           {plan.role === "guest" && !s?.hostOnline && mp.ready && <p className="mt-2 text-xs text-[#ff9a3a]">The host is not connected right now.</p>}
           <p className="mt-3 text-xs text-white/50">
-            In this version you see each other move, fight and transform, and the host's building appears for everyone. Fighting the same monsters, shared chests and building together come in the next multiplayer update.
+            In the host's realm you share everything: the same monsters and bosses (everyone who fights one gets their own reward), building and digging, and chests. In another realm you explore on your own and cannot change the world there.
           </p>
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             {plan.role === "host" && <button onClick={() => { if (window.confirm("Make a new join code? The old one stops working.")) void mp.newCode(); }} className={BTN}>New join code</button>}

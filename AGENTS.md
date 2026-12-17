@@ -56,6 +56,12 @@ use the editor.
 - Every incoming network message goes through net/protocol.ts parse(); never read raw payloads. Why: other players' browsers are untrusted.
 - A shared save is WorldDoc (host: seed + diffs + tileSeq) plus one CharSave per player, merged with mergeSave() before new Game(). Why: the engine loads shared and single-player worlds the same way; generate() stays untouched.
 - Clients never write mp_* tables directly: only through the mp_* SECURITY DEFINER functions, with version checks. Why: RLS + no stale overwrites. Schema changes go through Lovable (docs/multiplayer/phase1-migration.sql).
-- Guests stay readOnly (no blocks, chests or bosses) until that system is shared through the host in a later phase. Why: a local-only change would lose or duplicate items.
+- A guest in the host's realm shares the host's monsters (host runs them, guests draw them and send hits) and changes the world only through NetHooks; the host checks every ask in Game.host*(). Elsewhere a guest is readOnly. Why: one authority, so items and rewards are never lost or copied.
+- Every guest ask carries a rid and is answered once (repeats get the cached answer); items leave a guest's bag before a chest put and arrive only after the host's yes. Why: lossy networks must not duplicate items.
 - Block changes made by generating a realm are not player changes: swap() silences onSet while generating. Why: guests generate the same realm themselves.
 - src/test/multiplayer.test.ts runs several real Game clients over MemoryHub; extend it for every multiplayer feature. Why: the only way to test two players without a live backend.
+- New characters choose a race; the rare outcomes come from server dice (docs/update-2-migration.sql, roll.ts) that stay fixed until used. Why: refreshing must not reroll 1 in 200 / 1 in 800.
+- A power's name stays hidden in every screen until Snapshot.revealed (level 20). Why: owner rule; check new UI against it.
+- Tablets are read through Snapshot.reading (Game.tabletAt), never loreById(dialog.id). Why: each tablet has its own saved inscription.
+- Natural blocks draw from Game.tileTex (cached 16x16 textures); body animation comes from the Pose in look.ts bodyRects. Why: one source for every sprite, and fast drawing.
+- src/test/rpg.test.ts covers tablets, rolls, forms, attributes, skills, bows, dodge and chests.

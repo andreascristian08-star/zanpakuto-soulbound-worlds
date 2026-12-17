@@ -8,17 +8,23 @@
 // Block changes are numbered on the host (tileSeq). A guest knows which number its copy of the world is at,
 // so after a dropped message or a reconnect it asks for exactly what it missed; if the host no longer has it,
 // the guest reloads the saved world instead. The save stores tileSeq, so this holds across sessions too.
-import type { Game, Remote } from "../engine";
+import { ITEMS, type Game, type HostResult, type Item, type NetHooks, type Remote } from "../engine";
 import type { Realm } from "../story";
 import { Interpolator } from "./interp";
 import {
   DROP_MS, HOST_AWAY_MS, IDLE_HZ, INTERP_DELAY_MS, LAG_MS, MAX_PLAYERS, PING_MS, PROTOCOL, SEND_HZ, TILE_BATCH_MAX, TILE_LOG_MAX,
-  parse, parsePresence, type Message, type MessageOf, type PresenceMeta, type StateMsg,
+  parse, parsePresence, type AckMsg, type Foe, type Message, type MessageOf, type PresenceMeta, type ReqMsg, type StateMsg,
 } from "./protocol";
 import type { Transport, TransportStatus } from "./transport";
 
 /** How often a guest that knows it is missing block changes asks for them again. */
 const ASK_MS = 700;
+/** How often a guest repeats a world change the host has not answered yet. */
+const RETRY_MS = 1500;
+/** The most a guest may hit or change things per second, and how far from a monster a hit may come. */
+const HITS_PER_S = 25, EDITS_PER_S = 15, HIT_RANGE = 1100;
+type Enemy = Game["enemies"][number];
+type Proj = Game["projs"][number];
 
 export type Role = "host" | "guest";
 export type PeerStatus = "ok" | "lag" | "away";
@@ -85,6 +91,20 @@ export class MpSession {
   private hostOnline = false;
   private hostAnnounced: "unknown" | "online" | "away" = "unknown";
   private resyncing = false;
+  // shared combat and world changes
+  /** Host: who has hit each monster, so each gets their reward when it falls. */
+  private hitters = new Map<number, Set<string>>();
+  /** Host: recent hits and changes per guest, for the rate limits. */
+  private budget = new Map<string, { hits: number[]; edits: number[] }>();
+  /** Host: answers already given, by guest and ask number, so a repeated ask gets the same answer. */
+  private answered = new Map<string, Map<number, AckMsg>>();
+  /** Guest: true while in the host's realm with the host online, so monsters and changes go through the host. */
+  private sharing = false;
+  /** Guest: asks waiting for the host's answer. */
+  private asks = new Map<number, { msg: ReqMsg; sent: number; done: (a: AckMsg) => void }>();
+  private rid = 0;
+  /** Guest: monsters whose reward was already taken. */
+  private rewarded = new Set<number>();
 
   constructor(opts: SessionOptions) {
     this.o = opts; this.role = opts.role; this.sid = opts.sid; this.g = opts.game; this.t = opts.transport;
@@ -92,11 +112,17 @@ export class MpSession {
     this.tileSeq = opts.tileSeq;
     this.lastFrame = this.startedAt = this.now();
     const g = this.g;
-    // Phase 1: each player fights their own monsters (g.guest stays false, so a guest's game still runs them);
-    // shared enemies, bosses and building arrive in phase 2. Until then a guest cannot change the world.
+    // A guest in the host's realm shares its monsters and changes the world through the host (shareSwitch);
+    // until that is known, and in any other realm, the guest cannot change the world.
     g.shared = true; g.coop = false; g.party = 1;
     g.readOnly = this.role === "guest";
-    if (this.role === "host") g.onSet = (x, y, t) => this.recordTile(g.realm, x, y, t);
+    if (this.role === "host") {
+      g.onSet = (x, y, t) => this.recordTile(g.realm, x, y, t);
+      // the host's monsters hurt guests, and their deaths reward everyone who fought them
+      g.onStrike = (to, dmg, fx, tick) => this.send({ k: "hurt", v: PROTOCOL, from: this.sid, to, dmg: Math.max(0, Math.min(1e4, dmg)), fx, tick });
+      g.onDeath = (e) => this.onDeath(e);
+      g.onChest = (key, c) => this.send({ k: "chest", v: PROTOCOL, from: this.sid, key, chest: { name: c.name, items: cleanItems(c.items) } });
+    }
   }
 
   on(cb: (e: SessionEvent) => void) { this.listeners.add(cb); return () => this.listeners.delete(cb); }
@@ -149,6 +175,12 @@ export class MpSession {
     if (this.role === "guest") {
       this.watchHost(now);
       if (this.hostSeq > this.tileSeq && !this.resyncing && this.connection === "open" && now - this.lastAsk > ASK_MS) this.hello();
+      this.shareSwitch();
+      if (this.connection === "open") for (const a of this.asks.values()) if (now - a.sent > RETRY_MS) { a.sent = now; this.send(a.msg); }
+    } else {
+      // guests in the host's realm are hunted too, and bosses grow with the party there
+      const here = [...this.peers.values()].filter((p) => p.present && p.last?.realm === this.g.realm).length;
+      this.g.coop = here > 0; this.g.party = 1 + here;
     }
   }
 
@@ -157,8 +189,9 @@ export class MpSession {
     const s = this.g.netState();
     // starting or stopping, landing, turning or any visible change goes out at once, not at the idle rate:
     // otherwise others would keep predicting a stopped player forward and then snap them back
-    const key = `${s.realm}|${s.held}|${s.form}|${s.mask}|${Math.round(s.hp)}|${s.maxHp}|${s.level}|${s.face}|${s.moving}|${s.ground}`;
-    const active = s.moving || s.swing > 0 || key !== this.lastSentState;
+    const key = `${s.realm}|${s.held}|${s.form}|${s.mask}|${Math.round(s.hp)}|${s.maxHp}|${s.level}|${s.face}|${s.moving}|${s.ground}|${Math.round(s.x / 160)}|${Math.round(s.y / 160)}`; // a jump in place (respawn, portal) also goes at once
+    const company = this.role === "host" && this.g.coop;
+    const active = s.moving || s.swing > 0 || key !== this.lastSentState || company;
     const every = 1000 / (active ? SEND_HZ : IDLE_HZ);
     if (now - this.lastSent < every && key === this.lastSentState) return;
     if (now - this.lastSent < 50) return; // never more than 20 a second, even when things change fast
@@ -168,6 +201,7 @@ export class MpSession {
       realm: s.realm, x: s.x, y: s.y, vx: s.vx, vy: s.vy, face: s.face, ground: s.ground, moving: s.moving, swing: s.swing,
       held: s.held, form: s.form, mask: s.mask, hp: s.hp, maxHp: s.maxHp, level: s.level, race: s.race, look: s.look, ping: Math.round(this.ping),
       ...(this.role === "host" ? { clock: { time: this.g.time, day: this.g.day }, tseq: this.tileSeq } : {}),
+      ...(company ? this.combatState() : {}),
     };
     this.send(msg);
   }
@@ -247,6 +281,12 @@ export class MpSession {
       case "ping": if (this.role === "host") this.send({ k: "pong", v: PROTOCOL, from: this.sid, to: m.from, t: m.t }); return;
       case "pong": if (m.to === this.sid) { const rtt = this.now() - m.t; if (rtt >= 0 && rtt < 60000) this.ping = this.ping ? this.ping * 0.7 + rtt * 0.3 : rtt; } return;
       case "bye": return this.onBye(m);
+      case "hit": return this.onHitMsg(m);
+      case "hurt": if (this.role === "guest" && m.to === this.sid && this.fromHost(m.from) && this.sharing) this.g.hurtPlayer(m.dmg, m.fx, m.tick); return;
+      case "kill": return this.onKill(m);
+      case "req": return this.onReq(m);
+      case "ack": { if (m.to !== this.sid || !this.fromHost(m.from)) return; const a = this.asks.get(m.rid); if (a) { this.asks.delete(m.rid); a.done(m); } return; }
+      case "chest": if (this.role === "guest" && this.fromHost(m.from)) this.g.chests[m.key] = { name: m.chest.name, items: cleanItems(m.chest.items) }; return;
     }
   }
 
@@ -271,11 +311,12 @@ export class MpSession {
     if (p.remote && (p.remote.realm !== m.realm)) { p.interp = new Interpolator(INTERP_DELAY_MS); p.interp.push({ t: m.t, x: m.x, y: m.y, vx: m.vx, vy: m.vy }, now); r.x = m.x; r.y = m.y; }
     Object.assign(r, {
       name: m.name, realm: m.realm, tx: m.x, ty: m.y, face: m.face, look: m.look, hp: m.hp, maxHp: m.maxHp, level: m.level, race: m.race,
-      held: m.held as Remote["held"], form: m.form, swing: m.swing, moving: m.moving, ground: m.ground, mask: m.mask, seen: now, ping: m.ping,
+      held: m.held as Remote["held"], form: m.form, swing: m.swing, moving: m.moving, ground: m.ground, mask: m.mask, seen: now, ping: m.ping, vx: m.vx, vy: m.vy,
       host: p.role === "host" && p.uid === this.o.ownerUid,
     });
     p.remote = r; p.name = m.name;
     this.g.others.set(p.sid, r);
+    if (this.role === "guest" && this.fromHost(m.from) && this.sharing && m.realm === this.g.realm && m.foes) this.applyCombat(m);
     if (this.role === "guest" && this.fromHost(m.from)) {
       if (m.clock && (Math.abs(this.g.time - m.clock.time) > 0.004 || this.g.day !== m.clock.day)) { this.g.time = m.clock.time; this.g.day = m.clock.day; }
       // the host has block changes we never got (the last batch was lost): ask for them
@@ -289,6 +330,162 @@ export class MpSession {
     const wasHost = this.fromHost(m.from);
     this.drop(p);
     if (wasHost && this.role === "guest") { this.hostOnline = false; this.hostAnnounced = "away"; this.emit({ kind: "host-left" }); }
+  }
+
+  // ---------------------------------------------------------------- shared combat: host side
+  /** The host's monsters, enemy shots and falling-Cero warnings, for the guests in its realm. */
+  private combatState(): Pick<StateMsg, "foes" | "shots" | "haz"> {
+    const g = this.g;
+    const foes: Foe[] = g.enemies.slice(0, 80).map((e) => {
+      e.id ??= ++g.eid;
+      return {
+        id: e.id, kind: e.kind, x: e.x, y: e.y, vx: e.vx, vy: e.vy, w: e.w, h: e.h, hp: e.hp, max: e.max, face: Math.max(-1, Math.min(1, e.face)), state: e.state, st: e.st, t: e.t,
+        hurt: e.hurt, aggro: e.aggro, bind: e.bind, slow: e.slow, ...(e.boss ? { boss: e.boss } : {}), ...(e.ph !== undefined ? { ph: e.ph } : {}), ...(e.aim !== undefined ? { aim: e.aim } : {}),
+        ...(e.n !== undefined ? { n: e.n } : {}), ...(e.tick !== undefined ? { tick: e.tick } : {}),
+      };
+    });
+    const shots = g.projs.filter((p) => !p.friendly).slice(0, 160).map((p) => ({
+      x: p.x, y: p.y, vx: p.vx, vy: p.vy, r: p.r, color: p.color, shape: p.shape, life: Math.min(60, Math.max(0, p.life)), ...(p.tall !== undefined ? { tall: p.tall } : {}), ...(p.grav !== undefined ? { grav: p.grav } : {}),
+    }));
+    const haz = g.hazards.slice(0, 40).map((h) => ({ x: h.x, gy: h.gy, warn: h.warn, fire: h.fire, dmg: h.dmg }));
+    return { foes, shots, haz };
+  }
+
+  /** Rate limit: may this guest do one more of `what` now? */
+  private allow(sid: string, what: "hits" | "edits", perS: number) {
+    const now = this.now(), b = this.budget.get(sid) ?? { hits: [], edits: [] };
+    this.budget.set(sid, b);
+    const list = b[what].filter((t) => now - t < 1000);
+    b[what] = list;
+    if (list.length >= perS) return false;
+    list.push(now);
+    return true;
+  }
+
+  /** A guest hit a monster. Checked: the guest is here and near it, the hit is not impossibly strong, not too often. */
+  private onHitMsg(m: MessageOf<"hit">) {
+    if (this.role !== "host") return;
+    const p = this.peers.get(m.from), g = this.g;
+    if (!p?.present || !p.last || p.last.realm !== g.realm) return;
+    const e = g.enemies.find((q) => q.id === m.id);
+    if (!e || e.hp <= 0 || (e.kind === "fischer" && (e.state === 9 || g.cine))) return;
+    if (Math.hypot(e.x + e.w / 2 - p.last.x, e.y + e.h / 2 - p.last.y) > HIT_RANGE) return;
+    if (m.dmg > 60 * (1 + p.last.level * 0.3) * 6) return;
+    if (!this.allow(m.from, "hits", HITS_PER_S)) return;
+    e.hp -= m.dmg; e.hurt = 0.15; e.aggro = true; e.lost = 6;
+    g.text(e.x + e.w / 2, e.y - 4, String(Math.round(m.dmg)), m.crit ? "#ffd23c" : "#9fe8ff");
+    let who = this.hitters.get(m.id);
+    if (!who) { who = new Set(); this.hitters.set(m.id, who); }
+    who.add(m.from);
+  }
+
+  /** A monster fell on the host: tell everyone who hit it, so each takes their own reward once. */
+  private onDeath(e: Enemy) {
+    if (!e.id) return;
+    const who = this.hitters.get(e.id);
+    this.hitters.delete(e.id);
+    if (!who?.size) return;
+    this.send({ k: "kill", v: PROTOCOL, from: this.sid, id: e.id, kind: e.kind, max: e.max, x: e.x, y: e.y, w: e.w, h: e.h, ...(e.boss ? { boss: e.boss } : {}), to: [...who].slice(0, 8) });
+  }
+
+  /** A guest asks to change the world. The engine checks it (hostDig, hostPlace, hostChest*, hostSummon). */
+  private onReq(m: ReqMsg) {
+    if (this.role !== "host") return;
+    const p = this.peers.get(m.from), g = this.g;
+    if (!p?.present || !p.last) return;
+    let mine = this.answered.get(m.from);
+    if (!mine) { mine = new Map(); this.answered.set(m.from, mine); }
+    const again = mine.get(m.rid);
+    if (again) { this.send(again); return; } // asked twice: same answer, done once
+    const who = { x: p.last.x, y: p.last.y, face: p.last.face, realm: p.last.realm };
+    const item = m.item && (ITEMS as readonly string[]).includes(m.item) ? (m.item as Item) : null;
+    let r: HostResult;
+    if (who.realm !== g.realm) r = { ok: false, why: "The host is in another realm." };
+    else if ((m.op === "dig" || m.op === "place") && !this.allow(m.from, "edits", EDITS_PER_S)) r = { ok: false, why: "Too fast." };
+    else if (m.op === "dig" && m.x !== undefined && m.y !== undefined && m.t !== undefined) r = g.hostDig(m.x, m.y, m.t, who);
+    else if (m.op === "place" && m.x !== undefined && m.y !== undefined && item) r = g.hostPlace(m.x, m.y, item, who);
+    else if (m.op === "open" && m.key) { const c = g.hostChest(m.key); r = c ? { ok: true, chest: JSON.parse(JSON.stringify(c)) } : { ok: false, why: "That chest is gone." }; }
+    else if (m.op === "put" && m.key && item && m.n) r = g.hostChestPut(m.key, item, m.n);
+    else if (m.op === "take" && m.key && item && m.n) r = g.hostChestTake(m.key, item, m.n);
+    else if (m.op === "name" && m.key && m.name !== undefined) { const c = g.hostChest(m.key); if (c) { c.name = m.name.trim().slice(0, 24) || "Chest"; g.onChest?.(m.key, c); } r = { ok: !!c }; }
+    else if (m.op === "summon" && m.boss) r = g.hostSummon(m.boss, who, m.at ?? null);
+    else r = { ok: false, why: "Not understood." };
+    const ack: AckMsg = {
+      k: "ack", v: PROTOCOL, from: this.sid, to: m.from, rid: m.rid, ok: r.ok, ...(r.why ? { why: r.why } : {}), ...(r.drops ? { drops: r.drops.filter(([, n]) => n > 0) } : {}),
+      ...(r.heart ? { heart: true } : {}), ...(r.chest ? { chest: { name: r.chest.name, items: cleanItems(r.chest.items) } } : {}), ...(m.key ? { key: m.key } : {}),
+    };
+    mine.set(m.rid, ack);
+    if (mine.size > 200) mine.delete(mine.keys().next().value as number);
+    this.send(ack);
+  }
+
+  // ---------------------------------------------------------------- shared combat: guest side
+  /** In the host's realm with the host online, monsters and world changes go through the host; elsewhere, not. */
+  private shareSwitch() {
+    const host = [...this.peers.values()].find((p) => p.role === "host" && p.uid === this.o.ownerUid);
+    const should = this.connection === "open" && this.hostOnline && !!host?.last && host.last.realm === this.g.realm;
+    const g = this.g;
+    g.readOnly = !should;
+    if (should === this.sharing) return;
+    this.sharing = should;
+    g.enemies = []; g.projs = g.projs.filter((p) => p.friendly); g.hazards = []; g.asked.clear();
+    g.guest = should; // no monsters of its own: it sees the host's
+    g.net = should ? this.hooks() : null;
+    g.onHit = should ? (e, dmg, kx, el, crit) => { if (e.id) this.send({ k: "hit", v: PROTOCOL, from: this.sid, id: e.id, dmg: Math.max(0, Math.min(1e5, dmg)), kx, el, crit }); } : null;
+    if (!should && g.dialog?.kind === "chest") g.closeDialog();
+  }
+
+  /** Draw the host's monsters, shots and warnings. Kept objects are updated in place, so effects carry on. */
+  private applyCombat(m: StateMsg) {
+    const g = this.g, have = new Map(g.enemies.map((e) => [e.id, e]));
+    g.enemies = (m.foes ?? []).map((f) => {
+      const e = have.get(f.id) ?? ({ ground: false, cd: 0, dot: 0, lost: 6, look: 0, wdir: 1, wt: 0 } as unknown as Enemy);
+      const hurt = Math.max(e.hurt ?? 0, f.hurt); // a hit this guest just made keeps its flash
+      Object.assign(e, f, { hurt });
+      return e;
+    });
+    const shots: Proj[] = (m.shots ?? []).map((s) => ({ ...s, dmg: 0, friendly: false, pierce: true, hit: new Set(), explode: 0, home: false, elemental: false, bomb: false } as Proj));
+    g.projs = g.projs.filter((p) => p.friendly).concat(shots);
+    g.hazards = (m.haz ?? []).map((h) => ({ ...h, hit: false }));
+  }
+
+  /** A monster this guest fought has fallen: its own drops, experience, quest progress and boss credit, once. */
+  private onKill(m: MessageOf<"kill">) {
+    if (this.role !== "guest" || !this.fromHost(m.from) || !m.to.includes(this.sid) || this.rewarded.has(m.id)) return;
+    this.rewarded.add(m.id);
+    if (this.rewarded.size > 2000) this.rewarded.delete(this.rewarded.values().next().value as number);
+    this.g.reward({ kind: m.kind, max: m.max, x: m.x, y: m.y, w: m.w, h: m.h, ...(m.boss ? { boss: m.boss } : {}) });
+  }
+
+  /** Ask the host for a world change; repeated until it answers. */
+  private ask(body: Omit<ReqMsg, "k" | "v" | "from" | "rid">, done: (a: AckMsg) => void) {
+    const msg: ReqMsg = { k: "req", v: PROTOCOL, from: this.sid, rid: ++this.rid, ...body };
+    this.asks.set(msg.rid, { msg, sent: this.now(), done });
+    this.send(msg);
+  }
+
+  /** What a guest's game calls instead of changing the world itself. Items move only when the host says yes. */
+  private hooks(): NetHooks {
+    const g = this.g, no = (a: AckMsg) => { if (a.why) g.say(a.why); };
+    const setChest = (a: AckMsg) => { if (a.key && a.chest) g.chests[a.key] = { name: a.chest.name, items: cleanItems(a.chest.items) }; };
+    return {
+      dig: (x, y, t) => this.ask({ op: "dig", x, y, t }, (a) => {
+        g.asked.delete(`${x},${y}`);
+        if (!a.ok) return no(a);
+        if (a.heart) g.gainHeart(x * 16 + 8, y * 16 + 8);
+        for (const [it, n] of a.drops ?? []) if ((ITEMS as readonly string[]).includes(it)) g.drops.push({ x: x * 16 + 4, y: y * 16 + 4, vy: -60, item: it as Item, n });
+      }),
+      place: (x, y, item) => this.ask({ op: "place", x, y, item }, (a) => { g.asked.delete(`${x},${y}`); if (a.ok) g.placed(x, y, item); else no(a); }),
+      chestOpen: (key) => this.ask({ op: "open", key }, (a) => { if (!a.ok) return no(a); setChest(a); g.showChest(key); }),
+      chestPut: (key, item, n) => this.ask({ op: "put", key, item, n }, (a) => { if (a.ok) setChest(a); else { g.give(item, n); no(a); } }),
+      chestTake: (key, item, n) => this.ask({ op: "take", key, item, n }, (a) => { setChest(a); if (a.ok) g.give(item, n); else no(a); }),
+      chestName: (key, name) => this.ask({ op: "name", key, name }, () => undefined),
+      summon: (boss, item, at) => this.ask({ op: "summon", boss, at }, (a) => {
+        if (!a.ok) return no(a);
+        if (item && g.inv[item] > 0) g.inv[item]--;
+        g.npcs = g.npcs.filter((n) => n.def.act?.boss !== boss);
+      }),
+    };
   }
 
   // ---------------------------------------------------------------- blocks: host side
@@ -376,4 +573,11 @@ export class MpSession {
       this.tileSeq = seq;
     }
   }
+}
+
+/** Item counts as numbers, nothing else, nothing negative. */
+function cleanItems(items: Partial<Record<string, number>>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, n] of Object.entries(items)) if ((ITEMS as readonly string[]).includes(k) && typeof n === "number" && n > 0) out[k] = Math.floor(n);
+  return out;
 }

@@ -9,16 +9,22 @@ import { iconRects, type IconId } from "./icons";
 import { HAIR_COLORS, HAIR_STYLES, ROBES, SASHES, SKINS, bodyRects, defaultLook, randomLook, type Look } from "./look";
 import { ELEMENT_COLOR, ELEMENT_EFFECT, ZANPAKUTO, type Zanpakuto } from "./zanpakuto";
 import { condText, holds } from "./story";
+import { RACES, RACE_BLURB, RACE_COLOR, RACE_NAME, buildCharacter, type Character, type Dice, type Race } from "./races";
+import { peekDice, primaryOf, primaryOfSave, useDice } from "./roll";
+import { CharacterPanel, ChestPanel, NewCharacterReveal } from "./CharacterUI";
 import { Banner, DialogLayer, Journal, Tracker } from "./StoryUI";
 import { MpHud, MultiplayerMenu, mpStartSave, useMultiplayer, type MenuAction, type MpPlan } from "./MultiplayerUI";
 import { charOf, mergeSave } from "./net/saves";
 import type { MpSession } from "./net/session";
 
-const ABILITY_KEYS: { id: AbilityId; key: string; label: string }[] = [
-  { id: "wave", key: "Q", label: "Signature" }, { id: "byakurai", key: "X", label: "Byakurai" }, { id: "shakkaho", key: "Z", label: "Shakkaho" },
-  { id: "rikujo", key: "C", label: "Bind" }, { id: "shunpo", key: "⇧", label: "Shunpo" }, { id: "kaido", key: "H", label: "Kaido" },
-  { id: "bankai", key: "R", label: "Bankai" }, { id: "hollow", key: "V", label: "Mask" }, { id: "final", key: "F", label: "Final" },
+/** The action bar. Q and F use the power of the race whose weapon is in hand; R transforms; Ctrl dodges. */
+const ABILITY_KEYS: { id: AbilityId | "q" | "f" | "form" | "dodge"; key: string; label: string }[] = [
+  { id: "q", key: "Q", label: "Power" }, { id: "byakurai", key: "X", label: "Byakurai" }, { id: "shakkaho", key: "Z", label: "Shakkaho" },
+  { id: "rikujo", key: "C", label: "Bind" }, { id: "shunpo", key: "⇧", label: "Shunpo" }, { id: "kaido", key: "H", label: "Heal" },
+  { id: "form", key: "R", label: "Transform" }, { id: "hollow", key: "V", label: "Mask" }, { id: "f", key: "F", label: "Final" }, { id: "dodge", key: "Ctrl", label: "Dodge" },
 ];
+const Q_ABILITY: Record<Race, AbilityId> = { reaper: "wave", hollow: "cero", quincy: "regen" };
+const F_ABILITY: Record<Race, AbilityId> = { reaper: "final", hollow: "lanza", quincy: "sstrike" };
 const PASSIVES: { id: AbilityId; label: string }[] = [
   { id: "shikai", label: "Shikai" }, { id: "pick2", label: "Digger's Gloves" }, { id: "armor", label: "Reinforced Shihakusho" }, { id: "haori", label: "Captain's Haori" },
   { id: "charm", label: "Soul Charm" }, { id: "edge1", label: "Tempered Edge I" }, { id: "edge2", label: "Tempered Edge II" }, { id: "edge3", label: "Tempered Edge III" },
@@ -45,7 +51,11 @@ interface Session { z: Zanpakuto; seed: number; save: SaveData | null; worldId: 
   /** Set when this is a shared (multiplayer) world. */
   mp?: MpPlan;
   /** Changes when a shared world is reloaded, so the game screen starts fresh. */
-  nonce?: number }
+  nonce?: number;
+  /** The character for a new world (race, hybrid, hidden powers). Saved worlds carry their own. */
+  char?: Character;
+  /** Just created: show what the dice gave, once. */
+  fresh?: boolean }
 
 function CharacterPreview({ look }: { look: Look }) {
   const b = bodyRects(look);
@@ -101,10 +111,12 @@ function Customizer({ look, onChange }: { look: Look; onChange: (l: Look) => voi
 export function BleachGame() {
   const qc = useQueryClient();
   const [phase, setPhase] = useState<"title" | "roll" | "play" | "mp">("title");
+  /** Character creation: the chosen race and the dice (from the server when signed in). */
+  const [race, setRace] = useState<Race>("reaper");
+  const [dice, setDice] = useState<{ dice: Dice; server: boolean } | null>(null);
   /** A shared world waiting for the player to roll and shape a character before entering it. */
   const [pendingMp, setPendingMp] = useState<MpPlan | null>(null);
   const [session, setSession] = useState<Session | null>(null);
-  const [rollName, setRollName] = useState("");
   const [busy, setBusy] = useState("");
   const [authError, setAuthError] = useState("");
 
@@ -123,25 +135,19 @@ export function BleachGame() {
     },
   });
 
+  /** Character creation: pick a race and a look. The power itself stays hidden until level 20. */
   const start = () => {
-    setPhase("roll"); setSession(null);
-    let n = 0;
-    const iv = setInterval(() => {
-      const pick = ZANPAKUTO[Math.floor(Math.random() * ZANPAKUTO.length)];
-      if (pick) setRollName(`${pick.blade} — ${pick.wielder}`);
-      if (++n > 28) {
-        clearInterval(iv);
-        const final = ZANPAKUTO[Math.floor(Math.random() * ZANPAKUTO.length)] ?? ZANPAKUTO[0];
-        if (final) setSession({ z: final, seed: Math.floor(Math.random() * 1e9), save: null, worldId: null, look: defaultLook(final.wielder) });
-      }
-    }, 70);
+    setPhase("roll"); setDice(null);
+    const z0 = ZANPAKUTO[0]!;
+    setSession({ z: z0, seed: Math.floor(Math.random() * 1e9), save: null, worldId: null, look: randomLook() });
+    void peekDice(!!userId).then(setDice);
   };
   const resume = async (id: string) => {
     setBusy(id);
     const { data, error } = await supabase.from("worlds").select("data").eq("id", id).maybeSingle();
     setBusy("");
     const save = data?.data as unknown as SaveData | undefined;
-    const z = save ? ZANPAKUTO.find((q) => q.wielder === save.wielder) : undefined;
+    const z = save ? primaryOfSave(save) : undefined;
     if (error || !save || !z) { setAuthError("That world could not be loaded."); return; }
     setSession({ z, seed: save.seed, save, worldId: id, look: save.look ?? defaultLook(z.wielder) }); setPhase("play");
   };
@@ -157,7 +163,7 @@ export function BleachGame() {
     if (a.kind === "host-solo") {
       const { data } = await supabase.from("worlds").select("data").eq("id", a.soloId).maybeSingle();
       const save = data?.data as unknown as SaveData | undefined;
-      const sz = save ? ZANPAKUTO.find((q) => q.wielder === save.wielder) : undefined;
+      const sz = save ? primaryOfSave(save) : undefined;
       if (!save || !sz) { setAuthError("That world could not be loaded."); return; }
       setPendingMp(null);
       setSession({ z: sz, seed: save.seed, save, worldId: null, look: save.look ?? defaultLook(sz.wielder), mp: a.plan }); setPhase("play");
@@ -166,17 +172,21 @@ export function BleachGame() {
     const plan = a.plan, doc = plan.doc;
     if (!doc) return;
     const known = plan.char ?? (plan.role === "host" ? { wielder: doc.save.wielder, look: doc.save.look } : null);
-    const kz = known ? ZANPAKUTO.find((q) => q.wielder === known.wielder) : undefined;
+    const kz = plan.char ? primaryOfSave(plan.char) : known ? primaryOfSave(doc.save) : undefined;
     if (known && kz) { // back in a world where this player already has a character
       setPendingMp(null);
       setSession({ z: kz, seed: doc.save.seed, save: null, worldId: null, look: known.look ?? defaultLook(kz.wielder), mp: plan }); setPhase("play");
       return;
     }
-    setPendingMp(plan); start(); // first visit: roll a zanpakuto and shape a character for this world
+    setPendingMp(plan); start(); // first visit: make a character for this world
   };
+  /** Make the character from the chosen race and the dice, and enter. */
   const enterRolled = () => {
-    if (pendingMp?.doc) { const seed = pendingMp.doc.save.seed; setSession((q) => (q ? { ...q, seed, mp: pendingMp } : q)); }
-    else if (pendingMp) setSession((q) => (q ? { ...q, mp: pendingMp } : q));
+    if (!dice || !session) return;
+    const char = buildCharacter(race, dice.dice), z = primaryOf(char);
+    void useDice(dice.server);
+    const seed = pendingMp?.doc ? pendingMp.doc.save.seed : session.seed;
+    setSession({ ...session, z, seed, char, fresh: true, ...(pendingMp ? { mp: pendingMp } : {}) });
     setPendingMp(null); setPhase("play");
   };
   const signIn = async (provider: "google" | "lovable") => {
@@ -191,7 +201,6 @@ export function BleachGame() {
       onQuit={() => { setPhase(session.mp ? "mp" : "title"); setSession(null); void qc.invalidateQueries({ queryKey: ["worlds"] }); }}
       onReload={(mp) => setSession((q) => (q ? { ...q, mp, nonce: Date.now() } : q))} />;
   }
-  const z = session?.z ?? null;
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4 py-10 text-foreground">
@@ -211,7 +220,7 @@ export function BleachGame() {
                 Multiplayer
               </button>
             </div>
-            <p className="font-pixel text-sm text-muted-foreground">Each world grants a random zanpakuto from {ZANPAKUTO.length} soul reapers.</p>
+            <p className="font-pixel text-sm text-muted-foreground">Choose Soul Reaper, Hollow or Quincy. Your power stays hidden until it awakens at level 20.</p>
             <div className="mx-auto mt-6 max-w-md rounded-sm border-2 border-border bg-card p-4 text-left font-pixel">
               {user.isLoading ? <p className="text-sm text-muted-foreground">Checking your account…</p> : userId ? (
                 <>
@@ -223,11 +232,11 @@ export function BleachGame() {
                   {worlds.data?.length === 0 && <p className="text-sm text-muted-foreground">No saved worlds yet. Create one and it saves as you play.</p>}
                   <ul className="space-y-2">
                     {worlds.data?.map((w) => {
-                      const wz = ZANPAKUTO.find((q) => q.wielder === w.wielder);
+                      const wz = ZANPAKUTO.find((q) => q.wielder === w.wielder), at = worlds.data?.indexOf(w) ?? 0;
                       return (
                         <li key={w.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-sm border border-border p-2">
                           <div className="min-w-0">
-                            <p className="truncate text-base" style={{ color: wz ? ELEMENT_COLOR[wz.element] : undefined }}>{wz?.blade ?? "Asauchi"} · {w.wielder}</p>
+                            <p className="truncate text-base" style={{ color: wz ? ELEMENT_COLOR[wz.element] : undefined }}>World {(worlds.data?.length ?? 0) - at}</p>
                             <p className="text-xs text-muted-foreground">Day {w.day} · saved {new Date(w.updated_at).toLocaleString()}</p>
                           </div>
                           <div className="flex shrink-0 gap-2">
@@ -262,29 +271,30 @@ export function BleachGame() {
           <MultiplayerMenu userId={userId} soloWorlds={worlds.data ?? []} onAction={(a) => void mpAction(a)} onBack={() => setPhase("title")} />
         )}
         {phase === "mp" && authError && <p role="alert" className="mt-2 text-center font-pixel text-sm text-destructive">{authError}</p>}
-        {phase === "roll" && !z && (
-          <div className="mt-10 font-pixel">
-            <p className="text-muted-foreground">Your soul resonates with…</p>
-            <p className="mt-3 text-2xl text-primary">{rollName}</p>
-          </div>
-        )}
-        {phase === "roll" && z && (
-          <div className="mt-8 rounded-sm border-2 border-border bg-card p-6 font-pixel">
-            <p className="text-muted-foreground">Your zanpakuto has awakened</p>
-            <p className="mt-2 font-display text-4xl font-bold" style={{ color: ELEMENT_COLOR[z.element] }}>{z.blade}</p>
-            <p className="mt-1 text-lg">{z.canon ? `Wielded by ${z.wielder}` : `${z.wielder}'s unnamed blade`}</p>
-            <p className="mt-3 text-sm text-muted-foreground">Element: {z.element} · {ELEMENT_EFFECT[z.element]}</p>
-            <p className="text-sm text-muted-foreground">Signature technique: {z.technique}</p>
-            {session && <Customizer look={session.look} onChange={(look) => setSession((q) => (q ? { ...q, look } : q))} />}
+        {phase === "roll" && session && (
+          <div className="mt-8 rounded-sm border-2 border-border bg-card p-6 font-pixel" data-testid="creator">
+            <p className="font-display text-2xl">Create your character</p>
+            <p className="mt-1 text-sm text-muted-foreground">Your soul chooses its path. What power sleeps inside it, you will learn at level 20.</p>
+            <div className="mt-4 grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Race">
+              {RACES.map((r) => (
+                <button key={r} type="button" role="radio" aria-checked={race === r} onClick={() => setRace(r)} data-testid={`race-${r}`}
+                  className={`rounded-sm border-2 p-3 text-left transition ${race === r ? "border-primary bg-primary/10" : "border-border hover:border-white/40"}`}>
+                  <div className="font-display text-xl" style={{ color: RACE_COLOR[r] }}>{RACE_NAME[r]}</div>
+                  <div className="mt-1 text-xs leading-snug text-muted-foreground">{RACE_BLURB[r]}</div>
+                </button>
+              ))}
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">Some souls are born carrying two races, or all three. You will find out when you arrive.</p>
+            <Customizer look={session.look} onChange={(look) => setSession((q) => (q ? { ...q, look } : q))} />
             {pendingMp && <p className="mt-4 text-sm text-muted-foreground">This character is yours in “{pendingMp.worldName}”.</p>}
-            <button onClick={enterRolled} className="mt-6 w-56 rounded-sm border-2 border-primary bg-primary px-6 py-2 text-lg text-primary-foreground hover:brightness-110">
-              Enter the world
+            <button onClick={enterRolled} disabled={!dice} data-testid="enter-world" className="mt-6 w-56 rounded-sm border-2 border-primary bg-primary px-6 py-2 text-lg text-primary-foreground hover:brightness-110 disabled:opacity-50">
+              {dice ? "Enter the world" : "Reading your soul…"}
             </button>
           </div>
         )}
         <div className="mt-10 grid grid-cols-2 gap-x-6 gap-y-1 text-left font-pixel text-sm text-muted-foreground sm:grid-cols-3">
           <span>A/D · move</span><span>Space · jump (twice in air)</span><span>1–0 / wheel · hotbar</span>
-          <span>Click · use, 3-hit combo</span><span>E · inventory &amp; forge</span><span>B · recipe book</span><span>S · drop through platforms</span><span>T · talk, read, use portals</span><span>J · journal &amp; quests</span><span>Q X Z C ⇧ H R V F · abilities</span>
+          <span>Click · attack / use</span><span>Right click · aim bow, open chest</span><span>E · inventory &amp; forge</span><span>K · character &amp; attributes</span><span>B · recipe book</span><span>J · journal &amp; quests</span><span>T · talk, read, use portals</span><span>Ctrl · dodge</span><span>R · transform</span><span>Q / F · race powers</span><span>S · drop through platforms</span>
         </div>
       </div>
     </div>
@@ -311,6 +321,8 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
   const [pickId, setPickId] = useState("bench");
   const [journal, setJournal] = useState(false);
   const [players, setPlayers] = useState(false);
+  const [charOpen, setCharOpen] = useState(false);
+  const [reveal, setReveal] = useState(!!session.fresh);
   const netRef = useRef<MpSession | null>(null);
   const mpPlan = session.mp;
   /** The live game, as state: the multiplayer connection follows it if it is ever replaced. */
@@ -350,8 +362,8 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const fresh = () => charOf(new Game(document.createElement("canvas"), z, seed, undefined, session.look));
-    const g = new Game(canvas, z, seed, (mpPlan ? mpStartSave(mpPlan, fresh, mergeSave) : undefined) ?? session.save ?? undefined, session.look);
+    const fresh = () => charOf(new Game(document.createElement("canvas"), z, seed, undefined, session.look, session.char));
+    const g = new Game(canvas, z, seed, (mpPlan ? mpStartSave(mpPlan, fresh, mergeSave) : undefined) ?? session.save ?? undefined, session.look, session.char);
     gameRef.current = g;
     setLiveGame(g);
     // a shared world: no pausing, and no world changes until the connection is up (the session lifts this for the host)
@@ -372,34 +384,38 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
     const first = setTimeout(() => { if (!mpPlan) void saveRef.current(); }, 3000);
     const kd = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if (k === "escape") { setOpen(false); setHeld(null); setBook(false); setJournal(false); setPlayers(false); g.closeDialog(); return; }
+      if (k === "escape") { setOpen(false); setHeld(null); setBook(false); setJournal(false); setPlayers(false); setCharOpen(false); g.closeDialog(); return; }
       if (e.target instanceof HTMLInputElement) return;
       if (g.dialog) return; // a conversation is open: the buttons on screen drive it
       if (k === "t") { setOpen(false); setBook(false); setJournal(false); g.interact(); return; }
       if (k === "j") { setJournal((o) => !o); return; }
+      if (k === "k") { setCharOpen((o) => !o); return; }
       if (k === "p" && mpPlan) { setPlayers((o) => !o); return; }
       if (k === " ") e.preventDefault();
       if (k === "b") { setBook((o) => !o); return; }
       if (k === "e") { setOpen((o) => !o); setHeld(null); return; }
       if (k === "m") { g.sfx.muted = !g.sfx.muted; return; }
       if (k.length === 1 && k >= "0" && k <= "9") g.sel = k === "0" ? 9 : Number(k) - 1;
-      if (k === "q") g.useAbility("wave");
+      if (k === "q") g.cast("q");
       if (k === "x") g.useAbility("byakurai");
       if (k === "z") g.useAbility("shakkaho");
       if (k === "c") g.useAbility("rikujo");
       if (k === "shift") g.useAbility("shunpo");
       if (k === "h") g.useAbility("kaido");
-      if (k === "r") g.useAbility("bankai");
+      if (k === "r") g.transform();
+      if (k === "control" && !e.repeat) g.dodge();
+      if (k === "g") g.cycleArrow();
       if (k === "v") g.useAbility("hollow");
-      if (k === "f") g.useAbility("final");
+      if (k === "f") g.cast("f");
       g.keys.add(k);
     };
     const ku = (e: KeyboardEvent) => g.keys.delete(e.key.toLowerCase());
     const mm = (e: MouseEvent) => { g.mouse.x = e.clientX; g.mouse.y = e.clientY; };
-    const md = (e: MouseEvent) => { if (e.target === canvas) { g.mouse.down = true; mm(e); } };
-    const mu = () => { g.mouse.down = false; };
+    // left button attacks and uses; right button aims a bow, or opens the chest under the cursor
+    const md = (e: MouseEvent) => { if (e.target !== canvas) return; mm(e); if (e.button === 2) g.mouse.right = true; else if (e.button === 0) g.mouse.down = true; };
+    const mu = (e: MouseEvent) => { if (e.button === 2) g.mouse.right = false; else if (e.button === 0) g.mouse.down = false; };
     const wh = (e: WheelEvent) => { if (e.target !== canvas) return; e.preventDefault(); const n = g.hotbar.length; g.sel = (g.sel + (e.deltaY > 0 ? 1 : -1) + n) % n; };
-    const blur = () => { g.keys.clear(); g.mouse.down = false; };
+    const blur = () => { g.keys.clear(); g.mouse.down = false; g.mouse.right = false; };
     window.addEventListener("resize", onResize);
     window.addEventListener("keydown", kd); window.addEventListener("keyup", ku);
     window.addEventListener("mousemove", mm); window.addEventListener("mousedown", md); window.addEventListener("mouseup", mu);
@@ -474,9 +490,14 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
             <div className="h-3 w-full rounded-sm bg-black/60"><div className="h-full rounded-sm bg-[#d7263d]" style={{ width: `${(snap.hp / snap.maxHp) * 100}%` }} /></div>
             <div>Reiatsu {Math.floor(snap.rei)}/{snap.maxRei}</div>
             <div className="h-3 w-full rounded-sm bg-black/60"><div className="h-full rounded-sm" style={{ width: `${(snap.rei / snap.maxRei) * 100}%`, background: col }} /></div>
+            <div className="h-1.5 w-full rounded-sm bg-black/60" title={`Stamina ${Math.floor(snap.stam)}/${snap.maxStam}`} data-testid="stamina"><div className="h-full rounded-sm bg-[#f0c04a]" style={{ width: `${(snap.stam / Math.max(1, snap.maxStam)) * 100}%` }} /></div>
+            <button type="button" onClick={() => setCharOpen((o) => !o)} className="block w-full text-right" data-testid="level">
+              <span>Level {snap.level}</span>{snap.points > 0 && <span className="ml-2 rounded-sm bg-primary px-1.5 text-xs text-primary-foreground">+{snap.points} points · K</span>}
+              <span className="mt-0.5 block h-1.5 w-full rounded-sm bg-black/60"><span className="block h-full rounded-sm bg-[#9fe8ff]" style={{ width: `${snap.xpNeed ? (snap.xp / snap.xpNeed) * 100 : 100}%` }} /></span>
+            </button>
             <div className="pt-1 text-white/70">Day {snap.day} · {snap.time} {snap.invasion ? "☠ Hollow Invasion" : snap.night ? "☾ Night" : "☀ Day"}</div>
             <div className="text-white/70">{snap.place}{snap.depth > 0 ? ` · depth ${snap.depth}` : ""}</div>
-            <div className="font-display text-lg" style={{ color: col }}>{z.blade}{snap.bankai ? " · BANKAI" : ""}{snap.hollow > 0 ? ` · MASK ${Math.ceil(snap.hollow)}s` : ""}</div>
+            <div className="font-display text-lg" style={{ color: col }}>{snap.revealed ? z.blade : snap.char.races.map((r) => RACE_NAME[r]).join(" + ")}{snap.bankai ? ` · ${(snap.forms.find((f) => f.id === snap.form)?.name ?? "Released").toUpperCase()}` : ""}{snap.hollow > 0 ? ` · MASK ${Math.ceil(snap.hollow)}s` : ""}</div>
             <canvas ref={miniRef} width={128} height={80} aria-label="Minimap" className="ml-auto h-[120px] w-[192px] rounded-sm border-2 border-white/25 [image-rendering:pixelated]" />
             <Tracker snap={snap} />
           </div>
@@ -492,8 +513,11 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
           {/* abilities */}
           <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1.5">
             {ABILITY_KEYS.map((a) => {
-              const has = snap.unlocked.includes(a.id), cd = snap.cds[a.id] ?? 0;
-              const active = (a.id === "bankai" && snap.bankai) || (a.id === "hollow" && snap.hollow > 0);
+              const raceAb = (m: Record<Race, AbilityId>) => snap.char.races.map((r) => m[r]).find((id) => snap.unlocked.includes(id));
+              const real = a.id === "q" ? raceAb(Q_ABILITY) : a.id === "f" ? raceAb(F_ABILITY) : a.id === "form" || a.id === "dodge" ? undefined : a.id;
+              const has = a.id === "dodge" ? true : a.id === "form" ? snap.forms.some((f) => f.unlocked) : !!real && snap.unlocked.includes(real);
+              const cd = snap.cds[a.id === "form" ? "form" : a.id === "dodge" ? "dodge" : real ?? ""] ?? 0;
+              const active = (a.id === "form" && snap.bankai) || (a.id === "hollow" && snap.hollow > 0);
               return (
                 <div key={a.id} className={`relative flex h-14 w-[3.6rem] flex-col items-center justify-center rounded-sm border-2 bg-black/60 ${active ? "border-primary" : "border-white/20"} ${has ? "" : "opacity-35"}`}>
                   <span className="text-lg" style={{ color: has ? col : undefined }}>{a.key}</span>
@@ -520,6 +544,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
             <div className="flex gap-2">
               <button onClick={() => { setOpen((o) => !o); setHeld(null); }} className={BTN}>Inventory (E){ready > 0 ? ` · ${ready} to forge` : ""}</button>
               <button onClick={() => setBook((o) => !o)} className={BTN}>Recipe book (B)</button>
+              <button onClick={() => setCharOpen((o) => !o)} className={BTN} data-testid="character-button">Character (K){snap.points + snap.skillPoints > 0 ? ` · ${snap.points + snap.skillPoints} to spend` : ""}</button>
               <button onClick={() => setJournal((o) => !o)} className={BTN}>Journal (J)</button>
               {mpPlan && <button onClick={() => setPlayers((o) => !o)} className={BTN}>Players (P)</button>}
               {userId && <button onClick={() => void save()} className={BTN}>Save</button>}
@@ -541,13 +566,13 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
                   ))}
                 </div>
                 <div className="mt-2 min-h-16 rounded-sm border border-white/15 p-2 text-xs">
-                  {held ? (<><div className="text-sm" style={{ color: held === "sword" ? col : undefined }}>{held === "sword" ? z.blade : slotName(held)}</div><div className="text-white/70">{ITEM_DESC[held]}</div><div className="mt-1 text-primary">Click a hotbar slot above to carry it there.</div></>)
+                  {held ? (<><div className="text-sm" style={{ color: held === "sword" ? col : undefined }}>{held === "sword" ? (snap.revealed ? z.blade : "Zanpakuto") : slotName(held)}</div><div className="text-white/70">{ITEM_DESC[held]}</div><div className="mt-1 text-primary">Click a hotbar slot above to carry it there.</div></>)
                     : <span className="text-white/50">Click an item to see what it does and put it on your hotbar.</span>}
                 </div>
                 <h3 className="mt-3 font-display text-lg">Powers</h3>
                 <ul className="mt-1 space-y-0.5 text-xs">
                   {PASSIVES.map((a) => <li key={a.id} className={snap.unlocked.includes(a.id) ? "" : "text-white/35"}>{snap.unlocked.includes(a.id) ? "◆" : "◇"} {a.label}</li>)}
-                  {ABILITY_KEYS.map((a) => <li key={a.id} className={snap.unlocked.includes(a.id) ? "" : "text-white/35"}>{snap.unlocked.includes(a.id) ? "◆" : "◇"} [{a.key}] {a.id === "wave" ? z.technique : a.label}</li>)}
+                  {ABILITY_KEYS.flatMap((a) => (a.id === "q" || a.id === "f" || a.id === "form" || a.id === "dodge" ? [] : [{ ...a, id: a.id }])).map((a) => <li key={a.id} className={snap.unlocked.includes(a.id) ? "" : "text-white/35"}>{snap.unlocked.includes(a.id) ? "◆" : "◇"} [{a.key}] {a.label}</li>)}
                 </ul>
               </div>
               <div className="min-w-0 flex-1 overflow-y-auto">
@@ -662,7 +687,10 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
             </div>
           )}
           {journal && !snap.dialog && <Journal snap={snap} onClose={() => setJournal(false)} />}
-          {g && <DialogLayer snap={snap} game={g} />}
+          {g && snap.dialog?.kind !== "chest" && <DialogLayer snap={snap} game={g} />}
+          {g && snap.chest && <ChestPanel snap={snap} game={g} />}
+          {g && charOpen && <CharacterPanel snap={snap} game={g} onClose={() => setCharOpen(false)} />}
+          {reveal && <NewCharacterReveal snap={snap} onClose={() => setReveal(false)} />}
         </>
       )}
       {mpPlan && <MpHud plan={mpPlan} mp={mp} panel={players} setPanel={setPlayers} />}

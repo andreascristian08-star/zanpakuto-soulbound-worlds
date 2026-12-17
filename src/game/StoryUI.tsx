@@ -142,6 +142,18 @@ export function DialogLayer({ snap, game }: { snap: Snapshot; game: Game }) {
   const d = snap.dialog;
   if (!d) return null;
   if (d.kind === "talk") { const npc = npcById(d.id); return npc ? <Talk key={npc.id} npc={npc} snap={snap} game={game} /> : null; }
+  if (d.kind === "lore" && snap.reading) {
+    // a carved tablet: each one in a world has its own inscription, written once and saved with the world
+    const r = snap.reading;
+    return (
+      <div className={`absolute bottom-24 left-1/2 w-[min(40rem,calc(100vw-1.5rem))] -translate-x-1/2 p-4 text-center ${PANEL}`} role="dialog" aria-label="Carved tablet" data-testid="dialog">
+        <div className="text-xs uppercase tracking-[0.3em] text-[#9fe8ff]">Carved tablet · {r.cat}{r.id ? ` · No. ${r.id}` : ""}</div>
+        <div className="mt-1 font-display text-2xl">{r.sealed ? "Sealed carvings" : r.title}</div>
+        <p className="mt-2 whitespace-pre-line text-base leading-snug text-white/85" data-testid="tablet-text">{r.sealed ? `The carvings will not come clear yet. ${r.sealed} first.` : r.text}</p>
+        <button type="button" className={`${BTN} mt-3`} onClick={() => game.closeDialog()}>Step away</button>
+      </div>
+    );
+  }
   if (d.kind === "lore") {
     const l = loreById(d.id), ok = !!l && holds(snap.story, l.when);
     return (
@@ -264,6 +276,8 @@ export function Journal({ snap, onClose }: { snap: Snapshot; onClose: () => void
           <>
             <p className="mb-2 text-xs text-white/50">{st.lore.length} of {LORE.length} entries recorded. Read carved stones and ask people what they know.</p>
             <ul className="space-y-2">{st.lore.map((id) => { const l = loreById(id); return l ? <li key={id} className="rounded-sm border-2 border-white/10 p-2"><div className="font-display text-lg leading-tight">{l.title}</div><div className="text-xs text-white/75">{l.text}</div></li> : null; })}</ul>
+            <h3 className="mb-1 mt-4 text-xs uppercase tracking-wide text-white/50">Carved tablets · {snap.tablets.length} of {snap.tabletCount} found in this world</h3>
+            <ul className="space-y-2" data-testid="journal-tablets">{snap.tablets.map((t) => <li key={t.id} className="rounded-sm border-2 border-[#9fe8ff]/20 p-2"><div className="text-[10px] uppercase tracking-wide text-[#9fe8ff]">{t.cat} · No. {t.id}</div><div className="font-display text-lg leading-tight">{t.title}</div><div className="whitespace-pre-line text-xs text-white/75">{t.text}</div></li>)}</ul>
           </>
         )}
         {tab === "Bosses" && <BossRows st={st} />}

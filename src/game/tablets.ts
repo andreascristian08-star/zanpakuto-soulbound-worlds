@@ -101,6 +101,15 @@ const OPENERS = [
   (p: string) => `A record, ${p}:`,
   (p: string, s: string) => `Written fast and deep, ${p}, by ${s} with no time to be neat.`,
   (_p: string, s: string) => `The first lines are a prayer and have been worn smooth. What ${s} carved beneath them is still sharp.`,
+  (p: string) => `Someone wanted this remembered ${p}. They pressed hard enough to crack the stone.`,
+  (_p: string, s: string) => `Half of it is in the old script. The rest, in a hurried modern hand, belongs to ${s}.`,
+  (p: string) => `Water has run down this face for centuries, yet the account from ${p} is perfectly legible.`,
+  (_p: string, s: string) => `It reads like a letter that was never sent. The sender, ${s}, did not finish the greeting.`,
+  (p: string) => `A testimony, sworn ${p}, and witnessed by three marks that are not names.`,
+  (_p: string, s: string) => `There are tally marks all around the edge, as if ${s} was counting days while carving.`,
+  (p: string) => `Riddled with tiny holes, as if something fed on it. Still, the words from ${p} hold:`,
+  (_p: string, s: string) => `You have to tilt your head to read it: ${s} cut it upside down, perhaps so only the curious would bother.`,
+  (p: string) => `Fresh chisel dust lies at the foot of it, though the account itself is from ${p}.`,
 ];
 const CLOSERS = [
   "Below, a second hand has added: \"I checked. It is true.\"", "The last line has been chiselled out on purpose.", "A riddle follows: \"I am lighter than a soul and heavier than a world. Carry me and you will not sink.\"",
@@ -127,7 +136,9 @@ const fits = (f: Fact, s: TabletSlot) => (!f.r || f.r === s.realm) && (!f.w || (
 export function makeTablets(seed: number, slots: TabletSlot[], taken: Tablet[] = []): Record<string, Tablet> {
   const out: Record<string, Tablet> = {}, all = [...taken];
   const usedTitles = new Set(all.map((t) => t.title)), usedIds = new Set(all.map((t) => t.id));
-  const usedClosers = new Set<string>();
+  const usedClosers = new Set<string>(), usedOpeners = new Set<number>();
+  /** Which opening each tablet got, so no opening is reused until every one has been. */
+  const openerOf = new Map<string, number>();
   for (const s of slots) {
     let h = seed >>> 0;
     for (const ch of s.key) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
@@ -140,13 +151,15 @@ export function makeTablets(seed: number, slots: TabletSlot[], taken: Tablet[] =
     for (let attempt = 0; attempt < 24; attempt++) {
       const f = pool.length ? pick(pool) : undefined;
       const closers = CLOSERS.filter((c) => !usedClosers.has(c));
-      const closer = pick(closers.length ? closers : CLOSERS), opener = pick(OPENERS)(pick(PERIODS), pick(SCRIBES));
+      const openers = OPENERS.filter((_, i) => !usedOpeners.has(i)), open1 = pick(openers.length ? openers : OPENERS);
+      const closer = pick(closers.length ? closers : CLOSERS), opener = open1(pick(PERIODS), pick(SCRIBES));
       // when every account has been used, the stone is a fragment: only its framing survives
-      const core = f ? f.x : `Most of the face has sheared away. What is left reads only: "...and the ${pick(["scales", "gate", "moon", "mask", "arrow", "blade"])} ${pick(["was returned", "did not hold", "is still counting", "waits below"])}."`;
+      const core = f ? f.x : `${pick(["Most of the face has sheared away.", "A Hollow's claws have raked across it.", "It has split in two along a vein of quartz.", "Soot covers all but a corner.", "Someone tried to sand it blank and gave up."])} What is left reads only: "...${pick(["and the", "until the", "because the", "never trust the", "count again the"])} ${pick(["scales", "gate", "moon", "mask", "arrow", "blade", "butterfly", "king", "desert", "chain"])} ${pick(["was returned", "did not hold", "is still counting", "waits below", "remembers your name", "was never ours", "opens twice", "has a twin"])}${pick([".", " ...", ", and then the stone breaks off.", " (the rest is gone)."])}"`;
       const text = `${opener} ${core} ${closer}`;
       const sim = all.reduce((m, t) => Math.max(m, similarity(t.text, text)), 0);
       let id = "";
       for (let n = 0; !id || usedIds.has(id); n++) id = `${s.realm === "living" ? "LW" : s.realm === "hueco" ? "HM" : "SS"}-${((h + n * 7919 + attempt) >>> 0).toString(36).toUpperCase().slice(-5).padStart(5, "0")}`;
+      openerOf.set(text, OPENERS.indexOf(open1));
       const cand: Tablet = { id, title: f ? f.t : `Broken stone ${id.slice(-3)}`, text, cat: f ? f.c : "Ancient history", ...(f?.n ? { needs: f.n } : {}), ...(f?.s ? { secret: true } : {}) };
       if (sim < bestSim) { best = cand; bestSim = sim; }
       if (sim < TOO_SIMILAR) break; // otherwise write it again
@@ -154,6 +167,9 @@ export function makeTablets(seed: number, slots: TabletSlot[], taken: Tablet[] =
     if (!best) continue;
     out[s.key] = best; all.push(best); usedTitles.add(best.title); usedIds.add(best.id);
     const c = CLOSERS.find((q) => best.text.endsWith(q)); if (c) usedClosers.add(c);
+    const o = openerOf.get(best.text); if (o !== undefined && o >= 0) usedOpeners.add(o);
+    if (usedOpeners.size >= OPENERS.length) usedOpeners.clear();
+    if (usedClosers.size >= CLOSERS.length) usedClosers.clear();
   }
   return out;
 }

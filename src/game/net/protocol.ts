@@ -29,6 +29,23 @@ const name = z.string().min(1).max(20);
 // style can be negative: defaultLook() in look.ts uses a signed shift, and saved characters keep that value
 export const LookSchema = z.object({ hair: color, style: z.number().int().min(-8).max(8), skin: color, robe: color, sash: color });
 
+// ---------------------------------------------------------------- the host's monsters, shots and warnings
+const big = num(-1e7, 1e7), int = z.number().int();
+export const KINDS = ["hollow", "flyer", "leaper", "caster", "menos", "boss", "adjuchas", "brute", "grande", "kyoru", "fischer"] as const;
+export const BOSS_IDS = ["menos", "kyoru", "fischer", "living4", "vasto"] as const;
+/** One enemy as the host's game has it. Guests draw exactly this; they never decide its life. */
+export const FoeSchema = z.object({
+  id: int.min(1), kind: z.enum(KINDS), x: big, y: big, vx: big, vy: big, w: num(1, 400), h: num(1, 400), hp: num(-1e6, 1e6), max: num(1, 1e6),
+  face: num(-1, 1), state: big, st: big, t: big, hurt: big, aggro: z.boolean(), bind: big, slow: big,
+  boss: z.enum(BOSS_IDS).optional(), ph: big.optional(), aim: big.optional(), n: big.optional(), tick: big.optional(),
+});
+export type Foe = z.infer<typeof FoeSchema>;
+export const ShotSchema = z.object({
+  x: big, y: big, vx: big, vy: big, r: num(0, 400), color: z.string().max(32), shape: z.enum(["wave", "orb", "beam", "slash", "arrow"]),
+  life: num(0, 60), tall: num(0, 400).optional(), grav: big.optional(),
+});
+export const HazSchema = z.object({ x: big, gy: big, warn: num(-10, 30), fire: num(-10, 30), dmg: num(0, 1e4) });
+
 /** One player's visible state: everything another player needs to draw them. */
 export const StateSchema = z.object({
   k: z.literal("st"), v: z.literal(PROTOCOL), from: id, seq: z.number().int().min(0), t: num(0, 1e15),
@@ -43,6 +60,10 @@ export const StateSchema = z.object({
   clock: z.object({ time: num(0, 1), day: z.number().int().min(1).max(1e6) }).optional(),
   /** Host only: the newest block-change number, so a guest notices when the last batch it should have got was lost. */
   tseq: z.number().int().min(0).optional(),
+  /** Host only, while guests share its realm: the monsters, enemy shots and falling-Cero warnings there. */
+  foes: z.array(FoeSchema).max(80).optional(),
+  shots: z.array(ShotSchema).max(160).optional(),
+  haz: z.array(HazSchema).max(40).optional(),
 });
 export type StateMsg = z.infer<typeof StateSchema>;
 
@@ -61,7 +82,34 @@ export const PingSchema = z.object({ k: z.literal("ping"), v: z.literal(PROTOCOL
 export const PongSchema = z.object({ k: z.literal("pong"), v: z.literal(PROTOCOL), from: id, to: id, t: num(0, 1e15) });
 export const ByeSchema = z.object({ k: z.literal("bye"), v: z.literal(PROTOCOL), from: id, host: z.boolean() });
 
-export const MessageSchema = z.union([StateSchema, TilesSchema, HelloSchema, WelcomeSchema, PingSchema, PongSchema, ByeSchema]);
+// ---------------------------------------------------------------- shared combat and world changes
+/** A guest hit one of the host's monsters. The host checks it is near, not too strong and not too often. */
+export const HitSchema = z.object({ k: z.literal("hit"), v: z.literal(PROTOCOL), from: id, id: int.min(1), dmg: num(0, 1e5), kx: big, el: z.boolean(), crit: z.boolean() });
+/** The host's monster hurt a guest. */
+export const HurtSchema = z.object({ k: z.literal("hurt"), v: z.literal(PROTOCOL), from: id, to: id, dmg: num(0, 1e4), fx: big, tick: z.boolean() });
+/** A monster fell: everyone who hit it gets their own reward, once. */
+export const KillSchema = z.object({
+  k: z.literal("kill"), v: z.literal(PROTOCOL), from: id, id: int.min(1), kind: z.enum(KINDS), max: num(1, 1e6), x: big, y: big, w: num(1, 400), h: num(1, 400),
+  boss: z.enum(BOSS_IDS).optional(), to: z.array(id).max(8),
+});
+/** A guest asks the host to change the world. `rid` numbers the ask, so a repeat is answered, not done twice. */
+export const ReqSchema = z.object({
+  k: z.literal("req"), v: z.literal(PROTOCOL), from: id, rid: int.min(1), op: z.enum(["dig", "place", "open", "put", "take", "name", "summon"]),
+  x: int.min(0).max(100000).optional(), y: int.min(0).max(100000).optional(), t: int.min(0).max(255).optional(), item: z.string().max(24).optional(), n: int.min(1).max(9999).optional(),
+  key: z.string().max(32).optional(), name: z.string().max(24).optional(), boss: z.enum(BOSS_IDS).optional(), at: z.object({ x: big, y: big }).nullable().optional(),
+});
+export type ReqMsg = z.infer<typeof ReqSchema>;
+const ChestBody = z.object({ name: z.string().max(24), items: z.record(z.string().max(24), int.min(0).max(1e7)) });
+/** The host's answer to one ask. */
+export const AckSchema = z.object({
+  k: z.literal("ack"), v: z.literal(PROTOCOL), from: id, to: id, rid: int.min(1), ok: z.boolean(), why: z.string().max(200).optional(),
+  drops: z.array(z.tuple([z.string().max(24), int.min(1).max(9999)])).max(40).optional(), heart: z.boolean().optional(), chest: ChestBody.optional(), key: z.string().max(32).optional(),
+});
+export type AckMsg = z.infer<typeof AckSchema>;
+/** A chest changed on the host: anyone looking into it sees the new contents. */
+export const ChestSchema = z.object({ k: z.literal("chest"), v: z.literal(PROTOCOL), from: id, key: z.string().max(32), chest: ChestBody });
+
+export const MessageSchema = z.union([StateSchema, TilesSchema, HelloSchema, WelcomeSchema, PingSchema, PongSchema, ByeSchema, HitSchema, HurtSchema, KillSchema, ReqSchema, AckSchema, ChestSchema]);
 export type Message = z.infer<typeof MessageSchema>;
 export type MessageOf<K extends Message["k"]> = Extract<Message, { k: K }>;
 

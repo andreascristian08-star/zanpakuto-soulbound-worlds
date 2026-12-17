@@ -1,5 +1,5 @@
 import { ELEMENT_COLOR, type Element, type Zanpakuto } from "./zanpakuto";
-import { bodyRects, defaultLook, type Look } from "./look";
+import { bodyRects, defaultLook, type Look, type Pose } from "./look";
 import { iconRects } from "./icons";
 import { Ambience, type Scene } from "./audio";
 import { FORMS, RACES, RACE_NAME, REVEAL_LEVEL, formById, kindName, legacyCharacter, powerById, traitOf, type Character, type FormDef, type Power, type Race } from "./races";
@@ -44,6 +44,10 @@ function tint(hex: string, f: number) {
 const SHADES: Record<number, string[]> = {};
 for (const k of Object.keys(TILE_COLOR)) { const col = TILE_COLOR[Number(k)] ?? "#f0f"; SHADES[Number(k)] = [tint(col, 0.9), col, tint(col, 1.07)]; }
 HARD[CHESTBOX] = 0.6; TILE_COLOR[CHESTBOX] = "#a8743f"; TOOL_CLASS[CHESTBOX] = "axe";
+/** Natural blocks get a hand-made-looking pixel texture (4 variants each) instead of one flat colour. */
+const NATURAL: Partial<Record<number, "soil" | "stone" | "sand" | "snow" | "ice" | "strata" | "dark">> = {
+  [DIRT]: "soil", [GRASS]: "soil", [STONE]: "stone", [SHARD]: "stone", [CRYSTAL]: "stone", [MOON]: "stone", [DARK]: "dark", [SAND]: "sand", [SANDSTONE]: "strata", [SNOW]: "snow", [ICE]: "ice",
+};
 const MINI: Record<number, number[]> = { 2: [88, 185, 71], 6: [95, 212, 255], 7: [198, 155, 255], 10: [230, 30, 60], 11: [255, 190, 60], 16: [255, 93, 143], 17: [230, 190, 80], 22: [120, 230, 255], 44: [255, 138, 43], 46: [255, 196, 90] };
 for (const k of Object.keys(TILE_COLOR)) { const n = parseInt((TILE_COLOR[Number(k)] ?? "#000").slice(1), 16); if (!MINI[Number(k)]) MINI[Number(k)] = [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 
@@ -324,13 +328,25 @@ const WAVE: Record<Element, { n: number; spread: number; r: number; speed: numbe
 };
 
 interface Body { x: number; y: number; vx: number; vy: number; w: number; h: number; ground: boolean }
+/** On a guest in the host's realm: the world changes it asks the host to make. The host checks each one. */
+export interface NetHooks {
+  dig(x: number, y: number, t: number): void;
+  place(x: number, y: number, item: Item): void;
+  chestOpen(key: string): void;
+  chestPut(key: string, item: Item, n: number): void;
+  chestTake(key: string, item: Item, n: number): void;
+  chestName(key: string, name: string): void;
+  summon(boss: BossId, item: Item | null, at: { x: number; y: number } | null): void;
+}
+/** What the host answers about a change a guest asked for. */
+export interface HostResult { ok: boolean; why?: string; drops?: [Item, number][]; heart?: boolean; chest?: Chest }
 /** Another player in a shared world, as last heard from. */
 export interface Remote { id: string; name: string; realm: Realm; x: number; y: number; w: number; h: number; tx: number; ty: number; face: number; look: Look; hp: number; maxHp: number; level: number; race: string; held: Slot | null; form: string; swing: number; moving: boolean; seen: number;
   /** Shared worlds: wearing a Hollow mask, standing on ground, host of the world, lagging or reconnecting, ms round trip. */
-  mask?: boolean; ground?: boolean; host?: boolean; status?: "ok" | "lag" | "away"; ping?: number; anim?: number }
+  mask?: boolean; ground?: boolean; host?: boolean; status?: "ok" | "lag" | "away"; ping?: number; anim?: number; vx?: number; vy?: number }
 type Target = { x: number; y: number; w: number; h: number } & ({ id: string; realm: Realm } | object);
 interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number; aggro: boolean; lost: number; look: number; wdir: number; wt: number; boss?: BossId; aim?: number; ph?: number; tick?: number; id?: number; n?: number }
-interface Proj { x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
+interface Proj { struck?: Set<string>; x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
 interface Drop { x: number; y: number; vy: number; item: Item; n: number }
 interface FloatText { x: number; y: number; life: number; text: string; color: string }
@@ -488,10 +504,16 @@ export class Game {
   shared = false;
   /** Shared world, guest side: the world itself (blocks, chests, bosses) changes only on the host for now. */
   readOnly = false;
-  /** Shared world: enemies also hunt the other players. Off until combat is shared (multiplayer phase 2). */
+  /** Animation: a squash after landing and a stretch after taking off (seconds left). */
+  landT = 0; jumpT = 0;
+  /** Shared world, host side: enemies also hunt the guests in this realm (on while any are here). */
   coop = false;
+  /** Guest in the host's realm: world changes go to the host through these. */
+  net: NetHooks | null = null;
+  /** Blocks a guest has asked the host to change and not heard back about, so they are not asked twice. */
+  asked = new Set<string>();
   /** Why this guest cannot change the world, shown when they try. */
-  readOnlyWhy = "Only the host can change the world for now. Building together comes in the next multiplayer update.";
+  readOnlyWhy = "You can change the world while you are in the same realm as the host, and the host is online.";
   noteReadOnly() { if ((this.cds["ro"] ?? 0) <= 0) { this.cds["ro"] = 3; this.say(this.readOnlyWhy); } }
   eid = 0;
   constructor(canvas: HTMLCanvasElement, z: Zanpakuto, seed: number, save?: SaveData, look?: Look, char?: Character) {
@@ -713,10 +735,11 @@ export class Game {
     return f ? 1 + (f.mult - 1) * this.st.form * (n === 3 ? 0.72 : n === 2 ? 0.85 : 1) : 1;
   }
   /** Called when the local player damages an enemy, so a shared world can pass it on. */
-  onHit: ((e: Enemy, dmg: number) => void) | null = null;
+  /** Guest in the host's realm: a hit is sent to the host, which owns the monster's life. */
+  onHit: ((e: Enemy, dmg: number, kx: number, elemental: boolean, crit: boolean) => void) | null = null;
   hurtEnemy(e: Enemy, dmg: number, kx: number, elemental: boolean, crit = false) {
     if (e.kind === "fischer" && (e.state === 9 || this.cine)) return;
-    if (this.onHit) this.onHit(e, dmg); else e.hp -= dmg;
+    if (this.onHit) this.onHit(e, dmg, kx, elemental, crit); else e.hp -= dmg;
     e.hurt = 0.15; e.aggro = true; e.lost = 6;
     const el = this.z.element;
     let kb = 180;
@@ -934,7 +957,11 @@ export class Game {
     if (p.dash <= 0) {
       p.vx += (dir * speed - p.vx) * Math.min(1, dt * (p.ground ? 14 : 6));
       if (dir && p.swing <= 0) p.face = dir;
-      if (jump && p.ground) { p.vy = this.bankai ? -520 : -470; this.sfx.play("jump"); }
+      if (jump && p.ground) {
+        p.vy = this.bankai ? -520 : -470; this.sfx.play("jump"); this.jumpT = 0.16;
+        const under = TILE_COLOR[this.get(Math.floor((p.x + 6) / TS), Math.floor((p.y + 30) / TS))] ?? "#bbbbbb";
+        for (let i = 0; i < 6; i++) this.parts.push({ x: p.x + 6 + (i - 2.5) * 3, y: p.y + 28, vx: (i - 2.5) * 22, vy: -10 - Math.random() * 20, life: 0.3, color: under, s: 2, g: 120 });
+      }
       else if (jump && !this.jumpHeld && !p.ground && (p.jumps > 0 || this.winged())) {
         p.jumps--; p.vy = -430; this.sfx.play("jump");
         for (let i = -3; i <= 3; i++) this.parts.push({ x: p.x + 6 + i * 4, y: p.y + 29, vx: i * 12, vy: 10, life: 0.35, color: ELEMENT_COLOR[this.z.element], s: 3, g: 0 });
@@ -950,6 +977,9 @@ export class Game {
     this.move(p, dt);
     if (p.ground) p.jumps = 1;
     const feet = TILE_COLOR[this.get(Math.floor((p.x + 6) / TS), Math.floor((p.y + 30) / TS))] ?? "#bbbbbb";
+    if (p.ground && !wasGround && vy0 > 200) this.landT = Math.min(0.16, 0.06 + vy0 / 6000);
+    if (this.landT > 0) this.landT -= dt;
+    if (this.jumpT > 0) this.jumpT -= dt;
     if (p.ground && !wasGround && vy0 > 320) for (let i = 0; i < 8; i++) this.parts.push({ x: p.x + 6, y: p.y + 27, vx: (Math.random() - 0.5) * 140, vy: -Math.random() * 50, life: 0.4, color: feet, s: 2, g: 200 });
     if (p.ground && Math.abs(p.vx) > 120 && Math.random() < dt * 14) this.parts.push({ x: p.x + 6 - p.face * 4, y: p.y + 27, vx: -p.face * 30, vy: -20 - Math.random() * 30, life: 0.35, color: feet, s: 2, g: 150 });
     if ((this.bankai || this.hollow > 0) && Math.random() < dt * 45) this.parts.push({ x: p.x - 2 + Math.random() * 16, y: p.y + 26, vx: (Math.random() - 0.5) * 20, vy: -50 - Math.random() * 90, life: 0.6, color: this.hollow > 0 ? "#ff2347" : ELEMENT_COLOR[this.z.element], s: 3, g: -60 });
@@ -1024,7 +1054,10 @@ export class Game {
             const power = tool.all || tool.kind === (TOOL_CLASS[t] ?? "pick") ? tool.power : 0.5;
             this.mine.p += dt * power * (this.bankai ? 2 : 1) * (this.unlocked.has("pick2") ? 2 : 1) / (HARD[t] ?? 0.5);
             if (Math.random() < 0.35) { this.parts.push({ x: tx * TS + 8, y: ty * TS + 8, vx: (Math.random() - 0.5) * 120, vy: -Math.random() * 120, life: 0.3, color: TILE_COLOR[t] ?? "#fff", s: 2, g: 300 }); this.sfx.play("mine"); }
-            if (this.mine.p >= 1) this.breakTile(tx, ty, t);
+            if (this.mine.p >= 1) {
+              if (this.net) { const k = `${tx},${ty}`; this.mine = { x: -1, y: -1, p: 0 }; if (!this.asked.has(k)) { this.asked.add(k); this.net.dig(tx, ty, t); } }
+              else this.breakTile(tx, ty, t);
+            }
           }
         } else if (reach && slot !== "pick" && slot !== "sword") {
           const item = slot, tile = PLACE[item], cur = this.get(tx, ty);
@@ -1032,7 +1065,10 @@ export class Game {
           if (tile !== undefined && this.inv[item] > 0 && (cur === AIR || FOLIAGE.has(cur)) && (!door || above === AIR || FOLIAGE.has(above))) {
             const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => this.get(tx + dx, ty + dy) !== AIR) || (this.walls[ty * WW + tx] ?? 0) > 0;
             const over = (b: Body) => tx * TS < b.x + b.w && tx * TS + TS > b.x && ty * TS < b.y + b.h && ty * TS + TS > b.y;
-            if (near && !(SOLID.has(tile) && ((!door && over(p)) || this.enemies.some(over)))) {
+            if (near && !(SOLID.has(tile) && ((!door && over(p)) || this.enemies.some(over))) && this.net) {
+              const k = `${tx},${ty}`;
+              if (click && !this.asked.has(k)) { this.asked.add(k); this.net.place(tx, ty, item); }
+            } else if (near && !(SOLID.has(tile) && ((!door && over(p)) || this.enemies.some(over)))) {
               this.set(tx, ty, tile); this.inv[item]--; this.sfx.play("break");
               if (door) this.set(tx, ty - 1, tile);
               if (tile === BED) { this.spawn = { x: tx * TS + 2, y: (ty + 1) * TS - 28.1 }; this.bedSet = true; this.say("You will now return here when you fall."); }
@@ -1095,7 +1131,14 @@ export class Game {
           }
         }
         if (Math.random() < 0.8) this.parts.push({ x: pr.x + (Math.random() - 0.5) * pr.r, y: pr.y + (Math.random() - 0.5) * pr.r, vx: (Math.random() - 0.5) * 60, vy: (Math.random() - 0.5) * 60, life: 0.35, color: pr.color, s: 3, g: 0 });
-      } else if (pr.x + pr.r * 0.6 > p.x && pr.x - pr.r * 0.6 < p.x + p.w && pr.y + (pr.tall ?? pr.r * 0.6) > p.y && pr.y - (pr.tall ?? pr.r * 0.6) < p.y + p.h) { this.hurtPlayer(pr.dmg, pr.x - pr.vx); if (!pr.tall) pr.life = 0; }
+      } else if (!this.guest) {
+        for (const t of this.everyone()) {
+          if (pr.x + pr.r * 0.6 > t.x && pr.x - pr.r * 0.6 < t.x + t.w && pr.y + (pr.tall ?? pr.r * 0.6) > t.y && pr.y - (pr.tall ?? pr.r * 0.6) < t.y + t.h) {
+            if ("id" in t) { const hit = (pr.struck ??= new Set<string>()); if (hit.has(t.id)) continue; hit.add(t.id); }
+            this.strike(t, pr.dmg, pr.x - pr.vx); if (!pr.tall) { pr.life = 0; break; }
+          }
+        }
+      }
     }
     this.projs = this.projs.filter((x) => x.life > 0);
 
@@ -1106,13 +1149,14 @@ export class Game {
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
       this.spawnT = 1;
-      const ptx = Math.floor(p.x / TS), depth = Math.floor(p.y / TS) - (this.top[ptx] ?? 60);
+      const crowd = this.everyone(), anchor = crowd[Math.floor(this.r() * crowd.length)] ?? p;
+      const ptx = Math.floor(anchor.x / TS), depth = Math.floor(anchor.y / TS) - (this.top[ptx] ?? 60);
       const under = depth > 12, night = this.isNight(), desert = this.biome(ptx) === "desert";
       const boss = this.enemies.some(isBoss);
       const safe = !under && !!this.safe && ptx > this.safe[0] && ptx < this.safe[1];
-      const cap = boss ? 2 : this.invasion && !under ? 12 : night || under || desert ? 7 : 3;
+      const cap = (boss ? 2 : this.invasion && !under ? 12 : night || under || desert ? 7 : 3) + (crowd.length - 1) * 3;
       const chance = this.invasion && !under ? 0.9 : night ? 0.55 : under || desert ? 0.38 : 0.12;
-      if (!safe && !this.guest && this.enemies.length < cap && this.r() < chance) this.spawnEnemy(night, under, desert, depth, boss);
+      if (!safe && !this.guest && this.enemies.length < cap && this.r() < chance) this.spawnEnemy(night, under, desert, depth, boss, anchor);
     }
 
     // drops
@@ -1160,12 +1204,7 @@ export class Game {
     this.sfx.play("break");
     const px = tx * TS + 8, py = ty * TS + 8;
     this.burst(px, py, 6, TILE_COLOR[t] ?? "#ccc", 110, 0.4, 2, 400);
-    if (t === HEART) {
-      if (this.maxHp < 200) { this.maxHp += 20; this.p.hp = Math.min(this.hpMax, this.p.hp + 20); this.say(`A Soul Heart! Max life is now ${this.maxHp}.`); this.text(px, py - 8, "+20 max life", "#ff7aa5"); }
-      else this.drops.push({ x: px, y: py, vy: -100, item: "crystal", n: 3 });
-      this.burst(px, py, 24, "#ff5d8f", 200, 0.7, 3, 0); this.sfx.play("heal");
-      return;
-    }
+    if (t === HEART) { this.gainHeart(px, py); return; }
     if (t === CHEST) {
       const loot: [Item, number][] = [["shard", 4 + Math.floor(this.r() * 6)], ["torch", 5]];
       if (this.r() < 0.5) loot.push(["crystal", 2 + Math.floor(this.r() * 4)]);
@@ -1395,8 +1434,8 @@ export class Game {
     return e;
   }
 
-  spawnEnemy(night: boolean, under: boolean, desert: boolean, depth: number, boss: boolean) {
-    const p = this.p;
+  spawnEnemy(night: boolean, under: boolean, desert: boolean, depth: number, boss: boolean, near?: { x: number; y: number }) {
+    const p = near ?? this.p;
     for (let tries = 0; tries < 12; tries++) {
       const side = this.r() < 0.5 ? -1 : 1;
       const tx = Math.floor(p.x / TS) + side * (26 + Math.floor(this.r() * 14));
@@ -1419,7 +1458,7 @@ export class Game {
         if (this.solid(tx, ty) || this.solid(tx, ty - 1)) continue;
       } else ty = (this.top[tx] ?? 60) - 1;
       const hp = Math.round(s.hp * (1 + Math.min(8, this.day - 1) * 0.12) * (kind === "adjuchas" || kind === "brute" ? 1 : this.realm === "hueco" ? 1.5 : this.realm === "soul" ? 1.8 : 1));
-      const e: Enemy = { x: tx * TS, y: ty * TS - s.h + TS, vx: 0, vy: 0, w: s.w, h: s.h, ground: false, kind, hp, max: hp, cd: 2, hurt: 0, dot: 0, slow: 0, bind: 0, t: this.r() * 10, state: 0, st: 0, face: 1, aggro: false, lost: 0, look: 0, wdir: 1, wt: 0 };
+      const e: Enemy = { id: ++this.eid, x: tx * TS, y: ty * TS - s.h + TS, vx: 0, vy: 0, w: s.w, h: s.h, ground: false, kind, hp, max: hp, cd: 2, hurt: 0, dot: 0, slow: 0, bind: 0, t: this.r() * 10, state: 0, st: 0, face: 1, aggro: false, lost: 0, look: 0, wdir: 1, wt: 0 };
       if (big) { if (under) continue; e.y = (this.top[tx] ?? 60) * TS - s.h - 1; }
       else if (this.hits(e)) continue;
       this.enemies.push(e);
@@ -1786,7 +1825,7 @@ export class Game {
   }
   /** Why a boss cannot be called right now, or null. Bosses come in story order and only in their own realm. */
   summonBlock(b: BossDef): string | null {
-    if (this.readOnly) return "Bosses can only be called by the host for now. Fighting them together comes in the next multiplayer update.";
+    if (this.readOnly) return "Bosses can be called while you are in the same realm as the host, and the host is online.";
     if (this.enemies.some(isBoss)) return "A great enemy is already here.";
     const first = bossBlockers(this.story, b)[0];
     if (first) return `Nothing answers. First: ${first}.`;
@@ -1802,13 +1841,14 @@ export class Game {
     if (!b) return false;
     const why = this.summonBlock(b);
     if (why) { if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 1.5; this.say(why); } return false; }
+    if (this.net) { if ((this.cds["summon"] ?? 0) <= 0) { this.cds["summon"] = 2; this.net.summon(b.id, item, null); this.say("You call out..."); } return true; } // the host spawns it; the item goes when it answers
     this.inv[item]--;
     this.spawnBoss(b);
     return true;
   }
   /** Bring a boss into the world. Its life grows with the party, so a solo fight is never the hard version. */
-  spawnBoss(b: BossDef, at?: { x: number; y: number }) {
-    const p = this.p, e = this.mkEnemy(b.kind, p.x - 200, p.y - 260, true);
+  spawnBoss(b: BossDef, at?: { x: number; y: number }, near?: { x: number; y: number; face: number }) {
+    const p = near ?? this.p, e = this.mkEnemy(b.kind, p.x - 200, p.y - 260, true);
     e.hp = e.max = Math.round(b.hp * (1 + 0.6 * (this.party - 1))); e.boss = b.id; e.st = 2.5;
     const side = p.face > 0 ? 1 : -1, ground = (x: number) => (this.top[Math.max(0, Math.min(WW - 1, Math.floor(x / TS)))] ?? Math.floor(p.y / TS)) * TS;
     if (b.kind === "grande") { e.x = p.x + side * 230 - e.w / 2; e.y = ground(p.x + side * 230) - e.h; e.state = 9; e.st = 3.2; e.face = -side; }
@@ -1822,6 +1862,7 @@ export class Game {
     const d = this.dialog, def = d?.kind === "talk" ? npcById(d.id) : undefined, b = def?.act ? bossById(def.act.boss) : undefined, n = this.npcs.find((q) => q.id === def?.id);
     if (this.readOnly) { this.closeDialog(); this.noteReadOnly(); return false; }
     if (!def || !b || !n || this.enemies.some(isBoss) || bossBlockers(this.story, b).length) return false;
+    if (this.net) { this.closeDialog(); this.net.summon(b.id, null, { x: n.x + 6, y: n.y }); return true; }
     this.closeDialog(); this.npcs = this.npcs.filter((q) => q !== n);
     this.spawnBoss(b, { x: n.x + 6, y: n.y });
     return true;
@@ -1994,7 +2035,12 @@ export class Game {
     else if (t === CHESTBOX) this.openChest(`${this.realm}:${ty * WW + tx}`);
   }
   openChest(key: string) {
-    if (this.readOnly) { this.say("Shared chests open for guests in the next multiplayer update. Your items are safe."); return; }
+    if (this.readOnly) { this.say("Chests can be used while you are in the same realm as the host, and the host is online."); return; }
+    if (this.net) { this.net.chestOpen(key); return; } // opens when the host sends what is inside
+    this.showChest(key);
+  }
+  /** Open the chest window (on a guest, once the host has sent what is inside). */
+  showChest(key: string) {
     this.chests[key] ??= { name: "Chest", items: {} };
     this.dialog = { kind: "chest", id: key }; this.paused = this.party <= 1 && !this.shared; this.keys.clear(); this.mouse.down = false; this.mouse.right = false; this.sfx.play("talk");
   }
@@ -2006,6 +2052,10 @@ export class Game {
     const ch = this.openedChest(), d = this.dialog;
     n = Math.floor(n);
     if (!ch || !d || !(n > 0) || this.inv[item] < n || item === "claws" || item === "kojaku") return false;
+    if (this.net) { // set the items aside; the host puts them in, or they come back
+      this.inv[item] -= n; if (this.inv[item] <= 0) this.hotbar = this.hotbar.map((q) => (q === item ? null : q));
+      this.net.chestPut(d.id, item, n); this.sfx.play("pick"); return true;
+    }
     this.inv[item] -= n; ch.items[item] = (ch.items[item] ?? 0) + n;
     if (this.inv[item] <= 0) this.hotbar = this.hotbar.map((q) => (q === item ? null : q));
     this.onChest?.(d.id, ch); this.sfx.play("pick");
@@ -2015,11 +2065,84 @@ export class Game {
     const ch = this.openedChest(), d = this.dialog, have = ch?.items[item] ?? 0;
     n = Math.floor(n);
     if (!ch || !d || !(n > 0) || have < n) return false;
+    if (this.net) { this.net.chestTake(d.id, item, n); return true; } // the items arrive when the host hands them over
     if (have === n) delete ch.items[item]; else ch.items[item] = have - n;
     this.give(item, n); this.onChest?.(d.id, ch); this.sfx.play("pick");
     return true;
   }
-  renameChest(name: string) { const ch = this.openedChest(), d = this.dialog; if (!ch || !d) return; ch.name = name.trim().slice(0, 24) || "Chest"; this.onChest?.(d.id, ch); }
+  renameChest(name: string) { const ch = this.openedChest(), d = this.dialog; if (!ch || !d) return; ch.name = name.trim().slice(0, 24) || "Chest"; if (this.net) this.net.chestName(d.id, ch.name); else this.onChest?.(d.id, ch); }
+
+  /** A guest's block went in (the host said yes): pay for it, and a bed becomes this player's place to wake. */
+  placed(x: number, y: number, item: Item) {
+    this.inv[item] = Math.max(0, this.inv[item] - 1); this.sfx.play("break");
+    if (PLACE[item] === BED) { this.spawn = { x: x * TS + 2, y: (y + 1) * TS - 28.1 }; this.bedSet = true; this.say("You will now return here when you fall."); }
+  }
+  /** The player found a Soul Heart (a guest gets this from the host's answer). */
+  gainHeart(px = this.p.x + 6, py = this.p.y) {
+    if (this.maxHp < 200) { this.maxHp += 20; this.p.hp = Math.min(this.hpMax, this.p.hp + 20); this.say(`A Soul Heart! Max life is now ${this.maxHp}.`); this.text(px, py - 8, "+20 max life", "#ff7aa5"); }
+    else this.drops.push({ x: px, y: py, vy: -100, item: "crystal", n: 3 });
+    this.burst(px, py, 24, "#ff5d8f", 200, 0.7, 3, 0); this.sfx.play("heal");
+  }
+
+  // ---------- the host's side of a guest's requests: every one is checked here, and only here ----------
+  /** A guest finished digging a block. */
+  hostDig(x: number, y: number, t: number, who: { x: number; y: number }): HostResult {
+    if (x < 0 || y < 0 || x >= WW || y >= WH - 2) return { ok: false, why: "Out of the world." };
+    if (this.get(x, y) !== t || t === AIR || t === TABLET) return { ok: false, why: "That block has already changed." };
+    if (Math.hypot(x * TS + 8 - (who.x + 6), y * TS + 8 - (who.y + 14)) > TS * 10) return { ok: false, why: "Too far away." };
+    if (t === HEART) { this.set(x, y, AIR); return { ok: true, heart: true, drops: [] }; }
+    const mine = this.mine, before = this.drops.length, hint = this.cds["hint"];
+    this.cds["hint"] = 9; // the host should not see the guest's hints
+    this.breakTile(x, y, t);
+    this.mine = mine; if (hint === undefined) delete this.cds["hint"]; else this.cds["hint"] = hint;
+    if (this.get(x, y) === t) { this.drops.length = before; return { ok: false, why: "Empty the chest before breaking it." }; }
+    const got = this.drops.splice(before), drops: [Item, number][] = [];
+    for (const d of got) { const e = drops.find((q) => q[0] === d.item); if (e) e[1] += d.n; else drops.push([d.item, d.n]); }
+    return { ok: true, drops };
+  }
+  /** A guest wants to place a block. */
+  hostPlace(x: number, y: number, item: Item, who: { x: number; y: number }): HostResult {
+    const tile = PLACE[item];
+    if (tile === undefined || x < 0 || y < 1 || x >= WW || y >= WH - 2) return { ok: false, why: "That cannot be placed." };
+    if (Math.hypot(x * TS + 8 - (who.x + 6), y * TS + 8 - (who.y + 14)) > TS * 10) return { ok: false, why: "Too far away." };
+    const cur = this.get(x, y), door = DOORS.has(tile), above = this.get(x, y - 1);
+    if (!(cur === AIR || FOLIAGE.has(cur)) || (door && !(above === AIR || FOLIAGE.has(above)))) return { ok: false, why: "Something is already there." };
+    const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => this.get(x + dx, y + dy) !== AIR) || (this.walls[y * WW + x] ?? 0) > 0;
+    if (!near) return { ok: false, why: "It needs something next to it." };
+    const over = (b: { x: number; y: number; w: number; h: number }) => x * TS < b.x + b.w && x * TS + TS > b.x && y * TS < b.y + b.h && y * TS + TS > b.y;
+    if (SOLID.has(tile) && !door && ([this.p, ...this.others.values()].some((b) => (!("realm" in b) || b.realm === this.realm) && over(b)) || this.enemies.some(over))) return { ok: false, why: "Someone is standing there." };
+    this.set(x, y, tile);
+    if (door) this.set(x, y - 1, tile);
+    return { ok: true };
+  }
+  /** The chest at `key`, if one stands there in the host's current realm. */
+  hostChest(key: string): Chest | null {
+    const [realm, idx] = key.split(":"), i = Number(idx);
+    if (realm !== this.realm || !Number.isInteger(i) || i < 0 || i >= WW * WH || this.tiles[i] !== CHESTBOX) return null;
+    return (this.chests[key] ??= { name: "Chest", items: {} });
+  }
+  hostChestPut(key: string, item: Item, n: number): HostResult {
+    const ch = this.hostChest(key);
+    if (!ch || !ITEMS.includes(item) || !Number.isInteger(n) || n <= 0 || n > 9999) return { ok: false, why: "That chest is gone." };
+    ch.items[item] = (ch.items[item] ?? 0) + n; this.onChest?.(key, ch);
+    return { ok: true, chest: JSON.parse(JSON.stringify(ch)) as Chest };
+  }
+  hostChestTake(key: string, item: Item, n: number): HostResult {
+    const ch = this.hostChest(key), have = ch?.items[item] ?? 0;
+    if (!ch || !Number.isInteger(n) || n <= 0 || have < n) return { ok: false, why: "Someone else took it first.", ...(ch ? { chest: JSON.parse(JSON.stringify(ch)) as Chest } : {}) };
+    if (have === n) delete ch.items[item]; else ch.items[item] = have - n;
+    this.onChest?.(key, ch);
+    return { ok: true, chest: JSON.parse(JSON.stringify(ch)) as Chest };
+  }
+  /** A guest calls a boss (with its item, or by the girl in the village). The host checks the boss can come now. */
+  hostSummon(id: BossId, who: { x: number; y: number; face: number; realm: Realm }, at: { x: number; y: number } | null): HostResult {
+    const b = bossById(id);
+    if (!b || b.reserved) return { ok: false, why: "Nothing answers." };
+    if (who.realm !== this.realm || b.realm !== this.realm) return { ok: false, why: `${b.name} can only be called in ${REALMS[b.realm].name}.` };
+    if (this.enemies.some(isBoss)) return { ok: false, why: "A great enemy is already here." };
+    this.spawnBoss(b, at ?? undefined, who);
+    return { ok: true };
+  }
 
   // ---------- tablets ----------
   /** Write every tablet that has no inscription yet. The first stone to carry each fixed story text keeps it; every other stone gets its own. */
@@ -2410,13 +2533,13 @@ export class Game {
       if (n.x < cx - 40 || n.x > cx + vw + 40) continue;
       if (Math.abs(p.x - n.x) > 8) n.face = p.x > n.x ? 1 : -1;
       lights.push([(n.x + 6) / TS, (n.y + 14) / TS, 5, 0.75]);
-      const b = bodyRects(n.def.look);
-      c.save(); c.translate(Math.round(n.x) + 6, Math.round(n.y) + (Math.sin(now * 1.7 + n.x) > 0.92 ? 1 : 0)); c.scale(n.face, 1);
+      const b = bodyRects(n.def.look, 0, {}, { mode: "idle", phase: 0, t: now + n.x * 0.37 });
+      c.save(); c.translate(Math.round(n.x) + 6, Math.round(n.y) - b.bob + 1); c.scale(n.face, 1);
       for (const q of [...b.legs, ...b.upper]) { c.fillStyle = q[4]; c.fillRect(q[0], q[1], q[2], q[3]); }
       c.restore();
     }
     for (const gh of this.ghosts) {
-      const b = bodyRects(this.look);
+      const b = bodyRects(this.look, 0, {}, { mode: "dash", phase: 0, t: 0 });
       c.save(); c.translate(Math.round(gh.x) + 6, Math.round(gh.y)); c.scale(gh.face, 1);
       c.globalAlpha = Math.min(0.6, gh.life * 2); c.fillStyle = ELEMENT_COLOR[this.z.element];
       for (const q of [...b.legs, ...b.upper]) c.fillRect(q[0], q[1], q[2], q[3]);
@@ -2623,13 +2746,16 @@ export class Game {
       if (t === PINE && !FOLIAGE.has(this.get(x, y - 1)) && this.get(x, y - 1) !== LOG) { c.fillStyle = "#f4f8fc"; c.fillRect(px - 1, py - 1, TS + 2, 3); }
       return;
     }
-    const sh = SHADES[t];
-    c.fillStyle = sh?.[h % 3] ?? "#f0f"; c.fillRect(px, py, TS + 0.5, TS + 0.5);
-    c.fillStyle = "rgba(0,0,0,0.13)"; c.fillRect(px + ((h >> 3) % 11), py + ((h >> 7) % 11), 4, 3);
-    c.fillStyle = "rgba(255,255,255,0.07)"; c.fillRect(px + ((h >> 11) % 12), py + ((h >> 15) % 12), 3, 2);
+    const sh = SHADES[t], tex = this.tileTex(t, h);
+    if (tex) c.drawImage(tex, px, py, TS + 0.5, TS + 0.5);
+    else {
+      c.fillStyle = sh?.[h % 3] ?? "#f0f"; c.fillRect(px, py, TS + 0.5, TS + 0.5);
+      c.fillStyle = "rgba(0,0,0,0.13)"; c.fillRect(px + ((h >> 3) % 11), py + ((h >> 7) % 11), 4, 3);
+      c.fillStyle = "rgba(255,255,255,0.07)"; c.fillRect(px + ((h >> 11) % 12), py + ((h >> 15) % 12), 3, 2);
+    }
     if (artItem) this.drawArt(artItem, px, py);
-    else if (t === DIRT) { c.fillStyle = "rgba(0,0,0,0.2)"; c.fillRect(px + ((h >> 4) % 12), py + ((h >> 8) % 12), 2, 2); c.fillStyle = "rgba(255,220,170,0.14)"; c.fillRect(px + ((h >> 12) % 13), py + ((h >> 16) % 13), 2, 1); }
-    else if (t === STONE || t === DARK || t === SANDSTONE) { c.fillStyle = "rgba(0,0,0,0.16)"; c.fillRect(px + ((h >> 4) % 8), py + ((h >> 8) % 12) + 2, 7, 1); c.fillRect(px + ((h >> 4) % 8) + 6, py + ((h >> 8) % 12) + 2, 1, 3); }
+    if ((t === SHARD || t === CRYSTAL || t === MOON) && Math.sin(now * 2.3 + h * 0.37) > 0.93) { c.fillStyle = "#ffffff"; c.fillRect(px + 3 + (h % 9), py + 3 + ((h >> 4) % 9), 1, 1); c.fillRect(px + 2 + (h % 9), py + 4 + ((h >> 4) % 9), 3, 1); }
+    if (artItem) { /* its picture is drawn above */ }
     else if (t === SHARD) { c.fillStyle = "#2f9fd0"; c.fillRect(px + 2 + (h % 3), py + 3, 5, 5); c.fillRect(px + 9, py + 8 + ((h >> 2) % 3), 4, 4); c.fillStyle = "#5fd4ff"; c.fillRect(px + 3 + (h % 3), py + 3, 3, 4); c.fillRect(px + 10, py + 8 + ((h >> 2) % 3), 2, 3); c.fillStyle = "#e6fbff"; c.fillRect(px + 3 + (h % 3), py + 3, 1, 2); }
     else if (t === CRYSTAL) { c.fillStyle = "#8a55d8"; c.fillRect(px + 3, py + 4, 4, 8); c.fillRect(px + 9, py + 6, 4, 7); c.fillRect(px + 4, py + 2, 2, 2); c.fillStyle = "#c69bff"; c.fillRect(px + 4, py + 4, 2, 7); c.fillRect(px + 10, py + 7, 2, 5); c.fillStyle = "#f6ecff"; c.fillRect(px + 4, py + 4, 1, 3); c.fillRect(px + 10, py + 7, 1, 2); }
     else if (t === SEKKI) { c.fillStyle = "#3a3846"; c.fillRect(px, py, TS, 1); c.fillRect(px, py, 1, TS); c.fillStyle = "#121118"; c.fillRect(px, py + 15, TS, 1); c.fillRect(px + 15, py, 1, TS); }
@@ -2644,6 +2770,10 @@ export class Game {
         c.fillStyle = "#58b947"; c.fillRect(px, py, TS + 0.5, 4); c.fillStyle = "#7ed560"; c.fillRect(px, py, TS + 0.5, 1);
         c.fillStyle = "#3f9335"; c.fillRect(px, py + 4, TS + 0.5, 1); c.fillRect(px + (h % 5) * 3, py + 5, 2, 2); c.fillRect(px + ((h >> 5) % 5) * 3 + 1, py + 5, 1, 1);
         c.fillStyle = "#58b947"; if (!this.solid(x - 1, y)) c.fillRect(px - 2, py + 1, 2, 4); if (!this.solid(x + 1, y)) c.fillRect(px + 16, py + 1, 2, 4);
+        for (let i = 0; i < 4; i++) { // blades of grass, leaning in the breeze
+          const bx = px + 1 + ((h >> (i * 4)) % 14), tall = 2 + ((h >> (i * 3 + 1)) % 3), sway = Math.round(Math.sin(now * 1.8 + x * 0.7 + i * 1.3) * 0.8);
+          c.fillStyle = i % 2 ? "#7ed560" : "#4fa83f"; c.fillRect(bx, py - tall + 1, 1, tall - 1); c.fillRect(bx + sway, py - tall, 1, 1);
+        }
       } else if (t === SNOW) { c.fillStyle = "#ffffff"; c.fillRect(px, py, TS + 0.5, 3); }
       else if (t === SAND) { c.fillStyle = "#f7f5ee"; c.fillRect(px, py, TS + 0.5, 2); }
       else { c.fillStyle = "rgba(255,255,255,0.13)"; c.fillRect(px, py, TS + 0.5, 2); }
@@ -2801,10 +2931,13 @@ export class Game {
     const col = ELEMENT_COLOR[this.z.element], shikai = this.unlocked.has("shikai");
     const x = Math.round(p.x) + 6, y = Math.round(p.y);
     const moving = Math.abs(p.vx) > 25 && p.ground;
+    const pose = this.poseOf(p.ground, p.vx, p.vy, p.dash > 0, p.inv > 0.45, p.anim, now);
     const cyc = moving ? Math.sin(p.anim * 13) : !p.ground ? 0.8 : 0;
-    const bob = moving ? Math.round(Math.abs(Math.cos(p.anim * 13))) : 0;
     const slot = this.hotbar[this.sel];
-    c.save(); c.translate(x, y); c.scale(f, 1);
+    // squash on landing, stretch on take-off, pivoting at the feet
+    const sq = this.landT > 0 ? this.landT / 0.16 : 0, st = this.jumpT > 0 ? this.jumpT / 0.16 : 0;
+    const sx = 1 + sq * 0.14 - st * 0.08, sy = 1 - sq * 0.16 + st * 0.1;
+    c.save(); c.translate(x, y + 28); c.scale(f * sx, sy); c.translate(0, -28);
     const R = (ax: number, ay: number, w: number, h: number) => c.fillRect(ax, ay, w, h);
     // coat tails
     const flow = Math.sin(now * 8) * 2 + Math.min(6, Math.abs(p.vx) / 40);
@@ -2814,9 +2947,10 @@ export class Game {
     } else if (this.unlocked.has("haori")) {
       c.fillStyle = "#f4f1e8"; c.beginPath(); c.moveTo(-6, 9); c.lineTo(-8 - flow * 0.6, 26); c.lineTo(-2, 25); c.lineTo(0, 9); c.fill();
     }
-    const body = bodyRects(this.look, cyc, { armor: this.unlocked.has("armor"), haori: this.unlocked.has("haori"), bankai: this.bankai });
+    const body = bodyRects(this.look, cyc, { armor: this.unlocked.has("armor"), haori: this.unlocked.has("haori"), bankai: this.bankai }, pose);
+    const bob = body.bob;
     for (const q of body.legs) { c.fillStyle = q[4]; R(q[0], q[1], q[2], q[3]); }
-    c.translate(0, -bob);
+    c.translate(body.lean, -bob);
     for (const q of body.upper) { c.fillStyle = q[4]; R(q[0], q[1], q[2], q[3]); }
     if (this.hollow > 0) {
       c.fillStyle = "#fafafa"; R(-4, 1, 8, 8); c.fillStyle = "#c00010"; R(-4, 2, 4, 1); R(-4, 4, 3, 1); R(-4, 6, 4, 1);
@@ -2824,14 +2958,15 @@ export class Game {
     }
     c.restore();
     // arm + held item
-    const sx = x + f * 1, sy = y + 12 - bob;
+    const ax = x + f * (1 + body.lean), ay = y + 28 + (12 - bob - 28) * sy;
     let ang: number;
     if (p.swing > 0 && slot === "sword") { const t = 1 - p.swing / p.swingDur, e = 1 - (1 - t) ** 3; ang = p.swingA + p.swingDir * f * (-1.4 + 2.8 * e); }
     else if (toolOf(slot) && this.mouse.down) { const a = this.aim(); ang = Math.atan2(a.dy, a.dx) + Math.sin(now * 16) * 0.7; }
-    else ang = f > 0 ? -0.55 + cyc * 0.15 : Math.PI + 0.55 - cyc * 0.15;
-    const hx = sx + Math.cos(ang) * 6, hy = sy + Math.sin(ang) * 6;
+    else ang = this.armAngle(pose, f, slot === "sword" || !!weaponOf(slot));
+    const sx2 = ax, sy2 = ay;
+    const hx = sx2 + Math.cos(ang) * 6, hy = sy2 + Math.sin(ang) * 6;
     c.strokeStyle = this.unlocked.has("haori") && !this.bankai ? "#f4f1e8" : this.look.robe; c.lineWidth = 3.5; c.lineCap = "butt";
-    c.beginPath(); c.moveTo(sx, sy); c.lineTo(hx, hy); c.stroke();
+    c.beginPath(); c.moveTo(sx2, sy2); c.lineTo(hx, hy); c.stroke();
     c.fillStyle = this.look.skin; c.fillRect(hx - 1.5, hy - 1.5, 3, 3);
     c.save(); c.translate(hx, hy); c.rotate(ang);
     if (slot === "sword") {
@@ -2848,21 +2983,85 @@ export class Game {
     c.restore();
   }
 
+  /** A cached 16x16 texture for a natural block: 4 variants, chosen by the tile's hash. Built once, drawn as an image. */
+  private texCache = new Map<number, HTMLCanvasElement>();
+  tileTex(t: number, h: number): HTMLCanvasElement | null {
+    const kind = NATURAL[t];
+    if (!kind || typeof document === "undefined") return null;
+    const v = h % 4, key = t * 8 + v, hit = this.texCache.get(key);
+    if (hit) return hit;
+    const cv = document.createElement("canvas"); cv.width = cv.height = 16;
+    const g = cv.getContext("2d");
+    if (!g) return null;
+    const base = TILE_COLOR[t] ?? "#888888", r = rng(t * 977 + v * 131 + 7);
+    const P = [tint(base, 0.72), tint(base, 0.86), base, tint(base, 1.12), tint(base, 1.26)];
+    const px = (x: number, y: number, i: number) => { g.fillStyle = P[Math.max(0, Math.min(4, i))] ?? base; g.fillRect(x, y, 1, 1); };
+    g.fillStyle = base; g.fillRect(0, 0, 16, 16);
+    if (kind === "soil" || kind === "sand" || kind === "snow") {
+      // grain: a dither of darker and lighter specks, finer for sand and snow
+      const dark = kind === "soil" ? 0.2 : 0.1, light = kind === "soil" ? 0.1 : 0.14;
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const q = r(); if (q < dark) px(x, y, 1); else if (q > 1 - light) px(x, y, 3); }
+      if (kind === "soil") for (let n = 0; n < 3; n++) { const x = Math.floor(r() * 13), y = Math.floor(r() * 13); px(x, y, 0); px(x + 1, y, 0); px(x, y + 1, 0); px(x + 1, y + 1, 1); px(x, y, 3); } // pebbles
+      if (kind === "sand") for (let n = 0; n < 2; n++) { const y = 3 + Math.floor(r() * 10), x = Math.floor(r() * 8); for (let i = 0; i < 6; i++) px(x + i, y + (i > 2 ? 1 : 0), 1); } // wind ripples
+      if (kind === "snow") for (let n = 0; n < 3; n++) { g.fillStyle = "#cfe3f5"; g.fillRect(Math.floor(r() * 15), Math.floor(r() * 15), 1, 1); g.fillStyle = "#ffffff"; g.fillRect(Math.floor(r() * 15), Math.floor(r() * 15), 1, 1); }
+    } else if (kind === "stone" || kind === "dark") {
+      // fitted rocks: each a lit top-left edge and a shadowed bottom-right, with cracks between
+      for (let n = 0; n < 4; n++) {
+        const w = 5 + Math.floor(r() * 5), hh = 4 + Math.floor(r() * 4), x = Math.floor(r() * (17 - w)), y = Math.floor(r() * (17 - hh)), shade = r() < 0.5 ? 2 : r() < 0.5 ? 3 : 1;
+        g.fillStyle = P[shade] ?? base; g.fillRect(x, y, w, hh);
+        g.fillStyle = P[Math.min(4, shade + 1)] ?? base; g.fillRect(x, y, w - 1, 1); g.fillRect(x, y, 1, hh - 1);
+        g.fillStyle = P[0] ?? base; g.fillRect(x + 1, y + hh - 1, w - 1, 1); g.fillRect(x + w - 1, y + 1, 1, hh - 1);
+      }
+      for (let n = 0; n < 10; n++) px(Math.floor(r() * 16), Math.floor(r() * 16), r() < 0.5 ? 1 : 3);
+      if (kind === "dark") for (let n = 0; n < 2; n++) { g.fillStyle = "rgba(150,110,220,0.35)"; g.fillRect(Math.floor(r() * 15), Math.floor(r() * 15), 1, 1); }
+    } else if (kind === "strata") {
+      // layered sandstone: soft bands with a darker seam
+      for (let y = 0; y < 16; y++) { const band = Math.floor((y + v * 2) / 4) % 3; g.fillStyle = P[band === 0 ? 2 : band === 1 ? 3 : 1] ?? base; g.fillRect(0, y, 16, 1); }
+      for (let y = 3; y < 16; y += 5) { g.fillStyle = P[0] ?? base; for (let x = 0; x < 16; x++) if (r() < 0.7) g.fillRect(x, y + (r() < 0.2 ? 1 : 0), 1, 1); }
+      for (let n = 0; n < 12; n++) px(Math.floor(r() * 16), Math.floor(r() * 16), r() < 0.5 ? 1 : 4);
+    } else if (kind === "ice") {
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (r() < 0.12) px(x, y, 3);
+      g.fillStyle = "rgba(255,255,255,0.55)"; for (let i = 0; i < 6; i++) g.fillRect(2 + i, 9 - i, 1, 1); for (let i = 0; i < 4; i++) g.fillRect(9 + i, 13 - i, 1, 1);
+      g.fillStyle = "rgba(40,90,130,0.25)"; g.fillRect(0, 15, 16, 1); g.fillRect(15, 0, 1, 16);
+    }
+    this.texCache.set(key, cv);
+    return cv;
+  }
+
+  /** Which animation a body is in. */
+  poseOf(ground: boolean, vx: number, vy: number, dashing: boolean, hurt: boolean, anim: number, t: number): Pose {
+    const phase = anim * 13;
+    if (dashing) return { mode: "dash", phase, t };
+    if (hurt) return { mode: "hurt", phase, t };
+    if (!ground) return { mode: vy < -60 ? "jump" : "fall", phase, t };
+    if (Math.abs(vx) > 235) return { mode: "run", phase, t };
+    if (Math.abs(vx) > 25) return { mode: "walk", phase, t };
+    return { mode: "idle", phase, t };
+  }
+  /** The free arm: swings against the legs when walking, reaches up when jumping, out when falling. */
+  armAngle(pose: Pose, f: number, armed = false) {
+    if (armed) { // a blade is held forward and up, ready, and rocks with the step
+      const sway = pose.mode === "walk" ? Math.cos(pose.phase) * 0.12 : pose.mode === "run" ? Math.cos(pose.phase) * 0.2 - 0.15 : pose.mode === "jump" ? -0.5 : pose.mode === "fall" ? 0.25 : pose.mode === "dash" ? 0.6 : Math.sin(pose.t * 2.4) * 0.04;
+      return f > 0 ? -0.55 + sway : Math.PI + 0.55 - sway;
+    }
+    const down = f > 0 ? 1.15 : Math.PI - 1.15, swing = Math.cos(pose.phase);
+    const off = pose.mode === "walk" ? swing * 0.55 : pose.mode === "run" ? swing * 0.95 : pose.mode === "jump" ? -1.9 : pose.mode === "fall" ? -1.1 : pose.mode === "dash" ? 1.6 : pose.mode === "hurt" ? -0.9 : Math.sin(pose.t * 2.4) * 0.06;
+    return f > 0 ? down + off : down - off;
+  }
   /** Another player in a shared world, drawn from the same sprite source as everyone else (bodyRects). */
   drawRemote(o: Remote, now: number) {
     const c = this.ctx, f = o.face < 0 ? -1 : 1, x = Math.round(o.x) + 6, y = Math.round(o.y);
-    const phase = (o.anim ?? 0) * 13;
-    const cyc = o.moving && o.ground ? Math.sin(phase) : o.ground === false ? 0.8 : 0;
-    const bob = o.moving && o.ground ? Math.round(Math.abs(Math.cos(phase))) : 0;
+    const pose = this.poseOf(o.ground !== false, o.vx ?? (o.moving ? 150 * f : 0), o.vy ?? 0, false, false, o.anim ?? 0, now + o.x * 0.01);
+    const cyc = o.moving && o.ground ? Math.sin((o.anim ?? 0) * 13) : o.ground === false ? 0.8 : 0;
     const big = !!o.form;
     c.save();
     if (o.status === "away") c.globalAlpha = 0.45;
     c.translate(x, y); c.scale(f, 1);
     const R = (ax: number, ay: number, w: number, h: number) => c.fillRect(ax, ay, w, h);
     if (big) { const flow = Math.sin(now * 8) * 2 + (o.moving ? 4 : 0); c.fillStyle = "#08080b"; c.beginPath(); c.moveTo(-5, 11); c.lineTo(-9 - flow, 27); c.lineTo(-13 - flow, 30); c.lineTo(-2, 26); c.lineTo(2, 12); c.fill(); }
-    const body = bodyRects(o.look, cyc, { armor: false, haori: false, bankai: big });
+    const body = bodyRects(o.look, cyc, { armor: false, haori: false, bankai: big }, pose), bob = body.bob;
     for (const q of body.legs) { c.fillStyle = q[4]; R(q[0], q[1], q[2], q[3]); }
-    c.translate(0, -bob);
+    c.translate(body.lean, -bob);
     for (const q of body.upper) { c.fillStyle = q[4]; R(q[0], q[1], q[2], q[3]); }
     if (o.mask) { c.fillStyle = "#fafafa"; R(-4, 1, 8, 8); c.fillStyle = "#c00010"; R(-4, 2, 4, 1); R(-4, 4, 3, 1); R(-4, 6, 4, 1); c.fillStyle = "#000"; R(0, 3, 4, 3); R(-1, 8, 5, 1); }
     c.restore();
@@ -2871,7 +3070,7 @@ export class Game {
     const sx = x + f, sy = y + 12 - bob, held = o.held;
     let ang: number;
     if (o.swing > 0 && held === "sword") { const e = 1 - (1 - o.swing) ** 3, base = f > 0 ? 0 : Math.PI; ang = base + f * (-1.4 + 2.8 * e); }
-    else ang = f > 0 ? -0.55 + cyc * 0.15 : Math.PI + 0.55 - cyc * 0.15;
+    else ang = this.armAngle(pose, f, held === "sword" || !!weaponOf(held as Slot | null));
     const hx = sx + Math.cos(ang) * 6, hy = sy + Math.sin(ang) * 6;
     c.strokeStyle = o.look.robe; c.lineWidth = 3.5; c.lineCap = "butt";
     c.beginPath(); c.moveTo(sx, sy); c.lineTo(hx, hy); c.stroke();

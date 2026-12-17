@@ -284,24 +284,6 @@ describe("multiplayer: two independent clients", () => {
     expect(bea.g.time).toBeCloseTo(0.8, 2);
   });
 
-  it("keeps guests from changing the shared world until building is shared", () => {
-    const w = world();
-    const bea = w.guest(1, "Bea");
-    w.run(300);
-    expect(bea.g.readOnly).toBe(true);
-    expect(w.host.g.readOnly).toBe(false);
-    const x = 320, y = bea.g.top[x]!, t = bea.g.get(x, y);
-    bea.g.blast(x * 16, y * 16);
-    expect(bea.g.get(x, y)).toBe(t);
-    bea.g.give("bait", 1);
-    expect(bea.g.summon("bait")).toBe(false);
-    expect(bea.g.inv.bait).toBe(1);
-    bea.g.openChest("living:1:1");
-    expect(bea.g.dialog).toBeNull();
-    // a shared world never pauses for one player's conversation
-    expect(bea.g.shared && w.host.g.shared).toBe(true);
-  });
-
   it("ignores malformed, oversized and spoofed messages", () => {
     const w = world();
     const bea = w.guest(1, "Bea");
@@ -427,5 +409,174 @@ describe("multiplayer: stopping", () => {
     const steps = xs.slice(20).map((v, i, a) => (i ? v - a[i - 1]! : 0));
     expect(Math.min(...steps)).toBeGreaterThanOrEqual(-0.01);
     expect(Math.abs(xs[xs.length - 1]! - h.g.p.x)).toBeLessThan(1);
+  });
+});
+
+describe("multiplayer: shared combat and world changes", () => {
+  /** Put a monster next to someone in the host's world. */
+  const foe = (w: ReturnType<typeof world>, near: Game, kind: Parameters<Game["mkEnemy"]>[0] = "hollow") => {
+    const e = w.host.g.mkEnemy(kind, near.p.x + 40, near.p.y - 4);
+    return e;
+  };
+
+  it("a guest in the host's realm sees the host's monsters, not monsters of its own", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const e = foe(w, w.host.g);
+    w.run(400);
+    expect(bea.g.readOnly).toBe(false);
+    expect(bea.g.guest).toBe(true);
+    const seen = bea.g.enemies.find((q) => q.id === e.id);
+    expect(seen).toBeTruthy();
+    expect(Math.abs(seen!.x - e.x)).toBeLessThan(40);
+    for (let i = 0; i < 300; i++) bea.g.update(1 / 60); // night or day, a guest never spawns its own
+    expect(bea.g.enemies.every((q) => w.host.g.enemies.some((h) => h.id === q.id))).toBe(true);
+  });
+
+  it("a guest's hits are applied by the host, and everyone who fought gets a reward exactly once", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea"), cal = w.guest(2, "Cal");
+    w.run(800);
+    const e = foe(w, w.host.g);
+    w.run(300);
+    const xpBea = bea.g.rpg.xp + bea.g.rpg.level * 1e6, xpCal = cal.g.rpg.xp + cal.g.rpg.level * 1e6;
+    const mine = bea.g.enemies.find((q) => q.id === e.id)!;
+    const hpBefore = e.hp;
+    bea.g.hurtEnemy(mine, 7, 1, false);
+    expect(mine.hp).toBe(hpBefore); // the guest's copy does not decide
+    w.run(200);
+    expect(e.hp).toBe(hpBefore - 7);
+    bea.g.hurtEnemy(mine, e.hp + 50, 1, false);
+    w.run(200);
+    w.host.g.updateEnemies(1 / 60); // the host sees it fall
+    w.run(300);
+    expect(bea.g.rpg.xp + bea.g.rpg.level * 1e6).toBeGreaterThan(xpBea);
+    expect(cal.g.rpg.xp + cal.g.rpg.level * 1e6).toBe(xpCal); // Cal never hit it
+    // the same kill arriving again pays nothing more
+    const after = bea.g.rpg.xp + bea.g.rpg.level * 1e6;
+    bea.t.onMessage({ k: "kill", v: PROTOCOL, from: w.host.s.sid, id: e.id!, kind: "hollow", max: e.max, x: e.x, y: e.y, w: e.w, h: e.h, to: [bea.s.sid] });
+    expect(bea.g.rpg.xp + bea.g.rpg.level * 1e6).toBe(after);
+  });
+
+  it("refuses hits from far away, impossibly strong ones and floods", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const e = foe(w, w.host.g);
+    e.hp = e.max = 1e5;
+    w.run(300);
+    const hit = (dmg: number) => bea.t.send({ k: "hit", v: PROTOCOL, from: bea.s.sid, id: e.id!, dmg, kx: 1, el: false, crit: false });
+    hit(99999); w.run(100);
+    expect(e.hp).toBe(1e5); // too strong for a level 1
+    const home = bea.g.p.x;
+    bea.g.p.x = e.x > 7000 ? e.x - 3000 : e.x + 3000; w.run(600); hit(5); w.run(100);
+    expect(e.hp).toBe(1e5); // too far away
+    bea.g.p.x = home; w.run(600);
+    for (let i = 0; i < 100; i++) hit(1);
+    w.run(100);
+    expect(1e5 - e.hp).toBeLessThanOrEqual(25); // at most 25 a second
+  });
+
+  it("the host's monsters hurt guests", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const hp = bea.g.p.hp;
+    const e = w.host.g.mkEnemy("hollow", 0, 0, true);
+    const r = w.host.g.others.get(bea.s.sid)!;
+    e.x = r.x; e.y = r.y; // standing on her
+    w.host.g.updateEnemies(1 / 60);
+    w.run(200);
+    expect(bea.g.p.hp).toBeLessThan(hp);
+  });
+
+  it("a guest digs through the host: the block goes for everyone, the drop is hers, and only once", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const x = Math.floor((bea.g.p.x + 6) / 16) + 1, y = bea.g.top[x]!, t = bea.g.get(x, y);
+    const items = () => Object.values(bea.g.inv).reduce((a, b) => a + b, 0) + bea.g.drops.reduce((a, d) => a + d.n, 0);
+    const before = items();
+    bea.g.net!.dig(x, y, t);
+    bea.g.net!.dig(x, y, t); // asked twice (two clicks, or the host and guest at once)
+    w.run(500);
+    expect(w.host.g.get(x, y)).not.toBe(t);
+    expect(bea.g.get(x, y)).toBe(w.host.g.get(x, y));
+    expect(items() - before).toBeGreaterThanOrEqual(1);
+    expect(items() - before).toBeLessThanOrEqual(3); // one block's drops, not two
+  });
+
+  it("a guest places a block only when the host says yes, and pays only then", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    bea.g.give("stone", 3);
+    const x = Math.floor((bea.g.p.x + 6) / 16) + 2, y = bea.g.top[x]! - 1;
+    bea.g.net!.place(x, y, "stone");
+    w.run(400);
+    expect(w.host.g.get(x, y)).toBe(bea.g.get(x, y));
+    expect(bea.g.get(x, y)).not.toBe(0);
+    expect(bea.g.inv.stone).toBe(2);
+    bea.g.net!.place(x, y, "stone"); // already full
+    w.run(400);
+    expect(bea.g.inv.stone).toBe(2);
+  });
+
+  it("two guests grabbing the same chest item: one gets it, nothing is copied", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea"), cal = w.guest(2, "Cal");
+    w.run(800);
+    const x = Math.floor((w.host.g.p.x + 6) / 16) + 1, y = w.host.g.top[x]! - 1;
+    w.host.g.set(x, y, 53); // a chest box
+    const key = `living:${y * WW + x}`;
+    w.host.g.chests[key] = { name: "Loot", items: { core: 1, crystal: 5 } };
+    w.run(300);
+    bea.g.net!.chestOpen(key); cal.g.net!.chestOpen(key);
+    w.run(300);
+    expect(bea.g.dialog?.id).toBe(key);
+    expect(bea.g.chests[key]?.items.core).toBe(1);
+    bea.g.unstash("core", 1); cal.g.unstash("core", 1);
+    w.run(500);
+    expect(bea.g.inv.core + cal.g.inv.core).toBe(1);
+    expect(w.host.g.chests[key]?.items.core ?? 0).toBe(0);
+    // putting in and taking out keeps the count, even when messages are lost and repeated
+    w.hub.loss = 0.3; w.hub.dup = 0.3;
+    bea.g.give("shard", 10);
+    const total = () => bea.g.inv.shard + (w.host.g.chests[key]?.items.shard ?? 0);
+    bea.g.stash("shard", 6);
+    w.run(12000);
+    expect(total()).toBe(10);
+    bea.g.unstash("shard", 4);
+    w.run(12000); // at 30% loss each way an answer can take a few tries
+    expect(total()).toBe(10);
+    expect(cal.g.chests[key]?.items.shard).toBe(w.host.g.chests[key]?.items.shard); // Cal sees the change too
+  });
+
+  it("a guest can call a boss: the host spawns it near her, its life grows with the party, and the item is spent once", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    for (const g of [w.host.g, bea.g]) { g.time = 0.9; g.story.quests["rift"] = { s: "done", n: 0 }; }
+    w.run(300);
+    bea.g.give("bait", 1);
+    expect(bea.g.summon("bait")).toBe(true);
+    w.run(600);
+    const boss = w.host.g.enemies.find((e) => e.boss === "menos");
+    expect(boss).toBeTruthy();
+    expect(boss!.max).toBe(Math.round(300 * 1.6)); // two players in the realm
+    expect(bea.g.inv.bait).toBe(0);
+    expect(bea.g.snapshot().boss?.name).toBe("Menos Grande");
+  });
+
+  it("away from the host's realm a guest has its own monsters and cannot change the world", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    bea.g.swap("hueco");
+    w.run(800);
+    expect(bea.g.readOnly).toBe(true);
+    expect(bea.g.guest).toBe(false);
+    expect(bea.g.net).toBeNull();
   });
 });
