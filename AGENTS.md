@@ -51,3 +51,11 @@ use the editor.
 - Story progress changes only through Game.accept/complete/summon/travel, which enforce once-only quests and boss order. Why: owner rules, covered by src/test/engine.test.ts.
 - Story screens live in src/game/StoryUI.tsx and read the snapshot; ambience is src/game/audio.ts, one shared layer set retuned per scene. Why: no overlapping sound, HUD stays out of the engine.
 
+- Multiplayer (docs/multiplayer/README.md) is host-authoritative: the owner's hosting tab owns the world, each player owns only their character. Why: no server; saved world changes must come from one place.
+- Shared-world code lives in src/game/net (protocol, session, transport, saves, api) and src/game/MultiplayerUI.tsx; the engine only exposes netState(), applyTile(), others/drawRemote and the flags shared/readOnly/coop. Why: keeps networking out of the 60fps engine and testable headless.
+- Every incoming network message goes through net/protocol.ts parse(); never read raw payloads. Why: other players' browsers are untrusted.
+- A shared save is WorldDoc (host: seed + diffs + tileSeq) plus one CharSave per player, merged with mergeSave() before new Game(). Why: the engine loads shared and single-player worlds the same way; generate() stays untouched.
+- Clients never write mp_* tables directly: only through the mp_* SECURITY DEFINER functions, with version checks. Why: RLS + no stale overwrites. Schema changes go through Lovable (docs/multiplayer/phase1-migration.sql).
+- Guests stay readOnly (no blocks, chests or bosses) until that system is shared through the host in a later phase. Why: a local-only change would lose or duplicate items.
+- Block changes made by generating a realm are not player changes: swap() silences onSet while generating. Why: guests generate the same realm themselves.
+- src/test/multiplayer.test.ts runs several real Game clients over MemoryHub; extend it for every multiplayer feature. Why: the only way to test two players without a live backend.
