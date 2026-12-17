@@ -325,7 +325,9 @@ const WAVE: Record<Element, { n: number; spread: number; r: number; speed: numbe
 
 interface Body { x: number; y: number; vx: number; vy: number; w: number; h: number; ground: boolean }
 /** Another player in a shared world, as last heard from. */
-export interface Remote { id: string; name: string; realm: Realm; x: number; y: number; w: number; h: number; tx: number; ty: number; face: number; look: Look; hp: number; maxHp: number; level: number; race: string; held: Slot | null; form: string; swing: number; moving: boolean; seen: number }
+export interface Remote { id: string; name: string; realm: Realm; x: number; y: number; w: number; h: number; tx: number; ty: number; face: number; look: Look; hp: number; maxHp: number; level: number; race: string; held: Slot | null; form: string; swing: number; moving: boolean; seen: number;
+  /** Shared worlds: wearing a Hollow mask, standing on ground, host of the world, lagging or reconnecting, ms round trip. */
+  mask?: boolean; ground?: boolean; host?: boolean; status?: "ok" | "lag" | "away"; ping?: number; anim?: number }
 type Target = { x: number; y: number; w: number; h: number } & ({ id: string; realm: Realm } | object);
 interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number; aggro: boolean; lost: number; look: number; wdir: number; wt: number; boss?: BossId; aim?: number; ph?: number; tick?: number; id?: number; n?: number }
 interface Proj { x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
@@ -482,6 +484,15 @@ export class Game {
   lastRace: Race | null = null;
   /** How many players share this world: bosses grow with the party. */
   party = 1;
+  /** True while this game is part of a shared (multiplayer) world: it never pauses for menus or talk. */
+  shared = false;
+  /** Shared world, guest side: the world itself (blocks, chests, bosses) changes only on the host for now. */
+  readOnly = false;
+  /** Shared world: enemies also hunt the other players. Off until combat is shared (multiplayer phase 2). */
+  coop = false;
+  /** Why this guest cannot change the world, shown when they try. */
+  readOnlyWhy = "Only the host can change the world for now. Building together comes in the next multiplayer update.";
+  noteReadOnly() { if ((this.cds["ro"] ?? 0) <= 0) { this.cds["ro"] = 3; this.say(this.readOnlyWhy); } }
   eid = 0;
   constructor(canvas: HTMLCanvasElement, z: Zanpakuto, seed: number, save?: SaveData, look?: Look, char?: Character) {
     this.canvas = canvas;
@@ -853,6 +864,7 @@ export class Game {
   nearShrine() { return this.nearTile(SHRINE); }
   /** Break every breakable block around a blast. */
   blast(x: number, y: number) {
+    if (this.readOnly) return;
     const cx = Math.floor(x / TS), cy = Math.floor(y / TS);
     for (let ty = cy - 2; ty <= cy + 2; ty++) for (let tx = cx - 2; tx <= cx + 2; tx++) {
       if (Math.hypot(tx - cx, ty - cy) > 2.3 || tx < 0 || ty < 0 || tx >= WW || ty >= WH - 2) continue;
@@ -1002,7 +1014,8 @@ export class Game {
         const tx = Math.floor(a.wx / TS), ty = Math.floor(a.wy / TS);
         const reach = Math.hypot(tx * TS + 8 - (p.x + 6), ty * TS + 8 - (p.y + 14)) < TS * 6.5;
         const tool = toolOf(slot);
-        if (reach && tool) {
+        if (this.readOnly && reach && (tool || (slot !== "pick" && slot !== "sword" && PLACE[slot] !== undefined))) { if (click) this.noteReadOnly(); }
+        else if (reach && tool) {
           const t = this.get(tx, ty);
           if (t === SEKKI && tool.tier < 3) {
             if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 4; this.say("Sekkiseki only yields to a Reishi Pickaxe or better."); }
@@ -1666,7 +1679,8 @@ export class Game {
     if (m) { this.tiles = m.tiles; this.walls = m.walls; this.seen = m.seen; this.orig = m.orig; this.top = m.top; this.skyFloor = m.skyFloor; this.spawn = m.spawn; this.bedSet = m.bedSet; }
     else {
       this.tiles = new Uint8Array(WW * WH); this.walls = new Uint8Array(WW * WH); this.seen = new Uint8Array(WW * WH); this.top = new Int16Array(WW); this.skyFloor = new Int16Array(WW); this.bedSet = false;
-      const keep = this.r;
+      const keep = this.r, hook = this.onSet;
+      this.onSet = null; // generating a realm is not a player's change: nothing to pass on
       this.r = rng(this.seed + REALM_SEED[to]); // its own dice, so the realm is the same on every visit
       this.generate(); this.enrich(to);
       this.r = keep;
@@ -1674,6 +1688,7 @@ export class Game {
       this.orig = this.tiles.slice();
       const d = this.pending[to];
       if (d) { applyDiff(this.tiles, d); delete this.pending[to]; for (let x = 0; x < WW; x++) this.recalcTop(x); }
+      this.onSet = hook;
       const a = this.sites[to]?.find((s) => s.kind === "arrival");
       if (a) this.spawn = { x: (a.x + 3) * TS + 2, y: a.y * TS - 28.1 };
       const bed = this.beds[to];
@@ -1724,7 +1739,7 @@ export class Game {
       if (l && holds(this.story, l.when)) { if (!this.story.lore.includes(l.id)) this.sfx.play("discover"); this.learn(l.id); }
       this.dialog = { kind: "lore", id: t.id };
     } else { this.dialog = { kind: "travel", id: t.id }; this.sfx.play("talk"); }
-    this.paused = true; this.keys.clear(); this.mouse.down = false;
+    this.paused = !this.shared; this.keys.clear(); this.mouse.down = false;
   }
   closeDialog() { this.dialog = null; this.paused = false; }
   /** Ask the person being talked to about something. */
@@ -1771,6 +1786,7 @@ export class Game {
   }
   /** Why a boss cannot be called right now, or null. Bosses come in story order and only in their own realm. */
   summonBlock(b: BossDef): string | null {
+    if (this.readOnly) return "Bosses can only be called by the host for now. Fighting them together comes in the next multiplayer update.";
     if (this.enemies.some(isBoss)) return "A great enemy is already here.";
     const first = bossBlockers(this.story, b)[0];
     if (first) return `Nothing answers. First: ${first}.`;
@@ -1804,6 +1820,7 @@ export class Game {
   /** Take the choice a person offers that turns them into a boss (the girl in the empty village). */
   provoke() {
     const d = this.dialog, def = d?.kind === "talk" ? npcById(d.id) : undefined, b = def?.act ? bossById(def.act.boss) : undefined, n = this.npcs.find((q) => q.id === def?.id);
+    if (this.readOnly) { this.closeDialog(); this.noteReadOnly(); return false; }
     if (!def || !b || !n || this.enemies.some(isBoss) || bossBlockers(this.story, b).length) return false;
     this.closeDialog(); this.npcs = this.npcs.filter((q) => q !== n);
     this.spawnBoss(b, { x: n.x + 6, y: n.y });
@@ -1977,8 +1994,9 @@ export class Game {
     else if (t === CHESTBOX) this.openChest(`${this.realm}:${ty * WW + tx}`);
   }
   openChest(key: string) {
+    if (this.readOnly) { this.say("Shared chests open for guests in the next multiplayer update. Your items are safe."); return; }
     this.chests[key] ??= { name: "Chest", items: {} };
-    this.dialog = { kind: "chest", id: key }; this.paused = this.party <= 1; this.keys.clear(); this.mouse.down = false; this.mouse.right = false; this.sfx.play("talk");
+    this.dialog = { kind: "chest", id: key }; this.paused = this.party <= 1 && !this.shared; this.keys.clear(); this.mouse.down = false; this.mouse.right = false; this.sfx.play("talk");
   }
   openedChest() { const d = this.dialog; return d?.kind === "chest" ? this.chests[d.id] : undefined; }
   /** Called after a chest changes, so a shared world can pass it on. */
@@ -2027,7 +2045,7 @@ export class Game {
   // ---------- shared worlds ----------
   others = new Map<string, Remote>();
   /** Everyone an enemy can hurt: this player and, on the host, the rest of the party. */
-  everyone(): Target[] { return this.others.size ? [this.p, ...this.others.values()].filter((t) => !("realm" in t) || t.realm === this.realm) : [this.p]; }
+  everyone(): Target[] { return this.coop && this.others.size ? [this.p, ...this.others.values()].filter((t) => !("realm" in t) || t.realm === this.realm) : [this.p]; }
   targetOf(e: Body): Target {
     let best: Target = this.p, bd = Infinity;
     for (const t of this.everyone()) { const d = Math.abs(t.x - e.x) + Math.abs(t.y - e.y); if (d < bd) { bd = d; best = t; } }
@@ -2198,6 +2216,29 @@ export class Game {
     this.hotbar = this.hotbar.map((_, i) => s.hotbar[i] ?? null);
     this.story = { ...newStory(), ...(s.story ?? {}) };
     this.checkForms();
+  }
+  /** What other players need to draw this player. Read by the network session; never touches the canvas. */
+  netState() {
+    const p = this.p, slot = this.hotbar[this.sel] ?? null;
+    return {
+      realm: this.realm, x: p.x, y: p.y, vx: p.vx, vy: p.vy, face: (p.face < 0 ? -1 : 1) as 1 | -1, ground: p.ground,
+      moving: Math.abs(p.vx) > 25 || Math.abs(p.vy) > 25, swing: p.swing > 0 && p.swingDur > 0 ? Math.min(1, Math.max(0, 1 - p.swing / p.swingDur)) : 0,
+      held: slot, form: this.bankai ? this.formId : "", mask: this.hollow > 0, hp: Math.max(0, p.hp), maxHp: Math.max(1, this.hpMax),
+      level: this.rpg.level, race: kindName(this.char), look: this.look,
+    };
+  }
+  /** A block change that happened in the host's world. Applied quietly: it is not passed on again. */
+  applyTile(realm: Realm, x: number, y: number, t: number) {
+    if (x < 0 || y < 0 || x >= WW || y >= WH) return;
+    const hook = this.onSet; this.onSet = null;
+    if (realm === this.realm) this.set(x, y, t);
+    else {
+      const m = this.maps[realm];
+      if (!m) { (this.pending[realm] ??= []).push(y * WW + x, t); this.onSet = hook; return; }
+      m.tiles[y * WW + x] = t;
+      let yy = m.skyFloor[x] ?? 0; while (yy < WH && !SOLID.has(m.tiles[yy * WW + x] ?? AIR)) yy++; m.top[x] = yy;
+    }
+    this.onSet = hook;
   }
   /** One player's part of the save. */
   savePlayer() { const s = this.serialize(); return { hp: s.hp, rei: s.rei, maxHp: s.maxHp, inv: s.inv, hotbar: s.hotbar, unlocked: s.unlocked, story: s.story, rpg: s.rpg, known: s.known, stam: s.stam, arrow: s.arrow, look: s.look, char: s.char }; }
@@ -2381,6 +2422,7 @@ export class Game {
       for (const q of [...b.legs, ...b.upper]) c.fillRect(q[0], q[1], q[2], q[3]);
       c.restore(); c.globalAlpha = 1;
     }
+    for (const o of this.others.values()) if (o.realm === this.realm) this.drawRemote(o, now);
     this.drawPlayer(now);
     // lighting
     for (const pr of this.projs) lights.push([pr.x / TS, pr.y / TS, 3 + pr.r / 5, 0.8]);
@@ -2428,6 +2470,7 @@ export class Game {
     }
     for (const d of this.drops) this.glow(d.x, d.y, 11, ITEM_COLOR[d.item], 0.35);
     if (this.bankai || this.hollow > 0) this.glow(p.x + 6, p.y + 14, 46 + Math.sin(now * 10) * 4, this.hollow > 0 ? "#ff2347" : col, 0.4);
+    for (const o of this.others.values()) if (o.realm === this.realm && (o.form || o.mask)) this.glow(o.x + 6, o.y + 14, 40 + Math.sin(now * 10) * 4, o.mask ? "#ff2347" : "#c9d4ff", 0.35);
     for (const pr of this.projs) this.glow(pr.x, pr.y, pr.r * 3.2, pr.color, 0.6);
     c.globalCompositeOperation = "source-over";
     // eyes that shine in the dark: yellow while unaware, red once they have seen you
@@ -2437,6 +2480,7 @@ export class Game {
       const eyes = e.kind === "grande" ? (e.state === 9 ? [] : [[-3.5, 22.5], [5.5, 22.5]]) : e.kind === "adjuchas" ? [[15.5, 7.5]] : e.kind === "brute" ? [[11.5, 5.5]] : e.kind === "menos" ? [[-5, 18], [6, 18]] : e.kind === "boss" ? [[-3.5, 5.5], [3.5, 5.5]] : e.kind === "flyer" ? [[3.5, 4.5]] : e.kind === "leaper" ? [[11.5, 5.5]] : e.kind === "caster" ? [[2.5, 3.5]] : [[7.5, 3.5]];
       for (const [ox = 0, oy = 0] of eyes) { this.glow(mx + ox * e.face, e.y + oy, 6, ec, 0.8); c.fillStyle = ec; c.fillRect(mx + ox * e.face - 1, e.y + oy - 1, 2, 2); }
     }
+    this.drawNameTags();
     // sword trail
     if (p.swing > 0 && this.hotbar[this.sel] === "sword") {
       const sh = this.unlocked.has("shikai"), t = 1 - p.swing / p.swingDur, e = 1 - (1 - t) ** 3, d = p.swingDir * p.face;
@@ -2804,6 +2848,63 @@ export class Game {
     c.restore();
   }
 
+  /** Another player in a shared world, drawn from the same sprite source as everyone else (bodyRects). */
+  drawRemote(o: Remote, now: number) {
+    const c = this.ctx, f = o.face < 0 ? -1 : 1, x = Math.round(o.x) + 6, y = Math.round(o.y);
+    const phase = (o.anim ?? 0) * 13;
+    const cyc = o.moving && o.ground ? Math.sin(phase) : o.ground === false ? 0.8 : 0;
+    const bob = o.moving && o.ground ? Math.round(Math.abs(Math.cos(phase))) : 0;
+    const big = !!o.form;
+    c.save();
+    if (o.status === "away") c.globalAlpha = 0.45;
+    c.translate(x, y); c.scale(f, 1);
+    const R = (ax: number, ay: number, w: number, h: number) => c.fillRect(ax, ay, w, h);
+    if (big) { const flow = Math.sin(now * 8) * 2 + (o.moving ? 4 : 0); c.fillStyle = "#08080b"; c.beginPath(); c.moveTo(-5, 11); c.lineTo(-9 - flow, 27); c.lineTo(-13 - flow, 30); c.lineTo(-2, 26); c.lineTo(2, 12); c.fill(); }
+    const body = bodyRects(o.look, cyc, { armor: false, haori: false, bankai: big });
+    for (const q of body.legs) { c.fillStyle = q[4]; R(q[0], q[1], q[2], q[3]); }
+    c.translate(0, -bob);
+    for (const q of body.upper) { c.fillStyle = q[4]; R(q[0], q[1], q[2], q[3]); }
+    if (o.mask) { c.fillStyle = "#fafafa"; R(-4, 1, 8, 8); c.fillStyle = "#c00010"; R(-4, 2, 4, 1); R(-4, 4, 3, 1); R(-4, 6, 4, 1); c.fillStyle = "#000"; R(0, 3, 4, 3); R(-1, 8, 5, 1); }
+    c.restore();
+    c.save();
+    if (o.status === "away") c.globalAlpha = 0.45;
+    const sx = x + f, sy = y + 12 - bob, held = o.held;
+    let ang: number;
+    if (o.swing > 0 && held === "sword") { const e = 1 - (1 - o.swing) ** 3, base = f > 0 ? 0 : Math.PI; ang = base + f * (-1.4 + 2.8 * e); }
+    else ang = f > 0 ? -0.55 + cyc * 0.15 : Math.PI + 0.55 - cyc * 0.15;
+    const hx = sx + Math.cos(ang) * 6, hy = sy + Math.sin(ang) * 6;
+    c.strokeStyle = o.look.robe; c.lineWidth = 3.5; c.lineCap = "butt";
+    c.beginPath(); c.moveTo(sx, sy); c.lineTo(hx, hy); c.stroke();
+    c.fillStyle = o.look.skin; c.fillRect(hx - 1.5, hy - 1.5, 3, 3);
+    c.translate(hx, hy); c.rotate(ang);
+    if (held === "sword") {
+      const len = big ? 32 : 22;
+      c.fillStyle = "#3a1010"; c.fillRect(-4, -1.5, 6, 3); c.fillStyle = "#d9b44a"; c.fillRect(2, -3.5, 2, 7);
+      c.fillStyle = big ? "#050507" : "#b9c0cc"; c.fillRect(4, -1.5, len, 3); c.fillStyle = "#fff"; c.fillRect(4, -1.5, len, 1);
+    } else if (held && held !== "pick" && (ITEMS as readonly string[]).includes(held)) {
+      if (toolOf(held as Slot)) { c.rotate(Math.PI / 4); this.drawArt(held as Slot, -3, -13, 1); } else this.drawArt(held as Slot, 2, -5, 0.6);
+    } else if (held === "pick") { c.rotate(Math.PI / 4); this.drawArt("pick", -3, -13, 1); }
+    c.restore();
+  }
+  /** Names, levels and life over the other players, drawn above the darkness so they stay readable. */
+  drawNameTags() {
+    if (!this.others.size) return;
+    const c = this.ctx;
+    c.font = "bold 8px 'Pixelify Sans', monospace"; c.textAlign = "center"; c.lineWidth = 2; c.strokeStyle = "#000";
+    for (const o of this.others.values()) {
+      if (o.realm !== this.realm) continue;
+      const cx = Math.round(o.x) + 6, top = Math.round(o.y) - 6;
+      const tag = `${o.host ? "★ " : ""}${o.name} · ${o.level}`;
+      c.globalAlpha = o.status === "away" ? 0.6 : 1;
+      c.strokeText(tag, cx, top - 4); c.fillStyle = o.host ? "#ffd23c" : "#ffffff"; c.fillText(tag, cx, top - 4);
+      if (o.status && o.status !== "ok") { const s = o.status === "away" ? "reconnecting…" : "lagging"; c.strokeText(s, cx, top - 13); c.fillStyle = "#ff9a3a"; c.fillText(s, cx, top - 13); }
+      const w = 18, k = Math.max(0, Math.min(1, o.hp / Math.max(1, o.maxHp)));
+      c.fillStyle = "rgba(0,0,0,0.7)"; c.fillRect(cx - w / 2 - 1, top - 1, w + 2, 4);
+      c.fillStyle = k > 0.35 ? "#4cd964" : "#d7263d"; c.fillRect(cx - w / 2, top, w * k, 2);
+      c.globalAlpha = 1;
+    }
+  }
+
   drawMini(cv: HTMLCanvasElement) {
     const m = cv.getContext("2d");
     if (!m) return;
@@ -2829,6 +2930,8 @@ export class Game {
     for (const e of this.enemies) m.fillRect(Math.floor(e.x / TS) - ox - (isBoss(e) ? 1 : 0), Math.floor(e.y / TS) - oy, isBoss(e) || e.kind === "menos" ? 3 : 2, e.kind === "grande" ? 14 : isBoss(e) || e.kind === "menos" ? 3 : 2);
     m.fillStyle = "#7dffa0";
     for (const n of this.npcs) m.fillRect(Math.floor(n.x / TS) - ox, Math.floor(n.y / TS) - oy, 2, 3);
+    m.fillStyle = "#5fd4ff";
+    for (const o of this.others.values()) if (o.realm === this.realm) m.fillRect(Math.floor((o.x + 6) / TS) - ox - 1, Math.floor((o.y + 14) / TS) - oy - 1, 3, 3);
     m.fillStyle = "#ffffff"; m.fillRect(ptx - ox - 1, pty - oy - 1, 3, 3);
   }
 

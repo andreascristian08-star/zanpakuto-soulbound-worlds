@@ -1,0 +1,431 @@
+// Two (or more) independent game clients in one shared world, connected through the same session code the
+// browser uses, over an in-memory network with a controllable clock, latency, loss, duplicates and drops.
+import { describe, expect, it } from "vitest";
+import { Game, WW } from "../game/engine";
+import { MemoryHub, type MemoryTransport } from "../game/net/transport";
+import { MpSession, type SessionEvent } from "../game/net/session";
+import { charOf, mergeSave, worldOf, asCharSave, asWorldDoc, type WorldDoc } from "../game/net/saves";
+import { DROP_MS, HOST_AWAY_MS, INTERP_DELAY_MS, PROTOCOL } from "../game/net/protocol";
+import { ZANPAKUTO } from "../game/zanpakuto";
+import type { Look } from "../game/look";
+
+const fakeCanvas = () => ({ getContext: () => ({}), width: 0, height: 0, style: {} }) as unknown as HTMLCanvasElement;
+const SEED = 4242;
+const OWNER = "owner-uid-0001";
+const zHost = ZANPAKUTO[0]!, zGuest = ZANPAKUTO[3]!;
+const GUEST_LOOK: Look = { hair: "#ff8fc0", style: 2, skin: "#8a5a3c", robe: "#5a1420", sash: "#d9b44a" };
+
+interface Client { g: Game; s: MpSession; t: MemoryTransport; events: SessionEvent[] }
+
+/** A world, its host, and helpers to add guests and run time forward. */
+function world(opts: { tileLogMax?: number; maxPlayers?: number; seed?: number } = {}) {
+  const hub = new MemoryHub(opts.seed ?? 7);
+  const clients: Client[] = [];
+  const saves: WorldDoc[] = [];
+  const connect = (g: Game, role: "host" | "guest", n: number, name: string, tileSeq: number): Client => {
+    const t = hub.transport();
+    const events: SessionEvent[] = [];
+    const c: Client = { g, t, events, s: null as unknown as MpSession };
+    c.s = new MpSession({
+      role, sid: `session-${role}-${n}-abcdef`, uid: role === "host" ? OWNER : `guest-uid-${n}-xyz`, name, transport: t, game: g, ownerUid: OWNER,
+      tileSeq, now: () => hub.now, ...(opts.tileLogMax ? { tileLogMax: opts.tileLogMax } : {}), ...(opts.maxPlayers ? { maxPlayers: opts.maxPlayers } : {}),
+      ...(role === "host" ? { saveWorld: async () => { const d = JSON.parse(JSON.stringify(worldOf(g, c.s.seqOfTiles))) as WorldDoc; saves.push(d); return d.tileSeq; } } : {}),
+    });
+    c.s.on((e) => events.push(e));
+    c.s.start();
+    clients.push(c);
+    return c;
+  };
+  const host = connect(new Game(fakeCanvas(), zHost, SEED), "host", 0, "Alex", 0);
+  /** Guests load the world as the database last had it, like the real join does. */
+  const guest = (n: number, name: string, doc?: WorldDoc) => {
+    const d = doc ?? (JSON.parse(JSON.stringify(worldOf(host.g, host.s.seqOfTiles))) as WorldDoc);
+    const fresh = charOf(new Game(fakeCanvas(), zGuest, SEED, undefined, GUEST_LOOK));
+    const g = new Game(fakeCanvas(), zGuest, SEED, mergeSave(d.save, fresh));
+    return connect(g, "guest", n, name, d.tileSeq);
+  };
+  /** Run `ms` of time at 60 frames a second. `each` runs before every frame. */
+  const run = (ms: number, each?: (frame: number) => void) => {
+    const frames = Math.round(ms / (1000 / 60));
+    for (let i = 0; i < frames; i++) { each?.(i); hub.advance(1000 / 60); for (const c of clients) c.s.frame(); }
+  };
+  return { hub, host, guest, run, clients, saves };
+}
+
+const remoteOf = (viewer: Client, of: Client) => viewer.g.others.get(of.s.sid);
+const sameTiles = (a: Game, b: Game) => { for (let i = 0; i < a.tiles.length; i++) if (a.tiles[i] !== b.tiles[i]) return false; return true; };
+
+describe("multiplayer: two independent clients", () => {
+  it("join the same world and see each other, with names and a player list", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(1000);
+    expect(remoteOf(w.host, bea)?.name).toBe("Bea");
+    expect(remoteOf(bea, w.host)?.name).toBe("Alex");
+    expect(remoteOf(bea, w.host)?.host).toBe(true);
+    expect(remoteOf(w.host, bea)?.host).toBe(false);
+    const list = bea.s.status().players;
+    expect(list.map((p) => [p.name, p.role, p.me])).toEqual([["Alex", "host", false], ["Bea", "guest", true]]);
+    expect(w.host.events).toContainEqual({ kind: "joined", name: "Bea", role: "guest" });
+    expect(bea.s.status().hostOnline).toBe(true);
+    // the guest measured its round trip to the host: two hops of 40 ms
+    expect(bea.s.status().ping).toBeGreaterThanOrEqual(75);
+    expect(bea.s.status().ping).toBeLessThan(120);
+  });
+
+  it("loads the same world for the guest, generated from the same seed and the host's changes", () => {
+    const w = world();
+    const x = 300, y = w.host.g.top[x]!;
+    w.host.g.set(x, y, 0); w.host.g.set(x + 1, y, 0);
+    w.run(200);
+    const bea = w.guest(1, "Bea");
+    w.run(500);
+    expect(sameTiles(w.host.g, bea.g)).toBe(true);
+    // a character of their own: the guest kept their blade, look and fresh inventory, not the host's
+    expect(bea.g.z.wielder).toBe(zGuest.wielder);
+    expect(bea.g.look).toEqual(GUEST_LOOK);
+    expect(bea.g.char).not.toBe(w.host.g.char);
+  });
+
+  it("shows movement smoothly: interpolated between updates, never jumping, a fixed delay behind", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(1000);
+    const h = w.host.g.p, seen: number[] = [];
+    const startX = h.x;
+    w.run(3000, () => { h.x += 2; h.vx = 120; h.ground = true; seen.push(remoteOf(bea, w.host)!.x); });
+    const steps = seen.slice(30).map((v, i, a) => (i ? v - a[i - 1]! : 0)).slice(1);
+    // updates arrive 6 times a second (20 px apart), yet the drawn player moves about 2 px every frame
+    expect(Math.max(...steps)).toBeLessThan(4.5);
+    expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);
+    // and trails the real position by roughly the interpolation delay plus latency
+    const lagPx = h.x - seen[seen.length - 1]!;
+    const expected = ((INTERP_DELAY_MS + 40) / 1000) * 120;
+    expect(lagPx).toBeGreaterThan(expected * 0.6);
+    expect(lagPx).toBeLessThan(expected * 1.6);
+    expect(h.x - startX).toBeCloseTo(360, 0);
+    // the walk is shown as walking
+    expect(remoteOf(bea, w.host)!.moving).toBe(true);
+    expect(remoteOf(bea, w.host)!.anim).toBeGreaterThan(0);
+  });
+
+  it("copes with jitter, lost and duplicated movement messages", () => {
+    const w = world();
+    w.hub.jitter = 60; w.hub.loss = 0.15; w.hub.dup = 0.2;
+    const bea = w.guest(1, "Bea");
+    w.run(1000);
+    const h = w.host.g.p, seen: number[] = [];
+    w.run(4000, () => { h.x += 2; h.vx = 120; seen.push(remoteOf(bea, w.host)!.x); });
+    const steps = seen.slice(60).map((v, i, a) => (i ? v - a[i - 1]! : 0)).slice(1);
+    expect(Math.min(...steps)).toBeGreaterThanOrEqual(-0.01); // never moves backwards
+    expect(Math.max(...steps)).toBeLessThan(12);
+    expect(Math.abs(h.x - seen[seen.length - 1]!)).toBeLessThan(80);
+  });
+
+  it("synchronises appearance, held item, transformation, swings and the Hollow mask", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(500);
+    bea.g.sel = bea.g.hotbar.indexOf("pick");
+    bea.g.bankai = true; bea.g.formId = "bankai"; bea.g.hollow = 5;
+    bea.g.p.swing = 0.1; bea.g.p.swingDur = 0.25; bea.g.p.face = -1;
+    w.run(400);
+    const r = remoteOf(w.host, bea)!;
+    expect(r.look).toEqual(GUEST_LOOK);
+    expect(r.held).toBe("pick");
+    expect(r.form).toBe("bankai");
+    expect(r.mask).toBe(true);
+    expect(r.face).toBe(-1);
+    expect(r.swing).toBeGreaterThan(0);
+    expect(r.level).toBe(1);
+  });
+
+  it("sends the host's block changes to guests, in every realm, through loss and duplicates", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(500);
+    w.hub.loss = 0.3; w.hub.dup = 0.3;
+    for (let i = 0; i < 400; i++) { const x = 100 + (i % 200), y = w.host.g.top[x]! + Math.floor(i / 200); w.host.g.set(x, y, 0); if (i % 25 === 0) w.run(50); }
+    expect(w.host.s.seqOfTiles).toBeGreaterThan(350);
+    w.run(4000);
+    expect(sameTiles(w.host.g, bea.g)).toBe(true);
+    expect(bea.s.seqOfTiles).toBe(w.host.s.seqOfTiles);
+    // a change in a realm the guest is not in waits for them there
+    w.hub.loss = 0; w.hub.dup = 0;
+    w.host.g.swap("hueco");
+    const hx = 450, hy = w.host.g.top[hx]!;
+    w.host.g.set(hx, hy, 0);
+    w.host.g.swap("living");
+    w.run(500);
+    bea.g.swap("hueco");
+    expect(bea.g.get(hx, hy)).toBe(0);
+    expect(bea.g.get(hx, hy)).toBe(w.host.g.maps.hueco!.tiles[hy * WW + hx]);
+  });
+
+  it("ends with identical worlds over many unreliable networks", () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const w = world({ seed });
+      const bea = w.guest(1, "Bea");
+      w.run(300);
+      w.hub.loss = 0.4; w.hub.dup = 0.25; w.hub.jitter = 80;
+      for (let i = 0; i < 150; i++) { const x = 150 + (i % 75); w.host.g.set(x, w.host.g.top[x]!, 0); if (i % 10 === 0) w.run(40); }
+      w.run(8000);
+      expect(sameTiles(w.host.g, bea.g), `network seed ${seed}`).toBe(true);
+      expect(bea.s.seqOfTiles).toBe(w.host.s.seqOfTiles);
+    }
+  });
+
+  it("does not report a newly generated realm as block changes", () => {
+    const w = world();
+    w.run(200);
+    const before = w.host.s.seqOfTiles;
+    w.host.g.swap("soul"); w.host.g.swap("hueco"); w.host.g.swap("living");
+    expect(w.host.s.seqOfTiles).toBe(before);
+  });
+
+  it("lets a guest reconnect and catch up on exactly what it missed", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(500);
+    bea.t.drop();
+    for (let i = 0; i < 50; i++) w.host.g.set(200 + i, w.host.g.top[200 + i]!, 0);
+    expect(w.host.s.seqOfTiles).toBe(50);
+    expect(sameTiles(w.host.g, bea.g)).toBe(false);
+    w.run(2000);
+    expect(remoteOf(w.host, bea)?.status).toBe("away");
+    expect(w.host.events.some((e) => e.kind === "left")).toBe(false); // a short drop is not a leave
+    bea.t.restore();
+    w.run(1500);
+    expect(sameTiles(w.host.g, bea.g)).toBe(true);
+    expect(bea.s.seqOfTiles).toBe(50);
+    expect(remoteOf(w.host, bea)?.status).toBe("ok");
+    expect(bea.events.filter((e) => e.kind === "connection").map((e) => (e as { status: string }).status)).toEqual(["open", "reconnecting", "open"]);
+  });
+
+  it("has a guest that fell too far behind reload the saved world", async () => {
+    const w = world({ tileLogMax: 20 });
+    const bea = w.guest(1, "Bea");
+    w.run(500);
+    bea.t.drop();
+    for (let i = 0; i < 100; i++) w.host.g.set(200 + i, w.host.g.top[200 + i]!, 0);
+    expect(w.host.s.seqOfTiles).toBe(100);
+    w.run(500);
+    bea.t.restore();
+    w.run(200); await new Promise((r) => setTimeout(r, 0)); w.run(500);
+    const ev = bea.events.find((e) => e.kind === "resync");
+    expect(ev).toBeTruthy();
+    expect(w.saves.length).toBe(1);
+    expect((ev as { seq: number }).seq).toBe(w.saves[0]!.tileSeq);
+    // the reload: the saved world plus the character the guest already has
+    const again = new Game(fakeCanvas(), zGuest, SEED, mergeSave(w.saves[0]!.save, charOf(bea.g)));
+    expect(sameTiles(w.host.g, again)).toBe(true);
+  });
+
+  it("drops a player who stays gone, and announces it", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(500);
+    bea.t.drop();
+    w.run(DROP_MS + 500);
+    expect(remoteOf(w.host, bea)).toBeUndefined();
+    expect(w.host.events).toContainEqual({ kind: "left", name: "Bea", role: "guest" });
+  });
+
+  it("removes a player at once when they leave on purpose", async () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(500);
+    await bea.s.stop();
+    w.run(100);
+    expect(remoteOf(w.host, bea)).toBeUndefined();
+    expect(w.host.events).toContainEqual({ kind: "left", name: "Bea", role: "guest" });
+  });
+
+  it("tells guests when the host disconnects, and when they come back", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(1000);
+    w.host.t.drop();
+    w.run(HOST_AWAY_MS + 200);
+    expect(bea.events).toContainEqual({ kind: "host-away" });
+    expect(bea.s.status().hostOnline).toBe(false);
+    w.host.t.restore();
+    w.run(1000);
+    expect(bea.events).toContainEqual({ kind: "host-back" });
+    expect(bea.s.status().hostOnline).toBe(true);
+  });
+
+  it("tells guests at once when the host leaves the world", async () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(1000);
+    await w.host.s.stop();
+    w.run(100);
+    expect(bea.events).toContainEqual({ kind: "host-left" });
+    expect(bea.s.status().hostOnline).toBe(false);
+  });
+
+  it("says the host is away when a guest joins a world nobody is hosting", () => {
+    const w = world();
+    w.host.t.drop();
+    const bea = w.guest(1, "Bea");
+    w.run(HOST_AWAY_MS - 500);
+    expect(bea.events.some((e) => e.kind === "host-away")).toBe(false); // give the host a moment first
+    w.run(1000);
+    expect(bea.events).toContainEqual({ kind: "host-away" });
+  });
+
+  it("follows the host's day and night", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.host.g.time = 0.8; w.host.g.day = 6;
+    w.run(1500);
+    expect(bea.g.day).toBe(6);
+    expect(bea.g.time).toBeCloseTo(0.8, 2);
+  });
+
+  it("keeps guests from changing the shared world until building is shared", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(300);
+    expect(bea.g.readOnly).toBe(true);
+    expect(w.host.g.readOnly).toBe(false);
+    const x = 320, y = bea.g.top[x]!, t = bea.g.get(x, y);
+    bea.g.blast(x * 16, y * 16);
+    expect(bea.g.get(x, y)).toBe(t);
+    bea.g.give("bait", 1);
+    expect(bea.g.summon("bait")).toBe(false);
+    expect(bea.g.inv.bait).toBe(1);
+    bea.g.openChest("living:1:1");
+    expect(bea.g.dialog).toBeNull();
+    // a shared world never pauses for one player's conversation
+    expect(bea.g.shared && w.host.g.shared).toBe(true);
+  });
+
+  it("ignores malformed, oversized and spoofed messages", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(500);
+    const x = 250, y = bea.g.top[x]!, before = bea.g.get(x, y);
+    const feed = (m: unknown) => bea.t.onMessage(m);
+    feed(null); feed("hello"); feed({ k: "st" }); feed({ k: "tiles", v: PROTOCOL, from: "x" });
+    // block changes from someone who is not the host
+    feed({ k: "tiles", v: PROTOCOL, from: "session-guest-9-zzzzzz", realm: "living", first: 1, list: [x, y, 0] });
+    // block changes out of the world
+    feed({ k: "tiles", v: PROTOCOL, from: w.host.s.sid, realm: "living", first: 1, list: [WW + 5, y, 0] });
+    // a state with absurd numbers
+    feed({ k: "st", v: PROTOCOL, from: "session-evil-1-abcdef", seq: 1, t: 1, name: "x", role: "host", realm: "living", x: 1e12, y: 0, vx: 0, vy: 0, face: 1, ground: true, moving: false, swing: 0, held: null, form: "", mask: false, hp: 1, maxHp: 1, level: 1, race: "", look: GUEST_LOOK, ping: 0 });
+    w.run(100);
+    expect(bea.g.get(x, y)).toBe(before);
+    expect(bea.g.others.has("session-evil-1-abcdef")).toBe(false);
+    // someone claiming to be the host in their message is not treated as the host
+    feed({ k: "st", v: PROTOCOL, from: "session-fake-1-abcdef", seq: 1, t: w.hub.now, name: "Fake", role: "host", realm: "living", x: 10, y: 10, vx: 0, vy: 0, face: 1, ground: true, moving: false, swing: 0, held: null, form: "", mask: false, hp: 1, maxHp: 1, level: 1, race: "", look: GUEST_LOOK, ping: 0, clock: { time: 0.1, day: 99 } });
+    expect(bea.g.day).not.toBe(99);
+    expect(bea.g.others.get("session-fake-1-abcdef")?.host).toBe(false);
+  });
+
+  it("runs four players together, and turns a fifth away", () => {
+    const w = world();
+    const g1 = w.guest(1, "Bea"), g2 = w.guest(2, "Cal"), g3 = w.guest(3, "Dee");
+    w.run(1000);
+    for (const c of [w.host, g1, g2, g3]) expect(c.g.others.size).toBe(3);
+    const g4 = w.guest(4, "Eve");
+    w.run(500);
+    expect(g4.events).toContainEqual({ kind: "full" });
+    expect(g4.s.status().closed).toBe(true);
+    for (const c of [w.host, g1, g2, g3]) expect(c.g.others.has(g4.s.sid)).toBe(false);
+  });
+
+  it("shows players only in the realm they are in", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(500);
+    bea.g.swap("hueco");
+    w.run(500);
+    expect(remoteOf(w.host, bea)?.realm).toBe("hueco");
+    expect(w.host.g.realm).toBe("living");
+  });
+});
+
+describe("multiplayer: saving and restoring", () => {
+  it("keeps each player's character separate from the world and restores both", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(300);
+    // progress on both sides
+    const x = 222, y = w.host.g.top[x]!;
+    w.host.g.set(x, y, 0);
+    w.host.g.give("shard", 7); w.host.g.addXp(500);
+    bea.g.give("crystal", 4); bea.g.addXp(900); bea.g.p.x += 64;
+    w.run(500);
+    const doc = JSON.parse(JSON.stringify(worldOf(w.host.g, w.host.s.seqOfTiles))) as unknown;
+    const hostChar = JSON.parse(JSON.stringify(charOf(w.host.g))) as unknown;
+    const beaChar = JSON.parse(JSON.stringify(charOf(bea.g))) as unknown;
+    // as read back from the database
+    const d = asWorldDoc(doc)!, hc = asCharSave(hostChar)!, bc = asCharSave(beaChar)!;
+    expect(d && hc && bc).toBeTruthy();
+    const host2 = new Game(fakeCanvas(), zHost, SEED, mergeSave(d.save, hc));
+    const bea2 = new Game(fakeCanvas(), zGuest, SEED, mergeSave(d.save, bc));
+    expect(host2.get(x, y)).toBe(0);
+    expect(bea2.get(x, y)).toBe(0);
+    expect(host2.inv.shard).toBe(w.host.g.inv.shard);
+    expect(bea2.inv.crystal).toBe(bea.g.inv.crystal);
+    expect(bea2.inv.shard).toBe(bea.g.inv.shard); // the host's shards did not leak into Bea's bag
+    expect(bea2.rpg.level).toBe(bea.g.rpg.level);
+    expect(host2.rpg.level).toBe(w.host.g.rpg.level);
+    expect(bea2.rpg.level).not.toBe(host2.rpg.level);
+    expect(bea2.look).toEqual(GUEST_LOOK);
+    expect(Math.round(bea2.p.x)).toBe(Math.round(bea.g.p.x));
+    expect(d.tileSeq).toBe(1);
+  });
+
+  it("restores a guest who left while in another realm", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    bea.g.swap("hueco"); bea.g.p.x = 3000;
+    const c = asCharSave(JSON.parse(JSON.stringify(charOf(bea.g))))!;
+    const doc = JSON.parse(JSON.stringify(worldOf(w.host.g, 0))) as WorldDoc;
+    const again = new Game(fakeCanvas(), zGuest, SEED, mergeSave(doc.save, c));
+    expect(again.realm).toBe("hueco");
+    expect(Math.round(again.p.x)).toBe(3000);
+  });
+
+  it("turns an existing single-player world into a shared one without changing it", () => {
+    const solo = new Game(fakeCanvas(), zHost, 77);
+    const x = 140, y = solo.top[x]!;
+    solo.set(x, y, 0); solo.give("candy", 3); solo.addXp(300);
+    const save = JSON.parse(JSON.stringify(solo.serialize()));
+    const doc: WorldDoc = { save, tileSeq: 0 };
+    const me = charOf(new Game(fakeCanvas(), zHost, 77, save));
+    const shared = new Game(fakeCanvas(), zHost, 77, mergeSave(doc.save, me));
+    expect(sameTiles(solo, shared)).toBe(true);
+    expect(shared.inv.candy).toBe(solo.inv.candy);
+    expect(shared.rpg.level).toBe(solo.rpg.level);
+  });
+
+  it("rejects corrupted saves instead of loading them", () => {
+    expect(asWorldDoc(null)).toBeNull();
+    expect(asWorldDoc({ save: { seed: "x" }, tileSeq: 0 })).toBeNull();
+    expect(asCharSave({ v: 1, wielder: "a", look: {}, char: {}, player: { inv: {}, hotbar: [], unlocked: [], hp: 1, maxHp: 1 }, realm: "moon", x: 0, y: 0 })).toBeNull();
+  });
+});
+
+describe("multiplayer: stopping", () => {
+  it("shows a player stopping where they stopped, without overshooting and snapping back", () => {
+    const hub = new MemoryHub(3);
+    const mk = (role: "host" | "guest", n: number) => {
+      const g = new Game(fakeCanvas(), role === "host" ? zHost : zGuest, SEED);
+      const s = new MpSession({ role, sid: `session-${role}-${n}-abcdef`, uid: role === "host" ? OWNER : `guest-uid-${n}-x`, name: role, transport: hub.transport(), game: g, ownerUid: OWNER, tileSeq: 0, now: () => hub.now });
+      s.start(); return { g, s };
+    };
+    const h = mk("host", 0), b = mk("guest", 1);
+    const step = (f?: () => void) => { f?.(); hub.advance(1000 / 60); h.s.frame(); b.s.frame(); };
+    for (let i = 0; i < 60; i++) step();
+    const xs: number[] = [];
+    for (let i = 0; i < 90; i++) step(() => { h.g.p.x += 2; h.g.p.vx = 120; xs.push(b.g.others.get(h.s.sid)!.x); });
+    for (let i = 0; i < 120; i++) step(() => { h.g.p.vx = 0; xs.push(b.g.others.get(h.s.sid)!.x); });
+    const steps = xs.slice(20).map((v, i, a) => (i ? v - a[i - 1]! : 0));
+    expect(Math.min(...steps)).toBeGreaterThanOrEqual(-0.01);
+    expect(Math.abs(xs[xs.length - 1]! - h.g.p.x)).toBeLessThan(1);
+  });
+});

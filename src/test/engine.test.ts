@@ -34,7 +34,7 @@ describe("game engine", () => {
     const g = new Game(fakeCanvas(), z, 77);
     const tx = Math.floor(g.p.x / 16), ty = g.top[tx] ?? 0;
     g.breakTile(tx, ty, g.get(tx, ty));
-    g.give("shard", 9); g.unlocked.add("shikai"); g.maxHp = 140; g.day = 3;
+    g.give("shard", 9); g.rpg.level = 20; g.unlocked.add("shikai"); g.maxHp = 140; g.day = 3; // Shikai opens at level 20
     const save = JSON.parse(JSON.stringify(g.serialize()));
     const h = new Game(fakeCanvas(), z, 77, save);
     expect(h.get(tx, ty)).toBe(0);
@@ -163,7 +163,7 @@ describe("game engine", () => {
   const body = (x: number, y: number) => ({ x, y, w: 12, h: 28, vx: 0, vy: 0, ground: false });
 
   it("bosses can only be called in story order, in their own realm", () => {
-    expect(BOSSES.map((b) => b.id)).toEqual(["menos", "vasto"]);
+    expect(BOSSES.map((b) => b.id)).toEqual(["menos", "kyoru", "fischer", "living4", "vasto"]);
     const g = new Game(fakeCanvas(), z, 21);
     g.time = 0.9;
     use(g, "bait");

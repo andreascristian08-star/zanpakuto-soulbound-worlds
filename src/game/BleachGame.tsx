@@ -10,6 +10,9 @@ import { HAIR_COLORS, HAIR_STYLES, ROBES, SASHES, SKINS, bodyRects, defaultLook,
 import { ELEMENT_COLOR, ELEMENT_EFFECT, ZANPAKUTO, type Zanpakuto } from "./zanpakuto";
 import { condText, holds } from "./story";
 import { Banner, DialogLayer, Journal, Tracker } from "./StoryUI";
+import { MpHud, MultiplayerMenu, mpStartSave, useMultiplayer, type MenuAction, type MpPlan } from "./MultiplayerUI";
+import { charOf, mergeSave } from "./net/saves";
+import type { MpSession } from "./net/session";
 
 const ABILITY_KEYS: { id: AbilityId; key: string; label: string }[] = [
   { id: "wave", key: "Q", label: "Signature" }, { id: "byakurai", key: "X", label: "Byakurai" }, { id: "shakkaho", key: "Z", label: "Shakkaho" },
@@ -38,7 +41,11 @@ function ItemIcon({ slot, color, dim, size = 30 }: { slot: IconId; color: string
   );
 }
 
-interface Session { z: Zanpakuto; seed: number; save: SaveData | null; worldId: string | null; look: Look }
+interface Session { z: Zanpakuto; seed: number; save: SaveData | null; worldId: string | null; look: Look;
+  /** Set when this is a shared (multiplayer) world. */
+  mp?: MpPlan;
+  /** Changes when a shared world is reloaded, so the game screen starts fresh. */
+  nonce?: number }
 
 function CharacterPreview({ look }: { look: Look }) {
   const b = bodyRects(look);
@@ -93,7 +100,9 @@ function Customizer({ look, onChange }: { look: Look; onChange: (l: Look) => voi
 
 export function BleachGame() {
   const qc = useQueryClient();
-  const [phase, setPhase] = useState<"title" | "roll" | "play">("title");
+  const [phase, setPhase] = useState<"title" | "roll" | "play" | "mp">("title");
+  /** A shared world waiting for the player to roll and shape a character before entering it. */
+  const [pendingMp, setPendingMp] = useState<MpPlan | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [rollName, setRollName] = useState("");
   const [busy, setBusy] = useState("");
@@ -141,6 +150,35 @@ export function BleachGame() {
     await supabase.from("worlds").delete().eq("id", id);
     void qc.invalidateQueries({ queryKey: ["worlds"] });
   };
+  /** What the multiplayer menu asked for. */
+  const mpAction = async (a: MenuAction) => {
+    setAuthError("");
+    if (a.kind === "host-new") { setPendingMp(a.plan); start(); return; }
+    if (a.kind === "host-solo") {
+      const { data } = await supabase.from("worlds").select("data").eq("id", a.soloId).maybeSingle();
+      const save = data?.data as unknown as SaveData | undefined;
+      const sz = save ? ZANPAKUTO.find((q) => q.wielder === save.wielder) : undefined;
+      if (!save || !sz) { setAuthError("That world could not be loaded."); return; }
+      setPendingMp(null);
+      setSession({ z: sz, seed: save.seed, save, worldId: null, look: save.look ?? defaultLook(sz.wielder), mp: a.plan }); setPhase("play");
+      return;
+    }
+    const plan = a.plan, doc = plan.doc;
+    if (!doc) return;
+    const known = plan.char ?? (plan.role === "host" ? { wielder: doc.save.wielder, look: doc.save.look } : null);
+    const kz = known ? ZANPAKUTO.find((q) => q.wielder === known.wielder) : undefined;
+    if (known && kz) { // back in a world where this player already has a character
+      setPendingMp(null);
+      setSession({ z: kz, seed: doc.save.seed, save: null, worldId: null, look: known.look ?? defaultLook(kz.wielder), mp: plan }); setPhase("play");
+      return;
+    }
+    setPendingMp(plan); start(); // first visit: roll a zanpakuto and shape a character for this world
+  };
+  const enterRolled = () => {
+    if (pendingMp?.doc) { const seed = pendingMp.doc.save.seed; setSession((q) => (q ? { ...q, seed, mp: pendingMp } : q)); }
+    else if (pendingMp) setSession((q) => (q ? { ...q, mp: pendingMp } : q));
+    setPendingMp(null); setPhase("play");
+  };
   const signIn = async (provider: "google" | "lovable") => {
     setAuthError("");
     const res = await lovable.auth.signInWithOAuth(provider, { redirect_uri: window.location.origin });
@@ -149,8 +187,9 @@ export function BleachGame() {
   const signOut = async () => { await qc.cancelQueries(); qc.clear(); await supabase.auth.signOut(); void qc.invalidateQueries(); };
 
   if (phase === "play" && session) {
-    return <Play key={`${session.seed}-${session.worldId ?? "new"}`} session={session} userId={userId}
-      onQuit={() => { setPhase("title"); setSession(null); void qc.invalidateQueries({ queryKey: ["worlds"] }); }} />;
+    return <Play key={`${session.seed}-${session.worldId ?? session.mp?.worldId ?? "new"}-${session.nonce ?? 0}`} session={session} userId={userId}
+      onQuit={() => { setPhase(session.mp ? "mp" : "title"); setSession(null); void qc.invalidateQueries({ queryKey: ["worlds"] }); }}
+      onReload={(mp) => setSession((q) => (q ? { ...q, mp, nonce: Date.now() } : q))} />;
   }
   const z = session?.z ?? null;
 
@@ -166,6 +205,12 @@ export function BleachGame() {
             <button onClick={start} className="w-64 rounded-sm border-2 border-primary bg-primary px-6 py-3 font-pixel text-xl text-primary-foreground transition hover:brightness-110">
               Create World
             </button>
+            <div>
+              <button onClick={() => { setAuthError(""); if (userId) setPhase("mp"); else setAuthError("Sign in below to play with friends: shared worlds are saved to your account."); }}
+                data-testid="multiplayer" className="w-64 rounded-sm border-2 border-primary px-6 py-2 font-pixel text-lg text-primary transition hover:bg-primary hover:text-primary-foreground">
+                Multiplayer
+              </button>
+            </div>
             <p className="font-pixel text-sm text-muted-foreground">Each world grants a random zanpakuto from {ZANPAKUTO.length} soul reapers.</p>
             <div className="mx-auto mt-6 max-w-md rounded-sm border-2 border-border bg-card p-4 text-left font-pixel">
               {user.isLoading ? <p className="text-sm text-muted-foreground">Checking your account…</p> : userId ? (
@@ -213,6 +258,10 @@ export function BleachGame() {
             </div>
           </div>
         )}
+        {phase === "mp" && userId && (
+          <MultiplayerMenu userId={userId} soloWorlds={worlds.data ?? []} onAction={(a) => void mpAction(a)} onBack={() => setPhase("title")} />
+        )}
+        {phase === "mp" && authError && <p role="alert" className="mt-2 text-center font-pixel text-sm text-destructive">{authError}</p>}
         {phase === "roll" && !z && (
           <div className="mt-10 font-pixel">
             <p className="text-muted-foreground">Your soul resonates with…</p>
@@ -227,7 +276,8 @@ export function BleachGame() {
             <p className="mt-3 text-sm text-muted-foreground">Element: {z.element} · {ELEMENT_EFFECT[z.element]}</p>
             <p className="text-sm text-muted-foreground">Signature technique: {z.technique}</p>
             {session && <Customizer look={session.look} onChange={(look) => setSession((q) => (q ? { ...q, look } : q))} />}
-            <button onClick={() => setPhase("play")} className="mt-6 w-56 rounded-sm border-2 border-primary bg-primary px-6 py-2 text-lg text-primary-foreground hover:brightness-110">
+            {pendingMp && <p className="mt-4 text-sm text-muted-foreground">This character is yours in “{pendingMp.worldName}”.</p>}
+            <button onClick={enterRolled} className="mt-6 w-56 rounded-sm border-2 border-primary bg-primary px-6 py-2 text-lg text-primary-foreground hover:brightness-110">
               Enter the world
             </button>
           </div>
@@ -241,7 +291,7 @@ export function BleachGame() {
   );
 }
 
-function Play({ session, userId, onQuit }: { session: Session; userId: string | null; onQuit: () => void }) {
+function Play({ session, userId, onQuit, onReload }: { session: Session; userId: string | null; onQuit: () => void; onReload: (mp: MpPlan) => void }) {
   const { z, seed } = session;
   const ref = useRef<HTMLCanvasElement>(null);
   const miniRef = useRef<HTMLCanvasElement>(null);
@@ -260,6 +310,12 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
   const [query, setQuery] = useState("");
   const [pickId, setPickId] = useState("bench");
   const [journal, setJournal] = useState(false);
+  const [players, setPlayers] = useState(false);
+  const netRef = useRef<MpSession | null>(null);
+  const mpPlan = session.mp;
+  /** The live game, as state: the multiplayer connection follows it if it is ever replaced. */
+  const [liveGame, setLiveGame] = useState<Game | null>(null);
+  const mp = useMultiplayer({ plan: mpPlan, userId, game: liveGame, netRef, setSaveMsg: (m) => setSaveMsg(m), onReload, onQuit });
   const info = (r: Recipe, sn: Snapshot) => {
     const learned = r.ability ? sn.unlocked.includes(r.ability) : !!r.item && !!TOOLS[r.item.item] && sn.inv[r.item.item] > 0;
     const need = r.requires && !sn.unlocked.includes(r.requires) ? (recs.find((q) => q.ability === r.requires)?.name ?? "an earlier power") : null;
@@ -271,6 +327,7 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
   };
 
   const save = async () => {
+    if (mpPlan) { await mp.save(); return; } // shared worlds save through the multiplayer connection
     const g = gameRef.current;
     if (!g || !userId || saving.current) return;
     saving.current = true;
@@ -293,28 +350,34 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const g = new Game(canvas, z, seed, session.save ?? undefined, session.look);
+    const fresh = () => charOf(new Game(document.createElement("canvas"), z, seed, undefined, session.look));
+    const g = new Game(canvas, z, seed, (mpPlan ? mpStartSave(mpPlan, fresh, mergeSave) : undefined) ?? session.save ?? undefined, session.look);
     gameRef.current = g;
+    setLiveGame(g);
+    // a shared world: no pausing, and no world changes until the connection is up (the session lifts this for the host)
+    if (mpPlan) { g.shared = true; g.readOnly = true; if (mpPlan.role === "host") g.readOnlyWhy = "Connecting to your shared world…"; }
     if (import.meta.env.DEV) (window as unknown as { __game?: Game }).__game = g; // lets browser checks set up a scene
     const onResize = () => g.resize(window.innerWidth, window.innerHeight);
     onResize();
     let raf = 0, last = performance.now();
     const loop = (t: number) => {
       const dt = Math.min(1 / 30, (t - last) / 1000); last = t;
-      g.update(dt); g.render();
+      g.update(dt); netRef.current?.frame(); g.render();
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     const iv = setInterval(() => { setSnap(g.snapshot()); if (miniRef.current) g.drawMini(miniRef.current); }, 100);
-    const auto = setInterval(() => void saveRef.current(), 45000);
-    const first = setTimeout(() => void saveRef.current(), 3000);
+    // shared worlds save on their own schedule (useMultiplayer)
+    const auto = setInterval(() => { if (!mpPlan) void saveRef.current(); }, 45000);
+    const first = setTimeout(() => { if (!mpPlan) void saveRef.current(); }, 3000);
     const kd = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if (k === "escape") { setOpen(false); setHeld(null); setBook(false); setJournal(false); g.closeDialog(); return; }
+      if (k === "escape") { setOpen(false); setHeld(null); setBook(false); setJournal(false); setPlayers(false); g.closeDialog(); return; }
       if (e.target instanceof HTMLInputElement) return;
       if (g.dialog) return; // a conversation is open: the buttons on screen drive it
       if (k === "t") { setOpen(false); setBook(false); setJournal(false); g.interact(); return; }
       if (k === "j") { setJournal((o) => !o); return; }
+      if (k === "p" && mpPlan) { setPlayers((o) => !o); return; }
       if (k === " ") e.preventDefault();
       if (k === "b") { setBook((o) => !o); return; }
       if (k === "e") { setOpen((o) => !o); setHeld(null); return; }
@@ -350,8 +413,9 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
       window.removeEventListener("blur", blur);
       canvas.removeEventListener("wheel", wh);
       g.destroy();
+      if (gameRef.current === g) gameRef.current = null;
     };
-  }, [z, seed, session.save, session.look]);
+  }, [z, seed, session.save, session.look, mpPlan]);
 
   const g = gameRef.current;
   const col = ELEMENT_COLOR[z.element];
@@ -362,7 +426,7 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
     if (!g) return;
     if (open && held) { g.assign(i, held); setHeld(null); } else g.sel = i;
   };
-  const quit = async () => { await save(); onQuit(); };
+  const quit = async () => { if (mpPlan) { await mp.leave(); return; } await save(); onQuit(); };
   const ready = snap ? recs.filter((r) => r.ability && info(r, snap).have).length : 0;
   const stationLabel = (r: Recipe) => (r.station ? `${STATION_MARK[r.station]} ${STATION_NAME[r.station]}` : "By hand");
   const makeButtons = (r: Recipe, st: ReturnType<typeof info>) => st.learned ? null : (
@@ -457,9 +521,10 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
               <button onClick={() => { setOpen((o) => !o); setHeld(null); }} className={BTN}>Inventory (E){ready > 0 ? ` · ${ready} to forge` : ""}</button>
               <button onClick={() => setBook((o) => !o)} className={BTN}>Recipe book (B)</button>
               <button onClick={() => setJournal((o) => !o)} className={BTN}>Journal (J)</button>
+              {mpPlan && <button onClick={() => setPlayers((o) => !o)} className={BTN}>Players (P)</button>}
               {userId && <button onClick={() => void save()} className={BTN}>Save</button>}
               <button onClick={() => { if (g) g.sfx.muted = !g.sfx.muted; }} className={BTN}>{snap.muted ? "Sound off" : "Sound on"}</button>
-              <button onClick={() => void quit()} className={BTN}>{userId ? "Save & quit" : "Quit"}</button>
+              <button onClick={() => void quit()} className={BTN}>{mpPlan ? "Save & leave world" : userId ? "Save & quit" : "Quit"}</button>
             </div>
           </div>
           {open && (
@@ -600,6 +665,7 @@ function Play({ session, userId, onQuit }: { session: Session; userId: string | 
           {g && <DialogLayer snap={snap} game={g} />}
         </>
       )}
+      {mpPlan && <MpHud plan={mpPlan} mp={mp} panel={players} setPanel={setPlayers} />}
     </div>
   );
 }
