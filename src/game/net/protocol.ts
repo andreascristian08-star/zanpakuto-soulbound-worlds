@@ -57,7 +57,7 @@ export const FxSchema = z.discriminatedUnion("k", [
   z.object({ k: z.literal("c"), x: z.number().int().min(-2_000_000).max(2_000_000), y: z.number().int().min(0).max(WH), dir: num(-1, 1) }),
   z.object({ k: z.literal("p"), m: z.enum(["attack", "ranged", "dash", "hurt", "block"]), d: num(0, 3) }),
 ]);
-export const HazSchema = z.object({ x: big, gy: big, warn: num(-10, 30), fire: num(-10, 30), dmg: num(0, 1e4) });
+export const HazSchema = z.object({ x: big, gy: big, warn: num(-10, 30), fire: num(-10, 30), dmg: num(0, 1e4), width: num(1, 600).optional(), height: num(1, 600).optional() });
 
 /** One player's visible state: everything another player needs to draw them. */
 export const StateSchema = z.object({

@@ -567,7 +567,7 @@ describe("multiplayer: shared combat and world changes", () => {
     w.run(600);
     const boss = w.host.g.enemies.find((e) => e.boss === "menos");
     expect(boss).toBeTruthy();
-    expect(boss!.max).toBe(Math.round(300 * 1.6)); // two players in the realm
+    expect(boss!.max).toBe(Math.round(500 * 1.6)); // two players in the realm
     expect(bea.g.inv.bait).toBe(0);
     expect(bea.g.snapshot().boss?.name).toBe("Menos Grande");
   });
@@ -809,4 +809,28 @@ describe("shared animations: everyone sees what everyone does", () => {
     expect(remoteOf(w.host, bea)?.act?.mode).toBe("dash");
     expect(w.host.g.remoteGhosts.length).toBeGreaterThan(0);
   });
+});
+
+it("syncs Fischer's phases, protected mask removal and Cero warning dimensions to guests", () => {
+  const w = world(), bea = w.guest(1, "Bea");
+  w.run(800);
+  const g = w.host.g, f = g.spawnBoss(BOSSES.find(b => b.id === "fischer")!);
+  w.run(400);
+  expect(bea.g.enemies.find(e => e.id === f.id)?.ph).toBe(0);
+  g.fischer(f, g.p, 3, 1);
+  expect(f.ph).toBe(1);
+  g.ceros(1, g.p, BOSSES.find(b => b.id === "fischer")!.atk);
+  w.run(400);
+  expect(bea.g.hazards[0]).toMatchObject({ warn: 1, width: 120, height: 200 });
+  g.hurtEnemy(f, f.hp + 1, 1, false); g.updateEnemies(1/60);
+  w.run(400);
+  expect(bea.g.cine?.dur).toBe(3.5);
+  expect(bea.g.enemies.find(e => e.id === f.id)?.state).toBe(8);
+  const hp = f.hp;
+  bea.t.send({ k: "hit", v: PROTOCOL, from: bea.s.sid, id: f.id!, dmg: 10, kx: 1, el: false, crit: false, n: 123 });
+  w.run(400);
+  expect(f.hp).toBe(hp);
+  g.endCine(); w.run(400);
+  expect(bea.g.cine).toBeNull();
+  expect(bea.g.enemies.find(e => e.id === f.id)).toMatchObject({ ph: 2, max: 1440 });
 });
