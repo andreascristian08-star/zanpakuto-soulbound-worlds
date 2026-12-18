@@ -232,7 +232,7 @@ export class MpSession {
     const s = this.g.netState();
     // starting or stopping, landing, turning or any visible change goes out at once, not at the idle rate:
     // otherwise others would keep predicting a stopped player forward and then snap them back
-    const key = `${s.realm}|${s.held}|${s.form}|${s.mask}|${Math.round(s.hp)}|${s.maxHp}|${s.level}|${s.face}|${s.moving}|${s.ground}|${Math.round(s.x / 160)}|${Math.round(s.y / 160)}`; // a jump in place (respawn, portal) also goes at once
+    const key = `${s.realm}|${s.held}|${s.form}|${s.mask}|${Math.round(s.hp)}|${s.maxHp}|${s.level}|${s.face}|${s.moving}|${s.ground}|${Math.round(s.x / 160)}|${Math.round(s.y / 160)}|${s.bc !== undefined ? Math.round(s.bc * 4) : "-"}`; // a jump in place (respawn, portal) also goes at once
     const company = this.leading && this.g.coop;
     const fx = this.g.fxOut ?? [];
     const exploring = Object.values(this.g.exploreOut).some((m) => m && m.size > 0);
@@ -246,6 +246,7 @@ export class MpSession {
       k: "st", v: PROTOCOL, from: this.sid, seq: ++this.seq, t: now, name: this.o.name, role: this.role,
       realm: s.realm, x: s.x, y: s.y, vx: s.vx, vy: s.vy, face: s.face, ground: s.ground, moving: s.moving, swing: s.swing,
       held: s.held, form: s.form, mask: s.mask, hp: s.hp, maxHp: s.maxHp, level: s.level, race: s.race, look: s.look, ping: Math.round(this.ping),
+      ...(s.bc !== undefined ? { bc: s.bc, aa: s.aa } : {}),
       ...(this.leading ? { clock: { time: this.g.time, day: this.g.day }, tseq: this.tileSeq } : {}),
       ...(this.standIn ? { lead: true } : {}),
       ...(fx.length ? { fx: fx.splice(0, 60) } : {}),
@@ -422,6 +423,7 @@ export class MpSession {
       name: m.name, realm: m.realm, tx: m.x, ty: m.y, face: m.face, look: m.look, hp: m.hp, maxHp: m.maxHp, level: m.level, race: m.race,
       held: m.held as Remote["held"], form: m.form, swing: m.swing, moving: m.moving, ground: m.ground, mask: m.mask, seen: now, ping: m.ping, vx: m.vx, vy: m.vy,
       host: (p.role === "host" && p.uid === this.o.ownerUid) || p.sid === this.leadSid,
+      bc: m.bc, aa: m.aa,
     });
     p.remote = r; p.name = m.name;
     this.g.others.set(p.sid, r);

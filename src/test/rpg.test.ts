@@ -161,6 +161,28 @@ describe("combat controls", () => {
     expect(g.projs.filter((p) => p.shape === "arrow").length).toBeLessThanOrEqual(1 + 2); // no aim, no new shot
   });
 
+  it("the bow draws in three stages: a full draw hits hardest and fastest, and sends the draw to others", () => {
+    const shot = (frames: number) => {
+      const g = make("quincy");
+      g.sel = g.hotbar.indexOf("kojaku");
+      g.mouse = { x: 600, y: 200, down: false, right: true };
+      g.update(1 / 60);
+      g.mouse.down = true; for (let i = 0; i < frames; i++) g.update(1 / 60);
+      const drawn = g.p.charge, net = g.netState();
+      g.mouse.down = false; g.update(1 / 60);
+      const a = g.projs.find((p) => p.shape === "arrow")!;
+      return { drawn, net, dmg: a.dmg, speed: Math.hypot(a.vx, a.vy), r: a.r };
+    };
+    const light = shot(5), half = shot(40), full = shot(140);
+    expect(light.drawn).toBeLessThan(0.5);
+    expect(half.drawn).toBeGreaterThanOrEqual(0.5); expect(half.drawn).toBeLessThan(1);
+    expect(full.drawn).toBe(1);
+    expect(half.dmg).toBeGreaterThan(light.dmg); expect(full.dmg).toBeGreaterThan(half.dmg);
+    expect(full.speed).toBeGreaterThan(half.speed); expect(half.speed).toBeGreaterThan(light.speed);
+    expect(full.r).toBe(5); // a full-charge arrow looks different
+    expect(full.net.bc).toBe(1); expect(typeof full.net.aa).toBe("number"); // others see the draw and the aim
+  });
+
   it("dodging costs stamina and has a cooldown", () => {
     const g = make("reaper");
     const st = g.p.stam;

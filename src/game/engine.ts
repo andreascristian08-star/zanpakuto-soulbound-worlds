@@ -72,6 +72,19 @@ const TILE_COLOR: Record<number, string> = {
 const MAP_SITE_NAME: Record<SiteKind, string> = { house: "House", sky: "Sky island", cave: "Cave", ruin: "Ruins", deepruin: "Deep ruins", rift: "Rift", camp: "Camp", village: "Village", gate: "Gate", hall: "Hall", barracks: "Barracks", lab: "Laboratory", arrival: "Arrival", senkaimon: "Senkaimon" };
 /** A teammate's colour on the map, the same on every screen. */
 export function teamColor(id: string) { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return `hsl(${h % 360} 85% 62%)`; }
+/** Bow draw: three stages, each with its own damage and arrow speed. */
+export const bowStage = (charge: number): 1 | 2 | 3 => (charge >= 1 ? 3 : charge >= 0.5 ? 2 : 1);
+const BOW_STAGE_DMG = [1, 1, 1.6, 2.5], BOW_STAGE_SPEED = [0.8, 0.8, 1, 1.2];
+/** How each bow is drawn in the hand: spirit bows (Quincy) glow; wooden ones do not. */
+const BOW_LOOK: Partial<Record<Slot, { spirit: boolean; body: string; dark: string; light: string; grip: string; glow: string }>> = {
+  kojaku: { spirit: true, body: "#5fb8ff", dark: "#1d4f86", light: "#d8f2ff", grip: "#e8f6ff", glow: "#7fd0ff" },
+  ginrei: { spirit: true, body: "#c3d9ea", dark: "#4a6a86", light: "#ffffff", grip: "#ffffff", glow: "#a8dcff" },
+  heilig: { spirit: true, body: "#f2fbff", dark: "#5a8ab0", light: "#ffffff", grip: "#8fd8ff", glow: "#8fd8ff" },
+  kingbow: { spirit: true, body: "#ffd23c", dark: "#8a6a10", light: "#fff2b0", grip: "#ffffff", glow: "#ffe680" },
+  shortbow: { spirit: false, body: "#a8743f", dark: "#4a2c18", light: "#c99a63", grip: "#3a2616", glow: "#000" },
+  longbow: { spirit: false, body: "#7d5129", dark: "#3a2616", light: "#a8743f", grip: "#c8102e", glow: "#000" },
+  ancientbow: { spirit: false, body: "#5a4030", dark: "#2a1d14", light: "#b8d86a", grip: "#b8d86a", glow: "#000" },
+};
 const GRASS_BLADE = ["#4fa83f", "#7ed560", "#3f9335"];
 const CAVE_TINT: Record<Realm, [number, number, number]> = { living: [6, 4, 10], hueco: [20, 6, 34], soul: [6, 12, 32] };
 const CAVE_AMBIENT: Record<Realm, number> = { living: 0.15, hueco: 0.13, soul: 0.17 };
@@ -569,6 +582,8 @@ export interface HostResult { ok: boolean; why?: string; drops?: [Item, number][
 export interface Remote { id: string; name: string; realm: Realm; x: number; y: number; w: number; h: number; tx: number; ty: number; face: number; look: Look; hp: number; maxHp: number; level: number; race: string; held: Slot | null; form: string; swing: number; moving: boolean; seen: number;
   /** Shared worlds: wearing a Hollow mask, standing on ground, host of the world, lagging or reconnecting, ms round trip. */
   mask?: boolean; ground?: boolean; host?: boolean; status?: "ok" | "lag" | "away"; ping?: number; anim?: number; vx?: number; vy?: number;
+  /** Drawing a bow: how far (0..1), and the aim angle, so everyone sees the draw. */
+  bc?: number; aa?: number;
   /** An action they started (attack, cast, dash, hurt, block), played here for `dur` seconds from `at` (ms). */
   act?: { mode: Pose["mode"]; at: number; dur: number };
   /** When their life reached 0 (ms), for the falling-down animation. */
@@ -1844,6 +1859,7 @@ export class Game {
             if (pr.wt) this.rpg.mastery[pr.wt] = (this.rpg.mastery[pr.wt] ?? 0) + 1;
             if (pr.explode) { this.explode(pr.x, pr.y, pr.explode, pr.dmg, pr.color, true); if (pr.bomb) this.blast(pr.x, pr.y); pr.life = 0; break; }
             this.hurtEnemy(e, pr.dmg, pr.vx, pr.elemental);
+            if (pr.shape === "arrow") this.burst(pr.x, pr.y, pr.r >= 5 ? 9 : 5, pr.color, pr.r >= 5 ? 150 : 100, 0.3, 2, 0); // an arrow's impact
             if ((!pr.pierce && !pr.thru) || pr.home) { pr.life = 0; break; }
           }
         }
@@ -3171,7 +3187,16 @@ export class Game {
     p.aim = !!this.mouse.right;
     if (!p.aim) { if (click && (this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 2; this.say("Hold right click to aim, then left click to shoot."); } p.charge = 0; return; }
     p.face = Math.sign(a.dx) || 1;
-    if (this.mouse.down) { p.charge = Math.min(1, p.charge + dt * 1.1 * this.st.charge); return; }
+    if (this.mouse.down) {
+      const was = p.charge;
+      p.charge = Math.min(1, p.charge + dt * 1.1 * this.st.charge);
+      if (was < 1 && p.charge >= 1) { // fully drawn: a chime and a flash of light at the arrowhead
+        this.sfx.play("pick");
+        const hp = this.handPos(), an = Math.atan2(a.dy, a.dx);
+        this.burst(hp.x + Math.cos(an) * 14, hp.y + Math.sin(an) * 14, 10, w.rei ? "#bfeaff" : "#fff2b0", 70, 0.35, 2, 0);
+      }
+      return;
+    }
     const charge = p.charge;
     p.charge = 0;
     if (!released || (this.cds["bow"] ?? 0) > 0) return;
@@ -3187,13 +3212,18 @@ export class Game {
     const voll = this.bankai && this.formId === "voll" && !!w.rei, n = type.n + this.st.arrows + (voll ? 2 : 0);
     const schrift = !!w.rei && this.unlocked.has("schrift"), el = this.power("quincy")?.element ?? this.z.element;
     const crit = Math.random() < this.st.crit + (this.unlocked.has("lurecharm") ? 0.08 : 0) + (this.unlocked.has("ink") ? 0.06 : 0);
-    const dmg = w.dmg * (1 + charge * 1.5) * type.dmg * this.mult() * (w.rei ? this.st.spirit : this.st.melee) * (1 + masteryLevel(this.rpg.mastery.bow) * 0.02) * (crit ? 2 : 1);
-    const base = Math.atan2(a.dy, a.dx), v = w.range * (0.8 + charge * 0.4);
+    // three stages of draw: forming (light), half drawn (more damage and speed), full (the most)
+    const stage = bowStage(charge);
+    const dmg = w.dmg * (BOW_STAGE_DMG[stage] ?? 1) * type.dmg * this.mult() * (w.rei ? this.st.spirit : this.st.melee) * (1 + masteryLevel(this.rpg.mastery.bow) * 0.02) * (crit ? 2 : 1);
+    const base = Math.atan2(a.dy, a.dx), v = w.range * (BOW_STAGE_SPEED[stage] ?? 1);
     for (let i = 0; i < n; i++) {
       const ang = base + (i - (n - 1) / 2) * 0.09;
       this.shoot({ x: p.x + 6 + a.dx * 10, y: p.y + 11 + a.dy * 10, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, life: 1.2, dmg, color: schrift ? ELEMENT_COLOR[el] : w.rei ? "#8fd8ff" : "#e6d6a8", r: charge >= 1 ? 5 : 4, pierce: false,
         thru: type.pierce || w.perk === "pierce" || (charge >= 1 && this.st.pierce > 0), shape: "arrow", elemental: schrift, wt: "bow", grav: w.rei ? 0 : 260 });
     }
+    // the release: a snap of light off the string
+    const hp = this.handPos();
+    this.burst(hp.x + Math.cos(base) * 6, hp.y + Math.sin(base) * 6, stage === 3 ? 12 : 5, w.rei ? "#8fd8ff" : "#e6d6a8", stage === 3 ? 160 : 90, 0.25, 2, 0);
     this.cds["bow"] = 1 / (w.speed * this.st.atkSpeed); this.sfx.play(w.rei ? "wave" : "swing");
   }
 
@@ -3650,6 +3680,7 @@ export class Game {
       moving: Math.abs(p.vx) > 25 || Math.abs(p.vy) > 25, swing: p.swing > 0 && p.swingDur > 0 ? Math.min(1, Math.max(0, 1 - p.swing / p.swingDur)) : 0,
       held: slot, form: this.bankai ? this.formId : "", mask: this.hollow > 0, hp: Math.max(0, p.hp), maxHp: Math.max(1, this.hpMax),
       level: this.rpg.level, race: kindName(this.char), look: this.look,
+      ...(p.aim ? { bc: Math.round(p.charge * 100) / 100, aa: Math.round(Math.atan2(this.aim().dy, this.aim().dx) * 100) / 100 } : {}),
     };
   }
   /** A block change that happened in the host's world. Applied quietly: it is not passed on again. */
@@ -3993,6 +4024,21 @@ export class Game {
         c.fillStyle = "#fff"; c.globalAlpha = 0.85; c.beginPath(); c.ellipse(0, 0, pr.r * 0.5, pr.r * 1.45, 0, -Math.PI / 2, Math.PI / 2); c.ellipse(-pr.r * 0.2, 0, pr.r * 0.45, pr.r * 1.45, 0, Math.PI / 2, -Math.PI / 2, true); c.fill();
       } else if (pr.shape === "beam") {
         c.globalAlpha = 0.5; c.fillRect(-70, -3, 76, 6); c.globalAlpha = 1; c.fillStyle = "#fff"; c.fillRect(-60, -1, 66, 2);
+      } else if (pr.shape === "arrow") { // a real arrow: head, shaft, fletching; spirit arrows glow and leave a trail
+        const spirit = !pr.grav, full = pr.r >= 5, L = full ? 20 : 16;
+        if (spirit) {
+          for (let i = 1; i <= 5; i++) { c.globalAlpha = 0.16 * (6 - i) / 5 * (full ? 1.6 : 1); c.fillRect(-L - i * 7, -1.5, 7, 3); }
+          c.globalAlpha = 0.55; c.fillRect(-L, -2, L, 4); c.globalAlpha = 1;
+          c.fillStyle = "#ffffff"; c.fillRect(-L, -0.6, L, 1.2);
+          c.fillStyle = pr.color; c.beginPath(); c.moveTo(6, 0); c.lineTo(-1, -4); c.lineTo(-1, 4); c.closePath(); c.fill();
+          c.fillStyle = "#ffffff"; c.beginPath(); c.moveTo(4, 0); c.lineTo(0, -1.8); c.lineTo(0, 1.8); c.closePath(); c.fill();
+          c.fillStyle = pr.color; c.fillRect(-L - 1, -3, 4, 1.2); c.fillRect(-L - 1, 1.8, 4, 1.2);
+          if (full) { c.globalAlpha = 0.6; c.strokeStyle = "#ffffff"; c.lineWidth = 1; c.beginPath(); c.arc(1, 0, 5, 0, Math.PI * 2); c.stroke(); c.globalAlpha = 1; }
+        } else {
+          c.fillStyle = "#8a5a2f"; c.fillRect(-L, -0.75, L, 1.5);
+          c.fillStyle = "#c3c9d4"; c.beginPath(); c.moveTo(5, 0); c.lineTo(-1, -3); c.lineTo(-1, 3); c.closePath(); c.fill();
+          c.fillStyle = "#f4f1e8"; c.fillRect(-L - 1, -3, 5, 2); c.fillRect(-L - 1, 1, 5, 2); c.fillStyle = "#c8102e"; c.fillRect(-L + 1, -3, 1, 2); c.fillRect(-L + 1, 1, 1, 2);
+        }
       } else {
         c.beginPath(); c.arc(0, 0, pr.r, 0, Math.PI * 2); c.fill();
         c.fillStyle = "#fff"; c.globalAlpha = 0.8; c.beginPath(); c.arc(0, 0, pr.r * 0.5, 0, Math.PI * 2); c.fill();
@@ -4580,6 +4626,7 @@ export class Game {
     else if (p.swing > 0 && slot === "sword") { const t = 1 - p.swing / p.swingDur, e = 1 - (1 - t) ** 3; ang = p.swingA + p.swingDir * f * (-1.4 + 2.8 * e); }
     else if (toolOf(slot) && this.mouse.down) { const a = this.aim(); ang = Math.atan2(a.dy, a.dx) + Math.sin(now * 16) * 0.7; }
     else if (p.block && slot) ang = f > 0 ? -1.35 : Math.PI + 1.35; // the blade held up across the body
+    else if (p.aim && weaponOf(slot)?.type === "bow") { const a = this.aim(); ang = Math.atan2(a.dy, a.dx); } // the bow points where you aim
     else if (slot) ang = this.armAngle(pose, f, slot === "sword" || !!weaponOf(slot));
     const armAng = ang === null ? undefined : Game.armStep(ang, f);
     const opts: BodyOpts = { armor: this.unlocked.has("armor"), haori: this.unlocked.has("haori"), bankai: this.bankai, races: this.char.races, armAng };
@@ -4605,8 +4652,72 @@ export class Game {
       c.rotate(Math.PI / 4); this.drawArt(slot, -3, -13, 1);
     } else if (slot === "torch") {
       c.fillStyle = "#6b4428"; c.fillRect(0, -1, 9, 2); c.fillStyle = "#ffb02b"; c.fillRect(8, -2.5, 4, 5); c.fillStyle = "#fff2b0"; c.fillRect(9, -1, 2, 2);
-    } else if (slot) { this.drawArt(slot, 2, -5, 0.6); }
+    } else if (slot && weaponOf(slot)?.type === "bow") { this.drawBow(slot, p.aim ? p.charge : -1, now); }
+    else if (slot) { this.drawArt(slot, 2, -5, 0.6); }
     c.restore();
+    if (p.aim && weaponOf(slot)?.type === "bow" && p.charge > 0) this.drawChargePips(x, y - 12, p.charge, now);
+  }
+  /** A bow in the hand, drawn along +x (the aim). charge < 0: carried, not drawn. 0..1: the string pulled back,
+   *  a spirit arrow forming on it, brighter with each stage; full: the string at its furthest and a ring of light. */
+  drawBow(slot: Slot, charge: number, now: number) {
+    const c = this.ctx, look = BOW_LOOK[slot] ?? BOW_LOOK["shortbow"]!, spirit = look.spirit;
+    const drawn = Math.max(0, charge), pull = drawn * 8, stage = charge > 0 ? bowStage(drawn) : 0;
+    const pts: [number, number][] = [];
+    for (let i = 0; i <= 12; i++) { const t = i / 6 - 1; pts.push([4 - 5 * t * t - drawn * 1.5 * t * t, t * 12]); } // the limbs bend more as it is drawn
+    // a spirit bow's glow
+    if (spirit) { c.globalAlpha = 0.35 + 0.25 * drawn; c.strokeStyle = look.glow; c.lineWidth = 5; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke(); c.globalAlpha = 1; }
+    c.strokeStyle = look.dark; c.lineWidth = 3; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke();
+    c.strokeStyle = look.body; c.lineWidth = 1.6; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke();
+    c.strokeStyle = look.light; c.lineWidth = 0.8; c.beginPath(); pts.slice(1, 6).forEach(([x, y], i) => (i ? c.lineTo(x, y - 0.6) : c.moveTo(x, y - 0.6))); c.stroke();
+    // the grip, and on spirit bows the Quincy cross over it
+    c.fillStyle = look.grip; c.fillRect(2.5, -2.5, 3, 5);
+    if (spirit) { c.fillStyle = "#ffffff"; c.fillRect(6.5, -3, 1, 6); c.fillRect(5, -0.5, 4, 1); c.fillStyle = look.glow; c.fillRect(7.5, -2, 1, 1); c.fillRect(5, 0.5, 1, 1); }
+    // tips
+    const [tx0, ty0] = pts[0]!, [tx1, ty1] = pts[12]!;
+    c.fillStyle = spirit ? "#ffffff" : look.dark; c.fillRect(tx0 - 1, ty0 - 1, 2, 2); c.fillRect(tx1 - 1, ty1 - 1, 2, 2);
+    // the string, pulled back to the nock
+    const nx = tx0 - pull;
+    c.strokeStyle = spirit ? (stage === 3 ? "#ffffff" : "#bfeaff") : "#e8e4d8"; c.lineWidth = stage === 3 ? 1.2 : 0.8;
+    if (spirit) { c.shadowColor = look.glow; c.shadowBlur = 3 + 5 * drawn; }
+    c.beginPath(); c.moveTo(tx0, ty0); c.lineTo(nx, 0); c.lineTo(tx1, ty1); c.stroke();
+    c.shadowBlur = 0;
+    if (charge <= 0) return;
+    // the arrow on the string
+    const L = 18, head = nx + L;
+    if (spirit) {
+      const formed = Math.min(1, drawn * 3); // it gathers from the nock forward in the first stage
+      const flick = 0.8 + 0.2 * Math.sin(now * 40);
+      c.globalAlpha = (0.35 + 0.65 * drawn) * flick; c.fillStyle = look.glow; c.fillRect(nx, -1.5, L * formed, 3);
+      c.globalAlpha = 0.6 + 0.4 * drawn; c.fillStyle = "#ffffff"; c.fillRect(nx, -0.5, L * formed, 1);
+      if (formed >= 1) { c.fillStyle = look.glow; c.beginPath(); c.moveTo(head + 5, 0); c.lineTo(head - 1, -3.5); c.lineTo(head - 1, 3.5); c.closePath(); c.fill(); c.fillStyle = "#fff"; c.beginPath(); c.moveTo(head + 3.5, 0); c.lineTo(head, -1.5); c.lineTo(head, 1.5); c.closePath(); c.fill(); }
+      c.fillStyle = look.glow; c.fillRect(nx - 1, -2.5, 3, 1); c.fillRect(nx - 1, 1.5, 3, 1); // fletching of light
+      c.globalAlpha = 1;
+    } else {
+      c.fillStyle = "#8a5a2f"; c.fillRect(nx, -0.6, L, 1.2);
+      c.fillStyle = "#c3c9d4"; c.beginPath(); c.moveTo(head + 4, 0); c.lineTo(head - 1, -2.5); c.lineTo(head - 1, 2.5); c.closePath(); c.fill();
+      c.fillStyle = "#f4f1e8"; c.fillRect(nx - 1, -2.5, 4, 1.5); c.fillRect(nx - 1, 1, 4, 1.5);
+    }
+    // stage 2 on: energy gathers in to the arrowhead; stage 3: a ring of light pulses around it
+    if (stage >= 2) for (let i = 0; i < 5; i++) {
+      const a = now * 6 + i * 1.26, rad = 9 - ((now * 14 + i * 3) % 9);
+      c.fillStyle = spirit ? look.glow : "#fff2b0"; c.globalAlpha = 0.85; c.fillRect(head + Math.cos(a) * rad - 0.75, Math.sin(a) * rad - 0.75, 1.5, 1.5);
+    }
+    if (stage === 3) {
+      const pulse = 4 + Math.sin(now * 12) * 1.2;
+      c.globalAlpha = 0.9; c.strokeStyle = "#ffffff"; c.lineWidth = 1; c.beginPath(); c.arc(head + 1, 0, pulse, 0, Math.PI * 2); c.stroke();
+      c.globalAlpha = 0.5; c.strokeStyle = spirit ? look.glow : "#ffd27a"; c.lineWidth = 2; c.beginPath(); c.arc(head + 1, 0, pulse + 2.5, 0, Math.PI * 2); c.stroke();
+    }
+    c.globalAlpha = 1;
+  }
+  /** Three pips over the archer: how far the bow is drawn; the last turns white and pulses when it is full. */
+  drawChargePips(x: number, y: number, charge: number, now: number) {
+    const c = this.ctx, stage = bowStage(charge);
+    for (let i = 0; i < 3; i++) {
+      const on = i < stage, full = stage === 3;
+      c.fillStyle = "#000"; c.fillRect(x - 10 + i * 7, y - 1, 6, 4);
+      c.fillStyle = on ? (full ? (Math.sin(now * 14) > 0 ? "#ffffff" : "#bfeaff") : "#5fd4ff") : "#2a3340";
+      c.fillRect(x - 9 + i * 7, y, 4, 2);
+    }
   }
 
   /** A cached 16x16 texture for a natural block: 4 variants, chosen by the tile's hash. Built once, drawn as an image. */
@@ -4754,6 +4865,7 @@ export class Game {
     const held = o.held;
     let ang: number | null = null;
     if (o.swing > 0 && held === "sword") { const e = 1 - (1 - o.swing) ** 3, base = f > 0 ? 0 : Math.PI; ang = base + f * (-1.4 + 2.8 * e); }
+    else if (held && o.aa !== undefined && weaponOf(held as Slot)?.type === "bow") { ang = o.aa; pose = { mode: "ranged", phase: 0.5, t: now }; }
     else if (held) ang = this.armAngle(pose, f, held === "sword" || !!weaponOf(held as Slot | null));
     const armAng = ang === null ? undefined : Game.armStep(ang, f);
     const fp = this.framed(pose), ro: BodyOpts = { armor: false, haori: false, bankai: big, races: rr, armAng }, body = bodyRects(o.look, cyc, ro, fp), bob = body.bob;
@@ -4766,11 +4878,14 @@ export class Game {
     if (o.status === "away") c.globalAlpha = 0.45;
     if (armAng === undefined) { c.restore(); return; }
     const hand = im.sp.hand ?? [5, 19], hx = x + f * hand[0], hy = y + hand[1];
+    if (o.aa !== undefined && (o.bc ?? 0) > 0 && weaponOf(held as Slot)?.type === "bow") this.drawChargePips(x, y - 12, o.bc ?? 0, now);
     c.translate(hx, hy); c.rotate(Game.armWorld(armAng, f));
     if (held === "sword") {
       const len = big ? 32 : 22;
       c.fillStyle = "#3a1010"; c.fillRect(-4, -1.5, 6, 3); c.fillStyle = "#d9b44a"; c.fillRect(2, -3.5, 2, 7);
       c.fillStyle = big ? "#050507" : "#b9c0cc"; c.fillRect(4, -1.5, len, 3); c.fillStyle = "#fff"; c.fillRect(4, -1.5, len, 1);
+    } else if (held && weaponOf(held as Slot)?.type === "bow") {
+      this.drawBow(held as Slot, o.aa !== undefined ? o.bc ?? 0 : -1, now);
     } else if (held && held !== "pick" && (ITEMS as readonly string[]).includes(held)) {
       if (toolOf(held as Slot)) { c.rotate(Math.PI / 4); this.drawArt(held as Slot, -3, -13, 1); } else this.drawArt(held as Slot, 2, -5, 0.6);
     } else if (held === "pick") { c.rotate(Math.PI / 4); this.drawArt("pick", -3, -13, 1); }

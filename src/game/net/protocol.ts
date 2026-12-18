@@ -71,6 +71,8 @@ export const StateSchema = z.object({
   swing: num(0, 1), held: z.string().max(24).nullable(), form: z.string().max(16), mask: z.boolean(),
   hp: num(0, 100000), maxHp: num(1, 100000), level: z.number().int().min(1).max(100), race: z.string().max(60),
   look: LookSchema, ping: num(0, 60000),
+  /** Drawing a bow: how far it is drawn (0..1) and the aim angle, so others see the draw. */
+  bc: num(0, 1).optional(), aa: num(-4, 4).optional(),
   /** Only the host's state carries the world clock. */
   clock: z.object({ time: num(0, 1), day: z.number().int().min(1).max(1e6) }).optional(),
   /** Host only: the newest block-change number, so a guest notices when the last batch it should have got was lost. */

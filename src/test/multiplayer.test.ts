@@ -841,6 +841,25 @@ describe("shared animations: everyone sees what everyone does", () => {
   });
 });
 
+describe("the Quincy bow is seen by everyone", () => {
+  it("a guest sees the host drawing a bow, how far, and where it points", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const g = w.host.g;
+    g.bag.cells[g.sel] = { id: "kojaku", n: 1 };
+    g.p.aim = true; g.p.charge = 0.75; g.mouse.right = true;
+    w.run(400);
+    const seen = remoteOf(bea, w.host)!;
+    expect(seen.held).toBe("kojaku");
+    expect(seen.bc).toBeCloseTo(0.75, 1);
+    expect(seen.aa).toBeTypeOf("number");
+    g.p.aim = false; g.mouse.right = false;
+    w.run(400);
+    expect(remoteOf(bea, w.host)!.aa).toBeUndefined();
+  });
+});
+
 describe("the shared world map", () => {
   it("what one player explores shows on everyone's map, and a late joiner gets it all", () => {
     const w = world();
