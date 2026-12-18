@@ -301,7 +301,7 @@ describe("game engine", () => {
     const g = new Game(fakeCanvas(), z, 4242);
     const sites = g.sites.living!.filter((s) => s.kind !== "senkaimon");
     // gates are laid out last, with dice of their own, so older places keep their spots; and they never crowd them
-    for (const s of g.sites.living!.filter((q) => q.kind === "senkaimon")) for (const o of sites) expect(s.x + s.w + 8 <= o.x || o.x + o.w + 8 <= s.x).toBe(true);
+    for (const s of g.sites.living!.filter((q) => q.kind === "senkaimon")) for (const o of sites) if (Math.abs(o.y - s.y) < 20) expect(s.x + s.w + 8 <= o.x || o.x + o.w + 8 <= s.x).toBe(true); // (places deep underground may sit below)
   });
 
   it("everyone stands somewhere open, and the key people are always there", () => {

@@ -34,6 +34,10 @@ const WOOD_PLANK: Record<string, number> = { pine_planks: PLANK_PINE, birch_plan
 /** Storage chests by tile, and how many cells each holds. */
 const CHEST_SIZE: Record<number, number> = { [CHESTBOX]: 20, [CHEST2]: 30, [CHEST3]: 40, [CHEST4]: 50, [CHEST5]: 60 };
 const isChest = (t: number) => CHEST_SIZE[t] !== undefined;
+/** Blocks beyond the screen edge that light is still worked out for. */
+const LIGHT_MARGIN = 12;
+/** The world shaping version given to new worlds (see Game.reshape). */
+const GEN = 2;
 const WOOD_TILES = [LOGB_OAK, LOGB_PINE, LOGB_BIRCH, LOGB_DARK, LOGB_ANCIENT, LOGB_DEAD, LOGB_SAKURA, PLANK_PINE, PLANK_BIRCH, PLANK_DARK, PLANK_ANCIENT, PLANK_SAKURA];
 const SOLID = new Set([DIRT, GRASS, STONE, SHARD, CRYSTAL, SEKKI, PLANK, SAND, SANDSTONE, SNOW, ICE, DARK, BRICK,
   GLASS, SANDBRICK, SNOWBRICK, ICEBRICK, CLAYBRICK, DEEPBRICK, IRONBLOCK, SHARDBLOCK, CRYSTALBLOCK, ROOFTILE, SHOJI, QUARTZBLOCK, DOOR, IRONDOOR, SHOJIDOOR, MOON, WHITEWALL]);
@@ -232,6 +236,8 @@ export interface SaveData {
   /** Every carved tablet written for this world, by its place. Saved so a tablet never changes or repeats. */
   tablets?: Record<string, Tablet>;
   chests?: Record<string, Chest>; rpg?: Rpg; char?: Character; stam?: number; arrow?: number;
+  /** Which version of world shaping made this world (missing: before caves were reshaped). Never changes for a world. */
+  gen?: number;
   /** The player already knows their power's name (always true for worlds older than races). */
   known?: boolean;
 }
@@ -662,6 +668,50 @@ export class Game {
   vw = 0; vh = 0; zoom = 2;
   paused = false;
   light: HTMLCanvasElement | null = null;
+  private lightGrid = new Float32Array(0);
+  /** Light from every source spread block by block: it fades with distance and fades much faster through solid
+   *  blocks, so it fills a cave but does not shine through rock. Two sweeps each way over the screen (plus a
+   *  margin, so lights just off screen still reach in). Values are "blocks of reach left". */
+  spreadLight(lights: number[][], x0: number, x1: number, y0: number, y1: number, now: number): Float32Array {
+    const M = LIGHT_MARGIN, gw = x1 - x0 + 1 + M * 2, gh = y1 - y0 + 1 + M * 2, n = gw * gh;
+    if (this.lightGrid.length < n) this.lightGrid = new Float32Array(n);
+    const L = this.lightGrid; L.fill(0, 0, n);
+    for (const li of lights) {
+      const lx = Math.floor(li[0] ?? 0) - x0 + M, ly = Math.floor(li[1] ?? 0) - y0 + M;
+      if (lx < 0 || ly < 0 || lx >= gw || ly >= gh) continue;
+      const flick = (li[4] ?? 0) ? 0.93 + 0.07 * Math.sin(now * 9 + lx * 1.7) : 1, v = (li[2] ?? 0) * (li[3] ?? 1) * flick, i = ly * gw + lx;
+      if (v > (L[i] ?? 0)) L[i] = v;
+    }
+    const cost = (gx: number, gy: number) => (SOLID.has(this.get(gx + x0 - M, gy + y0 - M)) ? 3 : 1);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { // from the top left
+        const i = y * gw + x, c = cost(x, y);
+        let v = L[i] ?? 0;
+        if (x > 0) v = Math.max(v, (L[i - 1] ?? 0) - c);
+        if (y > 0) v = Math.max(v, (L[i - gw] ?? 0) - c);
+        if (x > 0 && y > 0) v = Math.max(v, (L[i - gw - 1] ?? 0) - c * 1.41);
+        if (x < gw - 1 && y > 0) v = Math.max(v, (L[i - gw + 1] ?? 0) - c * 1.41);
+        L[i] = v;
+      }
+      for (let y = gh - 1; y >= 0; y--) for (let x = gw - 1; x >= 0; x--) { // and back from the bottom right
+        const i = y * gw + x, c = cost(x, y);
+        let v = L[i] ?? 0;
+        if (x < gw - 1) v = Math.max(v, (L[i + 1] ?? 0) - c);
+        if (y < gh - 1) v = Math.max(v, (L[i + gw] ?? 0) - c);
+        if (x < gw - 1 && y < gh - 1) v = Math.max(v, (L[i + gw + 1] ?? 0) - c * 1.41);
+        if (x > 0 && y < gh - 1) v = Math.max(v, (L[i + gw - 1] ?? 0) - c * 1.41);
+        L[i] = v;
+      }
+    }
+    return L;
+  }
+  /** The light the held item gives (a torch, a lantern), if any. */
+  heldLight(): { reach: number; color: string } | null {
+    const s = this.hotbar[this.sel];
+    return s === "torch" ? { reach: 11, color: "#ff9a3a" } : s === "lantern" ? { reach: 14, color: "#7fe6ff" } : s === "paperlamp" ? { reach: 10, color: "#ffb35a" } : s === "campfire" ? { reach: 9, color: "#ff8a2b" } : null;
+  }
+  /** Where the player's hand is, in world pixels. */
+  handPos() { const p = this.p; return { x: p.x + 6 + p.face * 7, y: p.y + 12 }; }
   glows = new Map<string, HTMLCanvasElement>();
   stars: number[][] = [];
   look: Look;
@@ -715,6 +765,8 @@ export class Game {
     this.r = rng(seed);
     this.seed = seed;
     this.generate();
+    this.gen = save ? save.gen ?? 1 : GEN;
+    this.reshape("living");
     this.legacy = !!save && save.v === 1;
     this.sites.living = this.plan("living");
     this.stamp("living", !this.legacy);
@@ -1781,6 +1833,58 @@ export class Game {
   dialog: Dialog | null = null;
   notes: { title: string; sub: string; t: number }[] = [];
   legacy = false;
+  /** World shaping version (see GEN). Old worlds keep the shape they were made with. */
+  gen = 1;
+  /** Shaping for worlds made since version 2: far fewer cave mouths on the surface, spread out, and long tunnels
+   *  that join the caves below into larger systems. Runs right after generate(), with its own dice, so a world
+   *  is the same on every load; worlds made before it are left exactly as they were. */
+  reshape(realm: Realm) {
+    if (this.gen < 2) return;
+    const r = rng(this.seed + 5151 + REALM_ORDER.indexOf(realm) * 389);
+    for (let x = 0; x < WW; x++) this.recalcTop(x);
+    // 1. find the mouths: places where the ground drops far below the land around it
+    const ground = (x: number) => { const a: number[] = []; for (let k = -8; k <= 8; k++) a.push(this.top[Math.max(0, Math.min(WW - 1, x + k))] ?? 0); a.sort((p, q) => p - q); return a[8] ?? 0; };
+    const mouths: [number, number, number][] = [];
+    for (let x = 4; x < WW - 4; x++) {
+      const g = ground(x);
+      if ((this.top[x] ?? 0) - g < 7) continue;
+      const last = mouths[mouths.length - 1];
+      if (last && x - last[1] <= 2) { last[1] = x; continue; }
+      mouths.push([x, x, g]);
+    }
+    // 2. keep a few, far apart; close the rest just under the surface (the tunnels below stay)
+    const keep: number[] = [];
+    for (const [a, b, g] of mouths) {
+      const mid = (a + b) / 2;
+      if (!keep.some((k) => Math.abs(k - mid) < 120) && r() < 0.8) { keep.push(mid); continue; }
+      for (let x = a - 1; x <= b + 1; x++) {
+        const bio = this.biome(x);
+        for (let y = g; y <= g + 12; y++) {
+          const i = y * WW + x;
+          if (this.tiles[i] !== AIR) continue;
+          const d = y - g;
+          this.tiles[i] = d === 0 ? (bio === "desert" ? SAND : bio === "snow" ? SNOW : GRASS) : d < 7 ? (bio === "desert" ? SAND : bio === "snow" && d < 4 ? SNOW : DIRT) : bio === "desert" ? SANDSTONE : STONE;
+        }
+      }
+    }
+    // 3. long winding tunnels deep down, joining caverns into systems worth exploring
+    for (let i = 0; i < 7; i++) {
+      let x = 40 + r() * (WW - 80), y = 110 + r() * (WH - 160), a = r() < 0.5 ? 0 : Math.PI;
+      const len = 260 + r() * 220;
+      for (let k = 0; k < len; k++) {
+        const rad = 1.8 + Math.sin(k * 0.08) * 0.7 + (k % 60 < 6 ? 1.5 : 0); // swells into small chambers now and then
+        for (let yy = Math.floor(y - rad); yy <= y + rad; yy++) for (let xx = Math.floor(x - rad); xx <= x + rad; xx++) {
+          if (xx < 1 || yy < 90 || xx >= WW - 1 || yy >= WH - 6 || (xx - x) ** 2 + (yy - y) ** 2 > rad * rad) continue;
+          const t = this.tiles[yy * WW + xx];
+          if (t === STONE || t === DARK || t === DIRT || t === SANDSTONE || t === ICE) this.tiles[yy * WW + xx] = AIR;
+        }
+        a += (r() - 0.5) * 0.35; a = Math.atan2(Math.sin(a) * 0.6, Math.cos(a)); // mostly level
+        x += Math.cos(a); y += Math.sin(a) * 0.8;
+        if (x < 4 || x > WW - 4) a = Math.PI - a;
+      }
+    }
+    for (let x = 0; x < WW; x++) this.recalcTop(x);
+  }
   chapterSeen = 0;
   storyT = 0;
   amb = new Ambience();
@@ -2039,7 +2143,7 @@ export class Game {
       const keep = this.r, hook = this.onSet;
       this.onSet = null; // generating a realm is not a player's change: nothing to pass on
       this.r = rng(this.seed + REALM_SEED[to]); // its own dice, so the realm is the same on every visit
-      this.generate(); this.enrich(to);
+      this.generate(); this.enrich(to); this.reshape(to);
       this.r = keep;
       this.sites[to] = this.plan(to); this.stamp(to, true); this.inscribe();
       this.orig = this.tiles.slice();
@@ -2719,7 +2823,7 @@ export class Game {
     }
     const home = live("living");
     return {
-      v: this.legacy ? 1 : 2, deco: true, seed: this.seed, wielder: this.z.wielder, diff: home ? diffOf(home.tiles, home.orig) : [], x: Math.round(this.p.x), y: Math.round(this.p.y), hp: Math.round(this.p.hp), rei: Math.round(this.p.rei),
+      v: this.legacy ? 1 : 2, deco: true, gen: this.gen, seed: this.seed, wielder: this.z.wielder, diff: home ? diffOf(home.tiles, home.orig) : [], x: Math.round(this.p.x), y: Math.round(this.p.y), hp: Math.round(this.p.hp), rei: Math.round(this.p.rei),
       maxHp: this.maxHp, inv: { ...this.inv }, hotbar: [...this.hotbar], pack: this.packSave(), unlocked: [...this.unlocked], time: this.time, day: this.day, look: this.look,
       ...(beds.living ? { spawn: beds.living } : {}),
       realm: this.realm, realms, beds, at: { ...this.at, [this.realm]: [Math.round(this.p.x), Math.round(this.p.y)] },
@@ -2928,7 +3032,7 @@ export class Game {
     // tiles
     for (let y = y0 - 9; y <= y1 + 9; y++) for (let x = x0 - 9; x <= x1 + 9; x++) {
       const t = this.get(x, y);
-      if (t === TORCH) lights.push([x + 0.5, y + 0.5, 9, 1]); else if (t === LANTERN) lights.push([x + 0.5, y + 0.5, 14, 1]); else if (t === HEART) lights.push([x + 0.5, y + 0.5, 4, 0.7]); else if (t === SHRINE || t === FURNACE || t === SHARDBLOCK || t === CRYSTALBLOCK) lights.push([x + 0.5, y + 0.5, 5, 0.7]); else if (t === CAMPFIRE || t === PAPERLAMP) lights.push([x + 0.5, y + 0.5, 11, 1]); else if (t === GARGANTA || t === SENKAIMON) lights.push([x + 0.5, y - 0.5, 9, 0.9]); else if (t === TABLET || t === RELIC || t === MOON) lights.push([x + 0.5, y + 0.5, 3, 0.6]);
+      if (t === TORCH) lights.push([x + 0.5, y + 0.5, 10, 1, 1]); else if (t === LANTERN) lights.push([x + 0.5, y + 0.5, 14, 1]); else if (t === HEART) lights.push([x + 0.5, y + 0.5, 4, 0.7]); else if (t === SHRINE || t === FURNACE || t === SHARDBLOCK || t === CRYSTALBLOCK) lights.push([x + 0.5, y + 0.5, 5, 0.7]); else if (t === CAMPFIRE || t === PAPERLAMP) lights.push([x + 0.5, y + 0.5, 11, 1]); else if (t === GARGANTA || t === SENKAIMON) lights.push([x + 0.5, y - 0.5, 9, 0.9]); else if (t === TABLET || t === RELIC || t === MOON) lights.push([x + 0.5, y + 0.5, 3, 0.6]);
       if (x < x0 || x > x1 || y < y0 || y > y1) continue;
       const px = x * TS, py = y * TS;
       const hh = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0;
@@ -2979,17 +3083,23 @@ export class Game {
     // lighting
     for (const pr of this.projs) lights.push([pr.x / TS, pr.y / TS, 3 + pr.r / 5, 0.8]);
     for (const e of this.enemies) if (isBoss(e)) lights.push([(e.x + e.w / 2) / TS, (e.y + Math.min(60, e.h / 2)) / TS, e.kind === "grande" ? 18 : 7, e.kind === "grande" ? 1 : 0.8]);
+    // a torch or lantern in hand lights the way, wherever the player goes
+    const heldLight = this.heldLight();
+    if (heldLight) { const hp = this.handPos(); lights.push([hp.x / TS, hp.y / TS, heldLight.reach * (0.96 + 0.04 * Math.sin(now * 11)), 1]); }
     const lw = x1 - x0 + 1, lh = y1 - y0 + 1;
     if (!this.light) this.light = document.createElement("canvas");
     if (this.light.width !== lw || this.light.height !== lh) { this.light.width = lw; this.light.height = lh; }
     const lc = this.light.getContext("2d");
     if (lc && lw > 0 && lh > 0) {
       const img = lc.createImageData(lw, lh);
+      const emit = this.spreadLight(lights, x0, x1, y0, y1, now);
+      const M = LIGHT_MARGIN, gw = lw + M * 2;
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         let dep = 99;
         for (let dx = -5; dx <= 5; dx++) { const d = y - (this.top[x + dx] ?? 0) + Math.abs(dx) * 1.2; if (d < dep) dep = d; }
         let L = dep <= 0 ? day : Math.max(0, 1 - dep / 9) * day;
-        if (L < 0.98) for (const li of lights) { const d = Math.hypot(x + 0.5 - (li[0] ?? 0), y + 0.5 - (li[1] ?? 0)), rr = li[2] ?? 1; if (d < rr) L = Math.max(L, (li[3] ?? 1) * (1 - d / rr)); }
+        const v = emit[(y - y0 + M) * gw + (x - x0 + M)] ?? 0;
+        if (v > 0) L = Math.max(L, Math.pow(Math.min(1, v / 8), 0.75));
         const t = this.get(x, y);
         if (t === CRYSTAL || t === SHARD || t === MOON) L = Math.max(L, 0.38);
         img.data[((y - y0) * lw + (x - x0)) * 4 + 3] = Math.round((1 - Math.max(0.02, Math.min(1, L))) * 255);
@@ -3002,6 +3112,7 @@ export class Game {
     // glows and effects on top of the darkness
     const el = this.z.element, col = ELEMENT_COLOR[el];
     c.globalCompositeOperation = "lighter";
+    if (heldLight) { const hp = this.handPos(); this.glow(hp.x, hp.y - 4, heldLight.reach * 4.2 + Math.sin(now * 11) * 3, heldLight.color, 0.34); }
     for (const gt of glowTiles) {
       const t = gt[2], gx = gt[0] ?? 0, gy = gt[1] ?? 0;
       if (t === LANTERN) this.glow(gx, gy, 58, "#7fe6ff", 0.36);

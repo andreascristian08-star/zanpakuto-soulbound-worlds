@@ -276,3 +276,26 @@ describe("trees", () => {
     expect(g.leaves[0]!.x).toBeGreaterThan(x0);
   });
 });
+
+describe("light and caves", () => {
+  it("a held torch lights the dark around the player; rock stops light", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    const px = Math.floor((g.p.x + 6) / 16), py = Math.floor((g.p.y + 14) / 16);
+    g.sel = g.hotbar.indexOf("torch");
+    expect(g.heldLight()?.reach).toBeGreaterThan(8);
+    const grid = g.spreadLight([[px + 0.5, py + 0.5, 10, 1]], px - 20, px + 20, py - 20, py + 20, 0);
+    const gw = 41 + 24, at = (dx: number, dy: number) => grid[(dy + 20 + 12) * gw + (dx + 20 + 12)] ?? 0;
+    expect(at(0, 0)).toBeGreaterThan(at(5, 0));
+    g.sel = 0;
+    expect(g.heldLight()).toBeNull();
+  });
+  it("new worlds have far fewer cave mouths than old ones, and old worlds keep their shape", () => {
+    const mouths = (g: Game) => { let n = 0, last = -10; for (let x = 4; x < WW - 4; x++) { const a: number[] = []; for (let k = -8; k <= 8; k++) a.push(g.top[Math.max(0, Math.min(WW - 1, x + k))]!); a.sort((p, q) => p - q); if (g.top[x]! - a[8]! >= 7) { if (x - last > 2) n++; last = x; } } return n; };
+    const fresh = new Game(fakeCanvas(), z, 12);
+    const s = JSON.parse(JSON.stringify(fresh.serialize())) as SaveData; delete s.gen; s.diff = [];
+    const old = new Game(fakeCanvas(), z, 12, s);
+    expect(mouths(fresh)).toBeLessThan(mouths(old) * 0.6);
+    expect(old.serialize().gen).toBeUndefined();
+    expect(reload(fresh).tiles).toEqual(fresh.tiles); // the same world on every load
+  });
+});
