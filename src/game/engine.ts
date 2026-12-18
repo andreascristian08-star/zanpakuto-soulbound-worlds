@@ -66,6 +66,10 @@ const TILE_COLOR: Record<number, string> = {
   35: "#3d5a78", 36: "#f1ead8", 37: "#e4e7ee", 38: "#a8743f", 39: "#a8743f", 40: "#a8743f", 41: "#c3c9d4", 42: "#f1ead8", 43: "#8a2638", 44: "#ff8a2b", 45: "#a8743f", 46: "#d7263d",
   47: "#8d8a7a", 48: "#3b1a5a", 49: "#f1ead8", 50: "#8f8ca8", 51: "#ecebe4", 52: "#d9b44a",
 };
+/** The colour of the dark underground, and how much light a cave holds near the surface, by realm. */
+const GRASS_BLADE = ["#4fa83f", "#7ed560", "#3f9335"];
+const CAVE_TINT: Record<Realm, [number, number, number]> = { living: [6, 4, 10], hueco: [20, 6, 34], soul: [6, 12, 32] };
+const CAVE_AMBIENT: Record<Realm, number> = { living: 0.15, hueco: 0.13, soul: 0.17 };
 const WALL_COLOR: Record<number, string> = { 1: "#3a2616", 2: "#2d2f37", 3: "#5c3d22", 4: "#6a6557", 5: "#17141f" };
 /** Background walls a player placed carry ids from PWALL up: one per material, so they keep their block's look and
  *  can be told apart from the natural cave walls (1–5), which are never removable. */
@@ -3774,7 +3778,7 @@ export class Game {
     // tiles
     for (let y = y0 - 9; y <= y1 + 9; y++) for (let x = x0 - 9; x <= x1 + 9; x++) {
       const t = this.get(x, y);
-      if (t === TORCH) lights.push([x + 0.5, y + 0.5, 10, 1, 1]); else if (t === LANTERN) lights.push([x + 0.5, y + 0.5, 14, 1]); else if (t === HEART) lights.push([x + 0.5, y + 0.5, 4, 0.7]); else if (t === SHRINE || t === FURNACE || t === SHARDBLOCK || t === CRYSTALBLOCK) lights.push([x + 0.5, y + 0.5, 5, 0.7]); else if (t === CAMPFIRE || t === PAPERLAMP) lights.push([x + 0.5, y + 0.5, 11, 1]); else if (t === GARGANTA || t === SENKAIMON) lights.push([x + 0.5, y - 0.5, 9, 0.9]); else if (t === TABLET || t === RELIC || t === MOON) lights.push([x + 0.5, y + 0.5, 3, 0.6]);
+      if (t === TORCH) lights.push([x + 0.5, y + 0.5, 10 + Math.sin(now * 9 + x * 3.1) * 0.5 + Math.sin(now * 23 + y) * 0.25, 1, 1]); // flickers else if (t === LANTERN) lights.push([x + 0.5, y + 0.5, 14, 1]); else if (t === HEART) lights.push([x + 0.5, y + 0.5, 4, 0.7]); else if (t === SHRINE || t === FURNACE || t === SHARDBLOCK || t === CRYSTALBLOCK) lights.push([x + 0.5, y + 0.5, 5, 0.7]); else if (t === CAMPFIRE || t === PAPERLAMP) lights.push([x + 0.5, y + 0.5, 11, 1]); else if (t === GARGANTA || t === SENKAIMON) lights.push([x + 0.5, y - 0.5, 9, 0.9]); else if (t === TABLET || t === RELIC || t === MOON) lights.push([x + 0.5, y + 0.5, 3, 0.6]);
       if (x < x0 || x > x1 || y < y0 || y > y1) continue;
       const px = x * TS, py = y * TS;
       const hh = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0;
@@ -3854,15 +3858,27 @@ export class Game {
       const img = lc.createImageData(lw, lh);
       const emit = this.spreadLight(lights, x0, x1, y0, y1, now);
       const M = LIGHT_MARGIN, gw = lw + M * 2;
+      // the dark itself has a colour: violet in Hueco Mundo, deep blue in Soul Society, near-black at home
+      const [ar, ag, ab] = CAVE_TINT[this.realm], pcx = ptx, pcy = pty;
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         let dep = 99;
         for (let dx = -5; dx <= 5; dx++) { const d = y - (this.topAt(x + dx) ?? 0) + Math.abs(dx) * 1.2; if (d < dep) dep = d; }
         let L = dep <= 0 ? day : Math.max(0, 1 - dep / 9) * day;
+        if (dep > 0) {
+          // cave ambience: underground is never pitch black right away. Rock a few blocks from you stays faintly
+          // visible, and it gets darker the deeper you go; open cave air holds a little more light than rock.
+          const deep = Math.max(0.035, CAVE_AMBIENT[this.realm] - dep * 0.0016);
+          const near = Math.max(0, 1 - Math.hypot(x + 0.5 - pcx, y + 0.5 - pcy) / 9) * 0.16;
+          const open = this.get(x, y) === AIR ? 0.03 : 0;
+          L = Math.max(L, deep + open + near);
+        }
         const v = emit[(y - y0 + M) * gw + (x - x0 + M)] ?? 0;
         if (v > 0) L = Math.max(L, Math.pow(Math.min(1, v / 8), 0.75));
         const t = this.get(x, y);
         if (t === CRYSTAL || t === SHARD || t === MOON) L = Math.max(L, 0.38);
-        img.data[((y - y0) * lw + (x - x0)) * 4 + 3] = Math.round((1 - Math.max(0.02, Math.min(1, L))) * 255);
+        const o = ((y - y0) * lw + (x - x0)) * 4;
+        img.data[o] = ar; img.data[o + 1] = ag; img.data[o + 2] = ab;
+        img.data[o + 3] = Math.round((1 - Math.max(0.02, Math.min(1, L))) * 255);
       }
       lc.putImageData(img, 0, 0);
       c.imageSmoothingEnabled = true;
@@ -4272,12 +4288,15 @@ export class Game {
     const up = this.solid(x, y - 1);
     if (!up) {
       if (t === GRASS) {
-        c.fillStyle = "#58b947"; c.fillRect(px, py, TS + 0.5, 4); c.fillStyle = "#7ed560"; c.fillRect(px, py, TS + 0.5, 1);
-        c.fillStyle = "#3f9335"; c.fillRect(px, py + 4, TS + 0.5, 1); c.fillRect(px + (h % 5) * 3, py + 5, 2, 2); c.fillRect(px + ((h >> 5) % 5) * 3 + 1, py + 5, 1, 1);
+        // turf: a lit top, a mid green, and a ragged edge where the roots run down into the dirt
+        const turf = this.grassTex(h);
+        if (turf) c.drawImage(turf, px, py, TS + 0.5, 8);
+        else { c.fillStyle = "#58b947"; c.fillRect(px, py, TS + 0.5, 4); c.fillStyle = "#7ed560"; c.fillRect(px, py, TS + 0.5, 1); }
         c.fillStyle = "#58b947"; if (!this.solid(x - 1, y)) c.fillRect(px - 2, py + 1, 2, 4); if (!this.solid(x + 1, y)) c.fillRect(px + 16, py + 1, 2, 4);
-        for (let i = 0; i < 4; i++) { // blades of grass, leaning in the breeze
-          const bx = px + 1 + ((h >> (i * 4)) % 14), tall = 2 + ((h >> (i * 3 + 1)) % 3), sway = Math.round(Math.sin(now * 1.8 + x * 0.7 + i * 1.3) * 0.8);
-          c.fillStyle = i % 2 ? "#7ed560" : "#4fa83f"; c.fillRect(bx, py - tall + 1, 1, tall - 1); c.fillRect(bx + sway, py - tall, 1, 1);
+        for (let i = 0; i < 6; i++) { // blades of grass in three greens, leaning in the breeze
+          const bx = px + 1 + ((h >> (i * 4)) % 14), tall = 2 + ((h >> (i * 3 + 1)) % 4), sway = Math.round(Math.sin(now * 1.8 + x * 0.7 + i * 1.3) * 0.8);
+          c.fillStyle = GRASS_BLADE[i % 3] ?? "#58b947"; c.fillRect(bx, py - tall + 1, 1, tall - 1); c.fillRect(bx + sway, py - tall, 1, 1);
+          if (tall >= 4) { c.fillStyle = "#a6e57e"; c.fillRect(bx + sway, py - tall, 1, 1); } // a sunlit tip on the tall ones
         }
       } else if (t === SNOW) { c.fillStyle = "#ffffff"; c.fillRect(px, py, TS + 0.5, 3); }
       else if (t === SAND) { c.fillStyle = "#f7f5ee"; c.fillRect(px, py, TS + 0.5, 2); }
@@ -4563,10 +4582,32 @@ export class Game {
     this.wallTexs.set(w, cv);
     return cv;
   }
+  private grassTexs = new Map<number, HTMLCanvasElement>();
+  /** The grass top of a block (8 variants): bright top row, shaded turf, and an uneven edge dripping into the dirt. */
+  grassTex(h: number): HTMLCanvasElement | null {
+    if (typeof document === "undefined") return null;
+    const v = h % 8, hit = this.grassTexs.get(v);
+    if (hit) return hit;
+    const cv = document.createElement("canvas"); cv.width = 16; cv.height = 8;
+    const g = cv.getContext("2d");
+    if (!g) return null;
+    const r = rng(9001 + v * 31);
+    for (let x = 0; x < 16; x++) {
+      const deep = 3 + Math.floor(r() * 3) + (r() < 0.15 ? 2 : 0); // how far the turf reaches down in this column
+      g.fillStyle = "#7ed560"; g.fillRect(x, 0, 1, 1);
+      g.fillStyle = r() < 0.3 ? "#6cc455" : "#58b947"; g.fillRect(x, 1, 1, 2);
+      g.fillStyle = "#4aa23c"; g.fillRect(x, 3, 1, Math.max(0, deep - 3));
+      g.fillStyle = "#3f9335"; g.fillRect(x, deep, 1, 1);
+      g.fillStyle = "#2f6e2a"; if (r() < 0.5) g.fillRect(x, deep + 1, 1, 1); // the shadow under the turf
+    }
+    for (let n = 0; n < 4; n++) { g.fillStyle = r() < 0.5 ? "#8fe06c" : "#3f9335"; g.fillRect(Math.floor(r() * 16), 1 + Math.floor(r() * 2), 1, 1); }
+    this.grassTexs.set(v, cv);
+    return cv;
+  }
   tileTex(t: number, h: number): HTMLCanvasElement | null {
     const kind = NATURAL[t];
     if (!kind || typeof document === "undefined") return null;
-    const v = h % 4, key = t * 8 + v, hit = this.texCache.get(key);
+    const v = h % 8, key = t * 16 + v, hit = this.texCache.get(key);
     if (hit) return hit;
     const cv = document.createElement("canvas"); cv.width = cv.height = 16;
     const g = cv.getContext("2d");
@@ -4579,9 +4620,21 @@ export class Game {
       // grain: a dither of darker and lighter specks, finer for sand and snow
       const dark = kind === "soil" ? 0.2 : 0.1, light = kind === "soil" ? 0.1 : 0.14;
       for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const q = r(); if (q < dark) px(x, y, 1); else if (q > 1 - light) px(x, y, 3); }
-      if (kind === "soil") for (let n = 0; n < 3; n++) { const x = Math.floor(r() * 13), y = Math.floor(r() * 13); px(x, y, 0); px(x + 1, y, 0); px(x, y + 1, 0); px(x + 1, y + 1, 1); px(x, y, 3); } // pebbles
+      if (kind === "soil") {
+        // clods: soft lumps lit from the top-left, the way the trees' leaves are shaded
+        for (let n = 0; n < 4; n++) { const x = Math.floor(r() * 13), y = Math.floor(r() * 13), w = 2 + Math.floor(r() * 2); for (let i = 0; i < w; i++) { px(x + i, y, 3); px(x + i, y + 1, 2); px(x + i, y + 2, 1); } px(x + w, y + 1, 0); px(x + w - 1, y + 2, 0); }
+        // a thin root wandering through
+        if (r() < 0.6) { let x = Math.floor(r() * 16), y = Math.floor(r() * 4); for (let i = 0; i < 9; i++) { g.fillStyle = "#4a2c18"; g.fillRect(x, y, 1, 1); y++; if (r() < 0.45) x += r() < 0.5 ? -1 : 1; x = Math.max(0, Math.min(15, x)); } }
+        // one or two small stones, grey against the brown
+        for (let n = 0; n < (r() < 0.5 ? 1 : 2); n++) { const x = Math.floor(r() * 13), y = Math.floor(r() * 13); g.fillStyle = "#6c6f78"; g.fillRect(x, y, 2, 2); g.fillStyle = "#8b8f9a"; g.fillRect(x, y, 1, 1); g.fillStyle = "#45474e"; g.fillRect(x + 1, y + 1, 1, 1); }
+      }
       if (kind === "sand") for (let n = 0; n < 2; n++) { const y = 3 + Math.floor(r() * 10), x = Math.floor(r() * 8); for (let i = 0; i < 6; i++) px(x + i, y + (i > 2 ? 1 : 0), 1); } // wind ripples
-      if (kind === "snow") for (let n = 0; n < 3; n++) { g.fillStyle = "#cfe3f5"; g.fillRect(Math.floor(r() * 15), Math.floor(r() * 15), 1, 1); g.fillStyle = "#ffffff"; g.fillRect(Math.floor(r() * 15), Math.floor(r() * 15), 1, 1); }
+      if (kind === "snow") {
+        // packed drifts with blue shadow under each layer, and a few sparkles
+        for (let y = 4 + (v % 3); y < 16; y += 5) { g.fillStyle = "#d4e4f2"; for (let x = 0; x < 16; x++) if (r() < 0.75) g.fillRect(x, y + (r() < 0.25 ? 1 : 0), 1, 1); }
+        for (let n = 0; n < 3; n++) { g.fillStyle = "#cfe3f5"; g.fillRect(Math.floor(r() * 15), Math.floor(r() * 15), 1, 1); g.fillStyle = "#ffffff"; g.fillRect(Math.floor(r() * 15), Math.floor(r() * 15), 1, 1); }
+      }
+      if (kind === "sand") for (let n = 0; n < 3; n++) { const x = Math.floor(r() * 15), y = Math.floor(r() * 15); px(x, y, r() < 0.5 ? 0 : 4); } // a darker or brighter grain here and there
     } else if (kind === "stone" || kind === "dark") {
       // fitted rocks: each a lit top-left edge and a shadowed bottom-right, with cracks between
       for (let n = 0; n < 4; n++) {
@@ -4591,6 +4644,8 @@ export class Game {
         g.fillStyle = P[0] ?? base; g.fillRect(x + 1, y + hh - 1, w - 1, 1); g.fillRect(x + w - 1, y + 1, 1, hh - 1);
       }
       for (let n = 0; n < 10; n++) px(Math.floor(r() * 16), Math.floor(r() * 16), r() < 0.5 ? 1 : 3);
+      // a hairline crack running across some of the stones
+      if (r() < 0.5) { let x = Math.floor(r() * 4), y = 3 + Math.floor(r() * 10); for (let i = 0; i < 7 + Math.floor(r() * 6) && x < 16; i++) { px(x, y, 0); x++; if (r() < 0.4) y += r() < 0.5 ? -1 : 1; y = Math.max(0, Math.min(15, y)); } }
       if (kind === "dark") for (let n = 0; n < 2; n++) { g.fillStyle = "rgba(150,110,220,0.35)"; g.fillRect(Math.floor(r() * 15), Math.floor(r() * 15), 1, 1); }
     } else if (kind === "strata") {
       // layered sandstone: soft bands with a darker seam
