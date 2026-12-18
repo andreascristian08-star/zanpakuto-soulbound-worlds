@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { WH, WW, TS } from "../engine";
 
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 /** Movement is sent this often while a player moves, and at IDLE_HZ while they stand still. */
 export const SEND_HZ = 6;
 export const IDLE_HZ = 1;
@@ -103,9 +103,11 @@ export const ReqSchema = z.object({
   k: z.literal("req"), v: z.literal(PROTOCOL), from: id, rid: int.min(1), op: z.enum(["dig", "place", "open", "put", "take", "name", "summon"]),
   x: int.min(0).max(100000).optional(), y: int.min(0).max(100000).optional(), t: int.min(0).max(255).optional(), item: z.string().max(24).optional(), n: int.min(1).max(9999).optional(),
   key: z.string().max(32).optional(), name: z.string().max(24).optional(), boss: z.enum(BOSS_IDS).optional(), at: z.object({ x: big, y: big }).nullable().optional(),
+  /** Chests: the slot the items go into or come from. */
+  cell: int.min(0).max(99).optional(),
 });
 export type ReqMsg = z.infer<typeof ReqSchema>;
-const ChestBody = z.object({ name: z.string().max(24), items: z.record(z.string().max(24), int.min(0).max(1e7)) });
+const ChestBody = z.object({ name: z.string().max(24), cells: z.array(z.object({ id: z.string().max(24), n: int.min(1).max(100) }).nullable()).max(100) });
 /** The host's answer to one ask. */
 export const AckSchema = z.object({
   k: z.literal("ack"), v: z.literal(PROTOCOL), from: id, to: id, rid: int.min(1), ok: z.boolean(), why: z.string().max(200).optional(),

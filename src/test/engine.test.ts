@@ -97,7 +97,7 @@ describe("game engine", () => {
   const framesToDig = (tool: "pick" | "shovel_stone" | "pick_stone" | "pick_reishi", tile: number, max = 600) => {
     const g = arena(11);
     g.set(112, 19, tile);
-    g.hotbar[0] = tool; g.sel = 0;
+    g.bag.cells[0] = { id: tool, n: 1 }; g.bag.touch(); g.sel = 0;
     g.mouse = { x: 112 * 16 + 8, y: 19 * 16 + 8, down: true };
     let n = 0;
     while (g.get(112, 19) === tile && n < max) { g.update(1 / 60); n++; }

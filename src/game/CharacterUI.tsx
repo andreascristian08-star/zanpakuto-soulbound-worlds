@@ -2,6 +2,7 @@
 // Powers (hidden until level 20, then the transformations), Mastery (weapon proficiency); the chest storage
 // window; and the one-time reveal of what a new character's dice gave. Everything here reads the snapshot and
 // acts through the engine's own methods, which check every rule (caps, points, levels, races).
+import { HandStack, SlotGrid } from "./SlotUI";
 import { useMemo, useState } from "react";
 import type { Game, Item, Snapshot } from "./engine";
 import { ITEM_NAME, ITEM_COLOR } from "./engine";
@@ -186,40 +187,36 @@ function Mastery({ snap }: { snap: Snapshot }) {
   );
 }
 
-/** A chest's contents beside the player's. Click moves one, shift-click moves the whole stack. */
-export function ChestPanel({ snap, game }: { snap: Snapshot; game: Game }) {
+const CHEST_LOOK: Record<number, { name: string; frame: string; title: string }> = {
+  20: { name: "Wooden Chest", frame: "border-[#a8743f]", title: "text-[#e2b27a]" },
+  30: { name: "Reinforced Chest", frame: "border-[#8a929e]", title: "text-[#c9b08a]" },
+  40: { name: "Iron Chest", frame: "border-[#c3c9d4]", title: "text-[#dfe3ea]" },
+  50: { name: "Advanced Chest", frame: "border-[#5fd4ff]", title: "text-[#9fe8ff]" },
+  60: { name: "Legendary Chest", frame: "border-[#e6be50] shadow-[0_0_24px_#e6be5055]", title: "text-[#ffd86b]" },
+};
+
+/** An open chest above the player's pack. Drag, click or shift-click stacks between them. */
+export function ChestPanel({ snap, game, refresh, color }: { snap: Snapshot; game: Game; refresh: () => void; color: string }) {
   const ch = snap.chest;
   const [name, setName] = useState(ch?.name ?? "Chest");
   if (!ch) return null;
-  const mine = (Object.keys(snap.inv) as Item[]).filter((k) => snap.inv[k] > 0 && k !== "claws" && k !== "kojaku");
-  const inside = (Object.keys(ch.items) as Item[]).filter((k) => (ch.items[k] ?? 0) > 0);
-  const Row = ({ item, n, onMove }: { item: Item; n: number; onMove: (all: boolean) => void }) => (
-    <button type="button" onClick={(e) => onMove(e.shiftKey)} title="Click: move one · Shift-click: move all"
-      className="flex w-full items-center gap-2 rounded-sm border border-white/10 px-2 py-0.5 text-left text-sm hover:border-primary">
-      <Icon item={item} /><span className="min-w-0 flex-1 truncate">{ITEM_NAME[item]}</span><span className="text-white/70">{n}</span>
-    </button>
-  );
+  const look = CHEST_LOOK[ch.tier] ?? CHEST_LOOK[20]!;
+  const used = ch.cells.filter(Boolean).length;
   return (
-    <div className={`absolute left-1/2 top-20 z-20 w-[min(44rem,calc(100vw-1.5rem))] -translate-x-1/2 p-4 ${PANEL}`} role="dialog" aria-label="Chest" data-testid="chest-panel">
+    <div className={`absolute left-1/2 top-16 z-20 -translate-x-1/2 p-4 ${PANEL} ${look.frame}`} role="dialog" aria-label="Chest" data-testid="chest-panel">
       <div className="mb-2 flex items-center gap-2">
-        <input value={name} maxLength={24} onChange={(e) => setName(e.target.value)} onBlur={() => game.renameChest(name)} onKeyDown={(e) => { if (e.key === "Enter") game.renameChest(name); }}
-          aria-label="Chest name" className="w-56 rounded-sm border-2 border-white/20 bg-black/40 px-2 py-0.5 font-display text-lg outline-none focus:border-primary" />
-        <span className="text-xs text-white/50">Click moves one · Shift-click moves all</span>
-        <button type="button" className={`${BTN} ml-auto`} onClick={() => game.closeDialog()}>Close</button>
+        <input value={name} maxLength={24} onChange={(e) => setName(e.target.value)} onBlur={() => game.renameChest(name)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") game.renameChest(name); }}
+          aria-label="Chest name" className={`w-56 rounded-sm border-2 border-white/20 bg-black/40 px-2 py-0.5 font-display text-lg outline-none focus:border-primary ${look.title}`} />
+        <span className="text-xs text-white/50">{look.name} · {used}/{ch.cells.length} slots</span>
+        <button type="button" className={`${BTN} ml-auto`} onClick={() => { game.closeDialog(); refresh(); }}>Close</button>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <h3 className="mb-1 text-xs uppercase tracking-wide text-white/50">Your bag</h3>
-          <div className="max-h-[50vh] space-y-1 overflow-y-auto pr-1">{mine.map((k) => <Row key={k} item={k} n={snap.inv[k]} onMove={(all) => game.stash(k, all ? snap.inv[k] : 1)} />)}</div>
-        </div>
-        <div>
-          <h3 className="mb-1 text-xs uppercase tracking-wide text-white/50">In the chest</h3>
-          <div className="max-h-[50vh] space-y-1 overflow-y-auto pr-1">
-            {inside.length === 0 && <p className="text-sm text-white/40">Empty.</p>}
-            {inside.map((k) => <Row key={k} item={k} n={ch.items[k] ?? 0} onMove={(all) => game.unstash(k, all ? ch.items[k] ?? 0 : 1)} />)}
-          </div>
-        </div>
+      <div className="max-h-[38vh] overflow-y-auto pr-1">
+        <SlotGrid cells={ch.cells} where="chest" game={game} refresh={refresh} color={color} testid="chest-cells" />
       </div>
+      <h3 className="mb-1 mt-3 text-xs uppercase tracking-wide text-white/50">Your pack</h3>
+      <SlotGrid cells={snap.pack} where="pack" game={game} refresh={refresh} color={color} sel={snap.sel} testid="chest-pack" />
+      <p className="mt-2 text-xs text-white/45">Click or drag to move a stack · Right click takes half, or puts down one · Shift-click sends a stack across</p>
+      <HandStack hand={snap.hand} color={color} />
     </div>
   );
 }

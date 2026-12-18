@@ -1,0 +1,229 @@
+// The pack (stacks of 100, the hotbar is its first row), slot moves, chests and their tiers, and
+// race-specific crafting.
+import { describe, expect, it } from "vitest";
+import { CAT_RACE, Game, WW, chestCount, chestFrom, recipes, type SaveData } from "../game/engine";
+import { Bag, clickCell, STACK } from "../game/bag";
+import { ZANPAKUTO } from "../game/zanpakuto";
+import { buildCharacter, type Dice, type Race } from "../game/races";
+
+const fakeCanvas = () => ({ getContext: () => ({}), width: 0, height: 0, style: {} }) as unknown as HTMLCanvasElement;
+const z = ZANPAKUTO[0]!;
+const dice = { all: 0.99, hybrid: 0.99, partner: 0, trait: 0, power: 0, second: 0 } as unknown as Dice;
+const charOf = (races: Race[]) => ({ ...buildCharacter(races[0]!, dice), races, pick: races[0]! });
+const make = (...races: Race[]) => new Game(fakeCanvas(), z, 77, undefined, undefined, charOf(races));
+const reload = (g: Game) => new Game(fakeCanvas(), z, 77, JSON.parse(JSON.stringify(g.serialize())) as SaveData);
+const cellsOf = (g: Game, id: string) => g.bag.cells.filter((c) => c?.id === id);
+
+describe("the pack", () => {
+  it("stacks stop at 100, and the next one starts a new stack", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    g.give("wood", 150);
+    expect(g.inv.wood).toBe(150);
+    expect(cellsOf(g, "wood").map((c) => c!.n).sort((a, b) => b - a)).toEqual([STACK, 50]);
+    g.give("wood", 60);
+    expect(cellsOf(g, "wood").map((c) => c!.n).sort((a, b) => b - a)).toEqual([100, 100, 10]);
+    // unique things never stack
+    g.give("knife", 2);
+    expect(cellsOf(g, "knife")).toHaveLength(2);
+    expect(cellsOf(g, "knife").every((c) => c!.n === 1)).toBe(true);
+  });
+
+  it("using the last of a stack empties its cell: no icon, nothing left to use", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    g.give("stone", 1);
+    const at = g.hotbar.indexOf("stone");
+    expect(at).toBeGreaterThanOrEqual(0);
+    g.sel = at;
+    const tx = Math.floor((g.p.x + 6) / 16) + 2, ty = g.top[tx]! - 1;
+    g.mouse = { x: tx * 16 + 8 - g.cam.x, y: ty * 16 + 8 - g.cam.y, down: true };
+    g.zoom = 1;
+    for (let i = 0; i < 3; i++) g.update(1 / 60);
+    expect(g.inv.stone).toBe(0);
+    expect(g.hotbar[at]).toBeNull();
+    expect(g.snapshot().pack[at]).toBeNull();
+  });
+
+  it("the held hotbar stack is the one used up first", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    g.give("torch", 190); // 200 torches: two full stacks
+    const cells = g.bag.cells.map((c, i) => (c?.id === "torch" ? i : -1)).filter((i) => i >= 0);
+    g.sel = cells[0]!;
+    g.inv.torch -= 5;
+    expect(g.bag.cells[cells[0]!]!.n).toBe(95);
+  });
+
+  it("dragging, swapping and splitting stacks never makes or loses anything", () => {
+    const b = new Bag<string>(Array.from({ length: 6 }, () => null), (id) => (id === "sword" ? 1 : 100));
+    b.add("dirt", 80); b.add("stone", 30); b.add("sword", 1);
+    const total = () => ["dirt", "stone", "sword"].map((k) => b.count(k));
+    const before = total();
+    let hand = clickCell(b, 0, null, false); // right click: half the dirt
+    expect(hand).toEqual({ id: "dirt", n: 40 });
+    hand = clickCell(b, 4, hand, false); // right click on empty: lay down one
+    expect(b.cells[4]).toEqual({ id: "dirt", n: 1 });
+    hand = clickCell(b, 1, hand, true); // onto stone: swap
+    expect(hand).toEqual({ id: "stone", n: 30 });
+    hand = clickCell(b, 5, hand, true);
+    expect(hand).toBeNull();
+    hand = clickCell(b, 1, null, true); // pick the 39 dirt up and merge it back
+    hand = clickCell(b, 0, hand, true);
+    expect(hand).toBeNull();
+    expect(b.cells[0]).toEqual({ id: "dirt", n: 79 });
+    expect(total()).toEqual(before);
+    // a full stack cannot take more: the hand keeps the rest
+    b.add("dirt", 200);
+    const before2 = total();
+    hand = clickCell(b, 4, null, true);
+    hand = clickCell(b, 0, hand, true);
+    expect(b.cells[0]!.n).toBe(100);
+    expect(b.count("dirt") + (hand?.n ?? 0)).toBe(before2[0]);
+  });
+
+  it("moves through the game: hotbar to pack, half stacks, and the cursor always comes back", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    g.give("dirt", 64);
+    const from = g.bag.cells.findIndex((c) => c?.id === "dirt");
+    g.slotClick("pack", from, false); // half on the cursor
+    expect(g.hand).toEqual({ id: "dirt", n: 32 });
+    expect(g.inv.dirt).toBe(64); // what is held still counts
+    g.slotClick("pack", 30, true);
+    expect(g.bag.cells[30]).toEqual({ id: "dirt", n: 32 });
+    g.slotClick("pack", 0, true); // pick up the sword
+    expect(g.hand?.id).toBe("sword");
+    g.returnHand(); // closing the inventory puts it back
+    expect(g.hand).toBeNull();
+    expect(g.bag.cells.some((c) => c?.id === "sword")).toBe(true);
+    // a save made while something is on the cursor keeps it
+    g.slotClick("pack", 30, true);
+    const h = reload(g);
+    expect(h.inv.dirt).toBe(64);
+    expect(h.bag.cells.filter((c) => c?.id === "sword")).toHaveLength(1);
+  });
+
+  it("a full pack leaves things on the ground instead of losing them", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    for (let i = 0; i < 60; i++) g.give("knife", 1); // 50 cells, some already used
+    expect(g.inv.knife).toBeLessThan(60);
+    const lying = g.drops.filter((d) => d.item === "knife").reduce((a, d) => a + d.n, 0);
+    expect(g.inv.knife + lying).toBe(60);
+  });
+
+  it("older saves (item counts and a hotbar) become a pack, with everything where it was", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    const s = JSON.parse(JSON.stringify(g.serialize())) as SaveData;
+    delete s.pack;
+    s.inv = { ...s.inv, stone: 250, torch: 7, knife: 1 };
+    s.hotbar = ["sword", "pick", "stone", "knife", null, null, null, null, null, "torch"];
+    const h = new Game(fakeCanvas(), z, 77, s);
+    expect(h.inv.stone).toBe(250);
+    expect(h.hotbar[2]).toBe("stone");
+    expect(h.bag.cells[2]!.n).toBe(100);
+    expect(h.hotbar[3]).toBe("knife");
+    expect(h.hotbar[9]).toBe("torch");
+    expect(h.inv.knife).toBe(1);
+  });
+});
+
+describe("chests", () => {
+  const placeChest = (g: Game, tile: number) => {
+    const x = Math.floor((g.p.x + 6) / 16) + 1, y = g.top[x]! - 1;
+    g.set(x, y, tile);
+    return { x, y, key: `living:${y * WW + x}` };
+  };
+
+  it("five tiers: 20, 30, 40, 50 and 60 slots, each with its own recipe", () => {
+    const rs = recipes(z);
+    const sizes: number[] = [];
+    [53, 55, 56, 57, 58].forEach((t, i) => {
+      const g = new Game(fakeCanvas(), z, 77);
+      const { key } = placeChest(g, t);
+      g.openChest(key);
+      sizes.push(g.snapshot().chest!.cells.length);
+      expect(rs.find((r) => r.id === (i ? `chest${i + 1}` : "chest"))).toBeTruthy();
+    });
+    expect(sizes).toEqual([20, 30, 40, 50, 60]);
+    // each tier is made from the one before and rarer things
+    expect(rs.find((r) => r.id === "chest3")!.cost.chest2).toBe(1);
+    expect(rs.find((r) => r.id === "chest5")!.cost.hogyoku).toBe(1);
+  });
+
+  it("open with a right click (even a tap between frames, or a pixel off), close, and the contents stay", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    const { x, y, key } = placeChest(g, 53);
+    g.zoom = 1;
+    g.mouse = { x: x * 16 + 8 - g.cam.x, y: (y - 1) * 16 + 8 - g.cam.y, down: false }; // the block just above it
+    g.rightTaps = 1; // pressed and released before this frame
+    g.update(1 / 60);
+    expect(g.dialog?.kind).toBe("chest");
+    g.give("crystal", 30);
+    expect(g.stash("crystal", 30)).toBe(true);
+    g.closeDialog();
+    expect(g.dialog).toBeNull();
+    const h = reload(g);
+    expect(chestCount(h.chests[key], "crystal")).toBe(30);
+    h.openChest(key);
+    expect(h.snapshot().chest?.cells.length).toBe(20);
+  });
+
+  it("drag between pack and chest, split, shift-click, and a full chest refuses more", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    const { key } = placeChest(g, 53);
+    g.openChest(key);
+    g.give("dirt", 100); g.give("stone", 40);
+    const total = (k: "dirt" | "stone") => g.inv[k] + chestCount(g.chests[key], k);
+    const dirt = g.bag.cells.findIndex((c) => c?.id === "dirt");
+    g.slotClick("pack", dirt, false); // half
+    g.slotClick("chest", 3, true);
+    expect(g.chests[key]!.cells[3]).toEqual({ id: "dirt", n: 50 });
+    const stone = g.bag.cells.findIndex((c) => c?.id === "stone");
+    g.slotClick("pack", stone, true, true); // shift-click: straight across
+    expect(chestCount(g.chests[key], "stone")).toBe(40);
+    g.slotClick("chest", 3, true, true); // and back
+    expect(total("dirt")).toBe(100); expect(total("stone")).toBe(40);
+    // the sword never goes into a chest
+    const sword = g.bag.cells.findIndex((c) => c?.id === "sword");
+    g.slotClick("pack", sword, true); g.slotClick("chest", 0, true);
+    expect(g.chests[key]!.cells[0]?.id).not.toBe("sword");
+    g.returnHand();
+    // fill it: 20 stacks of 100, then no more fits
+    g.give("sand", 2100);
+    expect(g.stash("sand", 2000)).toBe(true);
+    expect(g.stash("sand", 1)).toBe(false);
+    expect(g.inv.sand + chestCount(g.chests[key], "sand")).toBe(2100);
+  });
+
+  it("chests saved before tiers keep everything, even more than fits", () => {
+    const c = chestFrom({ name: "Old", items: { stone: 2500, crystal: 3 } }, 20);
+    expect(chestCount(c, "stone")).toBe(2500);
+    expect(chestCount(c, "crystal")).toBe(3);
+    expect(c.cells.length).toBeGreaterThanOrEqual(26);
+  });
+});
+
+describe("race crafting", () => {
+  const cats = (races: Race[]) => new Set(recipes(z, charOf(races)).map((r) => r.cat));
+  it("each race has its own categories, and nobody else's", () => {
+    const reaper = cats(["reaper"]), hollow = cats(["hollow"]), quincy = cats(["quincy"]);
+    for (const c of reaper) if (CAT_RACE[c]) expect(CAT_RACE[c]).toBe("reaper");
+    for (const c of hollow) if (CAT_RACE[c]) expect(CAT_RACE[c]).toBe("hollow");
+    for (const c of quincy) if (CAT_RACE[c]) expect(CAT_RACE[c]).toBe("quincy");
+    expect(hollow.has("zanpakuto") || hollow.has("kido")).toBe(false);
+    expect(quincy.has("zanpakuto") || quincy.has("kido")).toBe(false);
+    for (const c of ["zanpakuto", "kido", "reaper_gear", "bankai"] as const) expect(reaper.has(c)).toBe(true);
+    for (const c of ["hollow_arts", "claws", "masks", "hollow_gear", "res"] as const) expect(hollow.has(c)).toBe(true);
+    for (const c of ["bows", "arrows", "quincy_gear", "voll"] as const) expect(quincy.has(c)).toBe(true);
+  });
+  it("a hybrid gets both races' categories", () => {
+    const both = cats(["reaper", "hollow"]);
+    for (const c of ["zanpakuto", "kido", "claws", "masks", "res"] as const) expect(both.has(c)).toBe(true);
+    expect(both.has("bows")).toBe(false);
+  });
+  it("a Hollow cannot forge a Soul Reaper recipe, even by asking the engine directly", () => {
+    const g = make("hollow");
+    const zr = recipes(z).find((r) => r.id === "edge1")!;
+    g.give("shard", 50); g.give("stone", 50);
+    g.unlocked.add("shikai");
+    g.craft(zr);
+    expect(g.unlocked.has("edge1")).toBe(false);
+  });
+});

@@ -4,7 +4,7 @@ import { LovableMark } from "@lovable.dev/cloud-auth-js/react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import type { Json } from "@/integrations/supabase/types";
-import { Game, ITEM_DESC, ITEM_NAME, STATION_NAME, TOOLS, recipes, type AbilityId, type Item, type Recipe, type RecipeCat, type SaveData, type Slot, type Snapshot, type Station } from "./engine";
+import { CAT_RACE, Game, ITEM_DESC, ITEM_NAME, STATION_NAME, TOOLS, recipes, type AbilityId, type Item, type Recipe, type RecipeCat, type SaveData, type Slot, type Snapshot, type Station } from "./engine";
 import { iconRects, type IconId } from "./icons";
 import { HAIR_COLORS, HAIR_STYLES, ROBES, SASHES, SKINS, bodyRects, defaultLook, randomLook, type Look } from "./look";
 import { ELEMENT_COLOR, ELEMENT_EFFECT, ZANPAKUTO, type Zanpakuto } from "./zanpakuto";
@@ -13,6 +13,7 @@ import { RACES, RACE_BLURB, RACE_COLOR, RACE_NAME, buildCharacter, type Characte
 import { peekDice, primaryOf, primaryOfSave, useDice } from "./roll";
 import { CharacterPanel, ChestPanel, NewCharacterReveal } from "./CharacterUI";
 import { Banner, DialogLayer, Journal, Tracker } from "./StoryUI";
+import { HandStack, SlotGrid } from "./SlotUI";
 import { BossBar } from "./BossBar";
 import { MpHud, MultiplayerMenu, mpStartSave, useMultiplayer, type MenuAction, type MpPlan } from "./MultiplayerUI";
 import { charOf, mergeSave } from "./net/saves";
@@ -31,13 +32,20 @@ const PASSIVES: { id: AbilityId; label: string }[] = [
   { id: "charm", label: "Soul Charm" }, { id: "edge1", label: "Tempered Edge I" }, { id: "edge2", label: "Tempered Edge II" }, { id: "edge3", label: "Tempered Edge III" },
   { id: "edge4", label: "Spirit King's Edge" }, { id: "royal", label: "Royal Guard Shihakusho" },
 ];
+/** Crafting tabs: everyone's first, then each race's own. Only tabs this character has recipes in are shown. */
 const TABS: { id: RecipeCat | "all"; label: string }[] = [
-  { id: "all", label: "All" }, { id: "basics", label: "Basics" }, { id: "tools", label: "Tools" }, { id: "blocks", label: "Blocks" }, { id: "furniture", label: "Doors & furniture" }, { id: "gear", label: "Gear" }, { id: "kido", label: "Kido" }, { id: "zanpakuto", label: "Zanpakuto" }, { id: "realms", label: "Realms & bosses" },
+  { id: "all", label: "All" }, { id: "basics", label: "Basics" }, { id: "tools", label: "Tools" }, { id: "blocks", label: "Blocks" }, { id: "furniture", label: "Doors, chests & furniture" },
+  { id: "weapons", label: "Weapons" }, { id: "gear", label: "Gear" },
+  { id: "zanpakuto", label: "Zanpakuto & Shikai" }, { id: "kido", label: "Kido" }, { id: "reaper_gear", label: "Shihakusho & armour" }, { id: "bankai", label: "Bankai" },
+  { id: "hollow_arts", label: "Hollow arts" }, { id: "claws", label: "Claws" }, { id: "masks", label: "Masks" }, { id: "hollow_gear", label: "Hierro & armour" }, { id: "res", label: "Evolution & Resurrección" },
+  { id: "bows", label: "Bows & blades" }, { id: "arrows", label: "Arrows & reishi" }, { id: "quincy_gear", label: "Quincy arts & armour" }, { id: "voll", label: "Vollständig & Schrift" },
+  { id: "realms", label: "Realms & bosses" },
 ];
+const TAB_STYLE: Record<Race, string> = { reaper: "border-[#e8e8ee] text-[#e8e8ee]", hollow: "border-[#ff5468] text-[#ff9aa6]", quincy: "border-[#5fd4ff] text-[#bfefff]" };
+
 const slotName = (s: Slot) => (s === "sword" ? "Zanpakuto" : s === "pick" ? "Soul Pick" : ITEM_NAME[s]);
-const countable = (s: Slot): s is Item => s !== "sword" && s !== "pick" && !TOOLS[s];
 const STATION_MARK: Record<Station, string> = { bench: "🛠", furnace: "🔥", shrine: "⛩", altar: "◈" };
-const recipeIcon = (r: Recipe): IconId => (r.item ? r.item.item : r.cat === "zanpakuto" ? "sword" : r.cat === "kido" ? "scroll" : "robe");
+const recipeIcon = (r: Recipe): IconId => (r.item ? r.item.item : r.cat === "zanpakuto" || r.cat === "bankai" ? "sword" : r.cat === "kido" || r.cat === "hollow_arts" || r.cat === "arrows" ? "scroll" : r.cat === "masks" ? "mask" : r.cat === "claws" ? "claws" : r.cat === "bows" || r.cat === "voll" ? "kojaku" : "robe");
 const BTN = "rounded-sm border-2 border-white/30 bg-black/60 px-3 py-1 text-sm hover:border-primary";
 
 function ItemIcon({ slot, color, dim, size = 30 }: { slot: IconId; color: string; dim?: boolean; size?: number }) {
@@ -311,9 +319,16 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
   const saving = useRef(false);
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [open, setOpen] = useState(false);
-  const [held, setHeld] = useState<Slot | null>(null);
+  const refresh = () => { const gg = gameRef.current; if (gg) setSnap(gg.snapshot()); };
   const [saveMsg, setSaveMsg] = useState(userId ? "" : "Not signed in — this world won't be saved");
-  const recs = useMemo(() => recipes(z), [z]);
+  const charKey = snap ? `${snap.char.pick}:${snap.char.races.join(",")}` : "";
+  // each race has its own recipes: built from this character, never from a default one
+  const recs = useMemo(() => recipes(z, gameRef.current?.char), [z, charKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tabs = TABS.filter((t) => t.id === "all" || recs.some((r) => r.cat === t.id));
+  const tabCls = (id: RecipeCat | "all", on: boolean) => {
+    const race = id !== "all" ? CAT_RACE[id] : undefined;
+    return on ? `border-primary text-white` : race ? `${TAB_STYLE[race]} opacity-70 hover:opacity-100` : "border-white/20 text-white/60 hover:text-white";
+  };
   const [tab, setTab] = useState<RecipeCat | "all">("all");
   const [onlyReady, setOnlyReady] = useState(false);
   const [book, setBook] = useState(false);
@@ -385,7 +400,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
     const first = setTimeout(() => { if (!mpPlan) void saveRef.current(); }, 3000);
     const kd = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if (k === "escape") { setOpen(false); setHeld(null); setBook(false); setJournal(false); setPlayers(false); setCharOpen(false); g.closeDialog(); return; }
+      if (k === "escape") { setOpen(false); g.returnHand(); setBook(false); setJournal(false); setPlayers(false); setCharOpen(false); g.closeDialog(); return; }
       if (e.target instanceof HTMLInputElement) return;
       if (g.dialog) return; // a conversation is open: the buttons on screen drive it
       if (k === "t") { setOpen(false); setBook(false); setJournal(false); g.interact(); return; }
@@ -394,7 +409,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
       if (k === "p" && mpPlan) { setPlayers((o) => !o); return; }
       if (k === " ") e.preventDefault();
       if (k === "b") { setBook((o) => !o); return; }
-      if (k === "e") { setOpen((o) => !o); setHeld(null); return; }
+      if (k === "e") { setOpen((o) => !o); g.returnHand(); return; }
       if (k === "m") { g.sfx.muted = !g.sfx.muted; return; }
       if (k.length === 1 && k >= "0" && k <= "9") g.sel = k === "0" ? 9 : Number(k) - 1;
       if (k === "q") g.cast("q");
@@ -413,8 +428,17 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
     const ku = (e: KeyboardEvent) => g.keys.delete(e.key.toLowerCase());
     const mm = (e: MouseEvent) => { g.mouse.x = e.clientX; g.mouse.y = e.clientY; };
     // left button attacks and uses; right button aims a bow, or opens the chest under the cursor
-    const md = (e: MouseEvent) => { if (e.target !== canvas) return; mm(e); if (e.button === 2) g.mouse.right = true; else if (e.button === 0) g.mouse.down = true; };
-    const mu = (e: MouseEvent) => { if (e.button === 2) g.mouse.right = false; else if (e.button === 0) g.mouse.down = false; };
+    // a very quick tap (trackpads) can go down and up between two frames: keep it down for at least two frames
+    const downAt = { l: 0, r: 0 };
+    const md = (e: MouseEvent) => {
+      if (e.target !== canvas) return; mm(e);
+      if (e.button === 2) { g.mouse.right = true; g.rightTaps++; downAt.r = performance.now(); } else if (e.button === 0) { g.mouse.down = true; downAt.l = performance.now(); }
+    };
+    const mu = (e: MouseEvent) => {
+      const k = e.button === 2 ? "r" : "l", left = Math.max(0, 40 - (performance.now() - downAt[k]));
+      const up = () => { if (e.button === 2) g.mouse.right = false; else if (e.button === 0) g.mouse.down = false; };
+      if (left > 0) setTimeout(up, left); else up();
+    };
     const wh = (e: WheelEvent) => { if (e.target !== canvas) return; e.preventDefault(); const n = g.hotbar.length; g.sel = (g.sel + (e.deltaY > 0 ? 1 : -1) + n) % n; };
     const blur = () => { g.keys.clear(); g.mouse.down = false; g.mouse.right = false; };
     window.addEventListener("resize", onResize);
@@ -437,12 +461,8 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
   const g = gameRef.current;
   const col = ELEMENT_COLOR[z.element];
   const swordCol = snap?.unlocked.includes("shikai") ? col : "#d8dde6";
-  const owned: Slot[] = snap ? ["sword", "pick", ...(Object.keys(snap.inv) as Item[]).filter((k) => snap.inv[k] > 0)] : [];
-  const cells: (Slot | null)[] = Array.from({ length: Math.max(20, Math.ceil(owned.length / 5) * 5) }, (_, i) => owned[i] ?? null);
-  const clickHotbar = (i: number) => {
-    if (!g) return;
-    if (open && held) { g.assign(i, held); setHeld(null); } else g.sel = i;
-  };
+  const blade = snap?.revealed ? z.blade : "Zanpakuto";
+  const clickHotbar = (i: number) => { if (g) { g.sel = i; refresh(); } };
   const quit = async () => { if (mpPlan) { await mp.leave(); return; } await save(); onQuit(); };
   const ready = snap ? recs.filter((r) => r.ability && info(r, snap).have).length : 0;
   const stationLabel = (r: Recipe) => (r.station ? `${STATION_MARK[r.station]} ${STATION_NAME[r.station]}` : "By hand");
@@ -470,20 +490,20 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
         <>
           {/* hotbar */}
           <div className="absolute left-3 top-3 flex gap-1" data-testid="hotbar">
-            {snap.hotbar.map((s, i) => {
-              const count = !s || !countable(s) ? null : snap.inv[s];
+            {snap.pack.slice(0, 10).map((c, i) => {
+              const s = c?.id ?? null;
               return (
                 <button key={i} onClick={() => clickHotbar(i)} title={s ? slotName(s) : "Empty"} aria-label={`Hotbar slot ${i === 9 ? 0 : i + 1}: ${s ? slotName(s) : "empty"}`}
-                  className={`relative flex h-12 w-12 flex-col items-center justify-center rounded-sm border-2 bg-black/60 text-[10px] leading-tight ${snap.sel === i ? "border-primary" : open && held ? "border-white/70" : "border-white/25"}`}>
+                  className={`relative flex h-12 w-12 flex-col items-center justify-center rounded-sm border-2 bg-black/60 text-[10px] leading-tight ${snap.sel === i ? "border-primary" : "border-white/25"}`}>
                   <span className="absolute left-1 top-0 text-[10px] text-white/60">{i === 9 ? 0 : i + 1}</span>
-                  {s && <ItemIcon slot={s} color={swordCol} dim={count === 0} />}
-                  {count !== null && <span className="absolute bottom-0 right-1 text-xs">{count}</span>}
+                  {s && <ItemIcon slot={s} color={swordCol} />}
+                  {c && c.n > 1 && <span className="absolute bottom-0 right-1 text-xs">{c.n}</span>}
                 </button>
               );
             })}
           </div>
           <div className="absolute left-3 top-16 text-sm text-white/80">
-            {open && held ? `Click a hotbar slot to put ${slotName(held)} there` : (() => { const s = snap.hotbar[snap.sel]; return s ? slotName(s) : ""; })()}
+            {(() => { const s = snap.hotbar[snap.sel]; return s ? (s === "sword" ? blade : slotName(s)) : ""; })()}
           </div>
           {/* bars */}
           <div className="absolute right-3 top-3 w-64 space-y-1 text-right text-sm">
@@ -538,7 +558,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
           <div className="absolute bottom-3 right-3 flex flex-col items-end gap-1">
             {saveMsg && <span className="text-xs text-white/60">{saveMsg}</span>}
             <div className="flex gap-2">
-              <button onClick={() => { setOpen((o) => !o); setHeld(null); }} className={BTN}>Inventory (E){ready > 0 ? ` · ${ready} to forge` : ""}</button>
+              <button onClick={() => { setOpen((o) => !o); g?.returnHand(); }} className={BTN}>Inventory (E){ready > 0 ? ` · ${ready} to forge` : ""}</button>
               <button onClick={() => setBook((o) => !o)} className={BTN}>Recipe book (B)</button>
               <button onClick={() => setCharOpen((o) => !o)} className={BTN} data-testid="character-button">Character (K){snap.points + snap.skillPoints > 0 ? ` · ${snap.points + snap.skillPoints} to spend` : ""}</button>
               <button onClick={() => setJournal((o) => !o)} className={BTN}>Journal (J)</button>
@@ -552,18 +572,15 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
             <div className="absolute left-3 top-24 flex max-h-[72vh] w-[min(52rem,calc(100vw-1.5rem))] gap-3 rounded-sm border-2 border-white/25 bg-black/85 p-3" data-testid="inventory">
               <div className="w-[17.5rem] shrink-0 overflow-y-auto">
                 <h2 className="mb-2 font-display text-xl">Inventory</h2>
-                <div className="grid grid-cols-5 gap-1">
-                  {cells.map((s, i) => (
-                    <button key={i} disabled={!s} onClick={() => setHeld((h) => (h === s ? null : s))} title={s ? slotName(s) : undefined} aria-label={s ? slotName(s) : "Empty slot"}
-                      className={`relative flex h-12 w-12 items-center justify-center rounded-sm border-2 bg-white/5 ${s && held === s ? "border-primary" : "border-white/15"} ${s ? "hover:border-white/60" : ""}`}>
-                      {s && <ItemIcon slot={s} color={swordCol} />}
-                      {s && countable(s) && <span className="absolute bottom-0 right-1 text-xs">{snap.inv[s]}</span>}
-                    </button>
-                  ))}
-                </div>
-                <div className="mt-2 min-h-16 rounded-sm border border-white/15 p-2 text-xs">
-                  {held ? (<><div className="text-sm" style={{ color: held === "sword" ? col : undefined }}>{held === "sword" ? (snap.revealed ? z.blade : "Zanpakuto") : slotName(held)}</div><div className="text-white/70">{ITEM_DESC[held]}</div><div className="mt-1 text-primary">Click a hotbar slot above to carry it there.</div></>)
-                    : <span className="text-white/50">Click an item to see what it does and put it on your hotbar.</span>}
+                {g && <>
+                  <SlotGrid cells={snap.pack} where="pack" start={0} count={10} cols={5} game={g} refresh={refresh} sel={snap.sel} color={swordCol} blade={blade} testid="pack-hotbar" />
+                  <div className="my-1.5 border-t border-white/15" />
+                  <SlotGrid cells={snap.pack} where="pack" start={10} cols={5} game={g} refresh={refresh} color={swordCol} blade={blade} testid="pack" />
+                  <HandStack hand={snap.hand} color={swordCol} />
+                </>}
+                <div className="mt-2 rounded-sm border border-white/15 p-2 text-xs text-white/55">
+                  {snap.hand ? <><span className="text-sm text-white">{snap.hand.id === "sword" ? blade : slotName(snap.hand.id)}</span><span className="block">{ITEM_DESC[snap.hand.id]}</span></>
+                    : "Drag or click a stack to move it. Right click takes half (or puts down one). Shift-click moves between the hotbar and the pack. Most stacks hold 100."}
                 </div>
                 <h3 className="mt-3 font-display text-lg">Powers</h3>
                 <ul className="mt-1 space-y-0.5 text-xs">
@@ -580,9 +597,9 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
                   </span>
                 </div>
                 <div className="mb-2 flex flex-wrap items-center gap-1 text-xs">
-                  {TABS.map((t) => (
+                  {tabs.map((t) => (
                     <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-pressed={tab === t.id}
-                      className={`rounded-sm border px-2 py-0.5 ${tab === t.id ? "border-primary text-white" : "border-white/20 text-white/60 hover:text-white"}`}>{t.label}</button>
+                      className={`rounded-sm border px-2 py-0.5 ${tabCls(t.id, tab === t.id)}`}>{t.label}</button>
                   ))}
                   <button type="button" onClick={() => setOnlyReady((v) => !v)} aria-pressed={onlyReady}
                     className={`ml-auto rounded-sm border px-2 py-0.5 ${onlyReady ? "border-primary text-white" : "border-white/20 text-white/60 hover:text-white"}`}>Can make now</button>
@@ -621,9 +638,9 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
                 <button type="button" onClick={() => setBook(false)} className={BTN}>Close</button>
               </div>
               <div className="mb-2 flex flex-wrap gap-1 text-xs">
-                {TABS.map((t) => (
+                {tabs.map((t) => (
                   <button key={t.id} type="button" onClick={() => setBookTab(t.id)} aria-pressed={bookTab === t.id}
-                    className={`rounded-sm border px-2 py-0.5 ${bookTab === t.id ? "border-primary text-white" : "border-white/20 text-white/60 hover:text-white"}`}>{t.label}</button>
+                    className={`rounded-sm border px-2 py-0.5 ${tabCls(t.id, bookTab === t.id)}`}>{t.label}</button>
                 ))}
               </div>
               <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_19rem] gap-3">
@@ -684,7 +701,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
           )}
           {journal && !snap.dialog && <Journal snap={snap} onClose={() => setJournal(false)} />}
           {g && snap.dialog?.kind !== "chest" && <DialogLayer snap={snap} game={g} />}
-          {g && snap.chest && <ChestPanel snap={snap} game={g} />}
+          {g && snap.chest && <ChestPanel key={snap.chest.key} snap={snap} game={g} refresh={refresh} color={swordCol} />}
           {g && charOpen && <CharacterPanel snap={snap} game={g} onClose={() => setCharOpen(false)} />}
           {reveal && <NewCharacterReveal snap={snap} onClose={() => setReveal(false)} />}
         </>

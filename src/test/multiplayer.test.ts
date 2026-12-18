@@ -1,7 +1,7 @@
 // Two (or more) independent game clients in one shared world, connected through the same session code the
 // browser uses, over an in-memory network with a controllable clock, latency, loss, duplicates and drops.
 import { describe, expect, it } from "vitest";
-import { Game, WW } from "../game/engine";
+import { Game, WW, chestCount, chestFrom } from "../game/engine";
 import { BOSSES } from "../game/story";
 import { xpNeed } from "../game/rpg";
 import { MemoryHub, type MemoryTransport } from "../game/net/transport";
@@ -533,27 +533,27 @@ describe("multiplayer: shared combat and world changes", () => {
     const x = Math.floor((w.host.g.p.x + 6) / 16) + 1, y = w.host.g.top[x]! - 1;
     w.host.g.set(x, y, 53); // a chest box
     const key = `living:${y * WW + x}`;
-    w.host.g.chests[key] = { name: "Loot", items: { core: 1, crystal: 5 } };
+    w.host.g.chests[key] = chestFrom({ name: "Loot", items: { core: 1, crystal: 5 } }, 20); // a chest saved the old way
     w.run(300);
     bea.g.net!.chestOpen(key); cal.g.net!.chestOpen(key);
     w.run(300);
     expect(bea.g.dialog?.id).toBe(key);
-    expect(bea.g.chests[key]?.items.core).toBe(1);
+    expect(chestCount(bea.g.chests[key], "core")).toBe(1);
     bea.g.unstash("core", 1); cal.g.unstash("core", 1);
     w.run(500);
     expect(bea.g.inv.core + cal.g.inv.core).toBe(1);
-    expect(w.host.g.chests[key]?.items.core ?? 0).toBe(0);
+    expect(chestCount(w.host.g.chests[key], "core")).toBe(0);
     // putting in and taking out keeps the count, even when messages are lost and repeated
     w.hub.loss = 0.3; w.hub.dup = 0.3;
     bea.g.give("shard", 10);
-    const total = () => bea.g.inv.shard + (w.host.g.chests[key]?.items.shard ?? 0);
+    const total = () => bea.g.inv.shard + (chestCount(w.host.g.chests[key], "shard"));
     bea.g.stash("shard", 6);
     w.run(12000);
     expect(total()).toBe(10);
     bea.g.unstash("shard", 4);
     w.run(12000); // at 30% loss each way an answer can take a few tries
     expect(total()).toBe(10);
-    expect(cal.g.chests[key]?.items.shard).toBe(w.host.g.chests[key]?.items.shard); // Cal sees the change too
+    expect(chestCount(cal.g.chests[key], "shard")).toBe(chestCount(w.host.g.chests[key], "shard")); // Cal sees the change too
   });
 
   it("a guest can call a boss: the host spawns it near her, its life grows with the party, and the item is spent once", () => {

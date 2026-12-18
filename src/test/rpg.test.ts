@@ -1,7 +1,7 @@
 // The systems from the major update: tablets, races and rare rolls, hidden powers, transformations, attributes,
 // skills, the Quincy bow, dodging and chests. Each test drives the real engine, headless.
 import { describe, expect, it } from "vitest";
-import { Game, type Item } from "../game/engine";
+import { Game, chestCount, type Item } from "../game/engine";
 import { buildCharacter, localDice, ALL_ODDS, HYBRID_ODDS, type Dice } from "../game/races";
 import { primaryOf } from "../game/roll";
 import { ATTR_CAP, xpNeed } from "../game/rpg";
@@ -176,14 +176,14 @@ describe("chests", () => {
     g.give("crystal", 10);
     const key = "living:12345";
     g.openChest(key);
-    const total = () => g.inv.crystal + (g.chests[key]?.items.crystal ?? 0);
+    const total = () => g.inv.crystal + chestCount(g.chests[key], "crystal");
     expect(g.stash("crystal", 7)).toBe(true); expect(total()).toBe(10);
     expect(g.stash("crystal", 50)).toBe(false); expect(total()).toBe(10);
     expect(g.unstash("crystal", 3)).toBe(true); expect(total()).toBe(10);
     expect(g.unstash("crystal", 99)).toBe(false); expect(total()).toBe(10);
     g.renameChest("  Loot  ");
     expect(g.chests[key]?.name).toBe("Loot");
-    expect(g.snapshot().chest?.items.crystal).toBe(4);
+    expect(g.snapshot().chest?.cells.find((c) => c?.id === "crystal")?.n).toBe(4);
     const items: Item[] = ["crystal"]; expect(items).toBeTruthy();
   });
 });

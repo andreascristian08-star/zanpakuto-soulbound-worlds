@@ -157,6 +157,28 @@ const BUILD: Record<IconId, () => Rect[]> = {
   chest: () => art([
     "..oooooooooooo..", ".oWWWWWWWWWWWWo.", ".oWwwwwwwwwwwWo.", ".oWWWWWWWWWWWWo.", ".oooooookkooooo.", ".oWWWWWokkoWWWo.", ".oWwwwwwkkwwwWo.", ".oWwwwwwwwwwwWo.", ".oWWWWWWWWWWWWo.", ".oooooooooooooo.",
   ], { ...WOOD, k: "#e6be50" }, 6),
+  // reinforced: darker oak with iron bands and corner rivets
+  chest2: () => art([
+    "..oooooooooooo..", ".oWiWWWWWWWWiWo.", ".oiwwwwwwwwwwio.", ".oWiWWWWWWWWiWo.", ".oooooookkooooo.", ".oWiWWWokkoWiWo.", ".oiwwwwwkkwwwio.", ".oWiwwwwwwwwiWo.", ".oriWWWWWWWWiro.", ".oooooooooooooo.",
+  ], { W: "#7a5230", w: "#5a3a20", i: "#8a929e", r: "#c3c9d4", k: "#c3c9d4" }, 6),
+  // iron: riveted grey plates and a heavy lock
+  chest3: () => art([
+    ".oooooooooooooo.", "oMMMMMMMMMMMMMMo", "oMrmmmmmmmmmmrMo", "oMMMMMMMMMMMMMMo", "oooooookkkoooooo", "oMMMMMokKkoMMMMo", "oMrmmmmkkkmmmrMo", "oMmmmmmmmmmmmmMo", "oMrMMMMMMMMMMrMo", "oooooooooooooooo",
+  ], { M: "#a9b1bd", m: "#7b8390", r: "#e8ecf2", k: "#3a3d46", K: "#e6be50" }, 5),
+  // advanced: deep blue steel with glowing reishi seams
+  chest4: () => art([
+    ".oooooooooooooo.", "oBBBBBBBBBBBBBBo", "oBccccccccccccBo", "oBbbbbbbbbbbbbBo", "oooooooCCooooooo", "oBBBBBBoCCoBBBBo", "oBbbbbbbCCbbbbBo", "oBccccccccccccBo", "oBbbbbbbbbbbbbBo", "oooooooooooooooo",
+  ], { B: "#3a6f8f", b: "#24495e", c: "#5fd4ff", C: "#bff4ff" }, 5),
+  // legendary: gold trim, crimson lid, a hogyoku in the lock, little crown on top
+  chest5: () => art([
+    "......oGGo......", ".....oGooGo.....", ".oooooooooooooo.", "oGGGGGGGGGGGGGGo", "oGRRRRRRRRRRRRGo", "oGRrrrrrrrrrrRGo", "ooooooGHHGoooooo", "oGRRRRGHHGRRRRGo", "oGRrrrrGGrrrrRGo", "oGRRRRRRRRRRRRGo", "oGGGGGGGGGGGGGGo", "oooooooooooooooo",
+  ], { G: "#e6be50", R: "#8a1f2e", r: "#5e1420", H: "#7b5cff" }, 3),
+  essence: () => art([
+    "......oooo......", "....ooRRRRoo....", "...oRRrrrrRRo...", "..oRrrWWWWrrRo..", "..oRrWoWWoWrRo..", "..oRrWWWWWWrRo..", "..oRrWoooWWrRo..", "...oRrrrrrrRo...", "....ooRRRRoo....", "......oooo......",
+  ], { R: "#c8102e", r: "#5e0a18", W: "#f5f5f5" }, 3),
+  ginto: () => art([
+    "......oo........", ".....oSSo.......", ".....oLSo.......", ".....oLSo.......", ".....oLSo.......", ".....oLSo.......", ".....oLSo.......", ".....oLSo.......", ".....oBBo.......", ".....oBBo.......", "......oo........",
+  ], { S: "#c3c9d4", L: "#e6fbff", B: "#5fd4ff" }, 2),
   beacon: () => [...gem("#ff7ad9"), [7, 14, 2, 2, "#3a1010"]], lure: () => lump("#ff5d8f"), respec: () => gem("#9fe8ff"),
   dirt: () => block("#6b4428", "plain"), stone: () => block("#6c6f78", "plain"), wood: () => block("#6f4a2c", "bark"), planks: () => block("#a8743f", "plank"),
   sand: () => block("#e6e2d6", "smooth"), snow: () => block("#eef4fa", "smooth"), sekki: () => block("#24222c", "metal"), brick: () => block("#8b8f9a", "brick"),

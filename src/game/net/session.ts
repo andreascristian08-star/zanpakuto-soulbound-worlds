@@ -8,7 +8,7 @@
 // Block changes are numbered on the host (tileSeq). A guest knows which number its copy of the world is at,
 // so after a dropped message or a reconnect it asks for exactly what it missed; if the host no longer has it,
 // the guest reloads the saved world instead. The save stores tileSeq, so this holds across sessions too.
-import { ITEMS, type Game, type HostResult, type Item, type NetHooks, type Remote } from "../engine";
+import { ITEMS, chestFrom, type Chest, type Game, type HostResult, type Item, type NetHooks, type Remote } from "../engine";
 import type { Realm } from "../story";
 import { Interpolator } from "./interp";
 import {
@@ -131,7 +131,7 @@ export class MpSession {
       g.onStrike = (to, dmg, fx, tick) => this.send({ k: "hurt", v: PROTOCOL, from: this.sid, to, dmg: Math.max(0, Math.min(1e4, dmg)), fx, tick });
       g.onDeath = (e) => this.onDeath(e);
       g.bossShare = (e) => this.bossSplit(e).host;
-      g.onChest = (key, c) => this.send({ k: "chest", v: PROTOCOL, from: this.sid, key, chest: { name: c.name, items: cleanItems(c.items) } });
+      g.onChest = (key, c) => this.send({ k: "chest", v: PROTOCOL, from: this.sid, key, chest: cleanChest(c) });
     }
   }
 
@@ -297,7 +297,7 @@ export class MpSession {
       case "kill": return this.onKill(m);
       case "req": return this.onReq(m);
       case "ack": { if (m.to !== this.sid || !this.fromHost(m.from)) return; const a = this.asks.get(m.rid); if (a) { this.asks.delete(m.rid); a.done(m); } return; }
-      case "chest": if (this.role === "guest" && this.fromHost(m.from)) this.g.chests[m.key] = { name: m.chest.name, items: cleanItems(m.chest.items) }; return;
+      case "chest": if (this.role === "guest" && this.fromHost(m.from)) this.g.chests[m.key] = chestFrom(m.chest, 0); return;
     }
   }
 
@@ -456,14 +456,14 @@ export class MpSession {
     else if (m.op === "dig" && m.x !== undefined && m.y !== undefined && m.t !== undefined) r = g.hostDig(m.x, m.y, m.t, who);
     else if (m.op === "place" && m.x !== undefined && m.y !== undefined && item) r = g.hostPlace(m.x, m.y, item, who);
     else if (m.op === "open" && m.key) { const c = g.hostChest(m.key); r = c ? { ok: true, chest: JSON.parse(JSON.stringify(c)) } : { ok: false, why: "That chest is gone." }; }
-    else if (m.op === "put" && m.key && item && m.n) r = g.hostChestPut(m.key, item, m.n);
-    else if (m.op === "take" && m.key && item && m.n) r = g.hostChestTake(m.key, item, m.n);
+    else if (m.op === "put" && m.key && item && m.n) r = g.hostChestPut(m.key, item, m.n, m.cell);
+    else if (m.op === "take" && m.key && item && m.n) r = g.hostChestTake(m.key, item, m.n, m.cell);
     else if (m.op === "name" && m.key && m.name !== undefined) { const c = g.hostChest(m.key); if (c) { c.name = m.name.trim().slice(0, 24) || "Chest"; g.onChest?.(m.key, c); } r = { ok: !!c }; }
     else if (m.op === "summon" && m.boss) r = g.hostSummon(m.boss, who, m.at ?? null);
     else r = { ok: false, why: "Not understood." };
     const ack: AckMsg = {
       k: "ack", v: PROTOCOL, from: this.sid, to: m.from, rid: m.rid, ok: r.ok, ...(r.why ? { why: r.why } : {}), ...(r.drops ? { drops: r.drops.filter(([, n]) => n > 0) } : {}),
-      ...(r.heart ? { heart: true } : {}), ...(r.chest ? { chest: { name: r.chest.name, items: cleanItems(r.chest.items) } } : {}), ...(m.key ? { key: m.key } : {}),
+      ...(r.heart ? { heart: true } : {}), ...(r.chest ? { chest: cleanChest(r.chest) } : {}), ...(m.key ? { key: m.key } : {}),
     };
     mine.set(m.rid, ack);
     if (mine.size > 200) mine.delete(mine.keys().next().value as number);
@@ -519,7 +519,7 @@ export class MpSession {
   /** What a guest's game calls instead of changing the world itself. Items move only when the host says yes. */
   private hooks(): NetHooks {
     const g = this.g, no = (a: AckMsg) => { if (a.why) g.say(a.why); };
-    const setChest = (a: AckMsg) => { if (a.key && a.chest) g.chests[a.key] = { name: a.chest.name, items: cleanItems(a.chest.items) }; };
+    const setChest = (a: AckMsg) => { if (a.key && a.chest) g.chests[a.key] = chestFrom(a.chest, 0); };
     return {
       dig: (x, y, t) => this.ask({ op: "dig", x, y, t }, (a) => {
         g.asked.delete(`${x},${y}`);
@@ -529,8 +529,8 @@ export class MpSession {
       }),
       place: (x, y, item) => this.ask({ op: "place", x, y, item }, (a) => { g.asked.delete(`${x},${y}`); if (a.ok) g.placed(x, y, item); else no(a); }),
       chestOpen: (key) => this.ask({ op: "open", key }, (a) => { if (!a.ok) return no(a); setChest(a); g.showChest(key); }),
-      chestPut: (key, item, n) => this.ask({ op: "put", key, item, n }, (a) => { if (a.ok) setChest(a); else { g.give(item, n); no(a); } }),
-      chestTake: (key, item, n) => this.ask({ op: "take", key, item, n }, (a) => { setChest(a); if (a.ok) g.give(item, n); else no(a); }),
+      chestPut: (key, item, n, cell) => this.ask({ op: "put", key, item, n, ...(cell !== undefined ? { cell } : {}) }, (a) => { setChest(a); if (!a.ok) { g.give(item, n); no(a); } }),
+      chestTake: (key, item, n, cell) => this.ask({ op: "take", key, item, n, ...(cell !== undefined ? { cell } : {}) }, (a) => { setChest(a); if (a.ok) g.give(item, n); else no(a); }),
       chestName: (key, name) => this.ask({ op: "name", key, name }, () => undefined),
       summon: (boss, item, at) => this.ask({ op: "summon", boss, at }, (a) => {
         if (!a.ok) return no(a);
@@ -627,9 +627,7 @@ export class MpSession {
   }
 }
 
-/** Item counts as numbers, nothing else, nothing negative. */
-function cleanItems(items: Partial<Record<string, number>>): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const [k, n] of Object.entries(items)) if ((ITEMS as readonly string[]).includes(k) && typeof n === "number" && n > 0) out[k] = Math.floor(n);
-  return out;
+/** A chest for the wire: known items only, whole positive counts. */
+function cleanChest(c: Chest) {
+  return { name: c.name.slice(0, 24), cells: c.cells.slice(0, 100).map((q) => (q && (ITEMS as readonly string[]).includes(q.id) && q.n > 0 ? { id: q.id, n: Math.min(100, Math.floor(q.n)) } : null)) };
 }

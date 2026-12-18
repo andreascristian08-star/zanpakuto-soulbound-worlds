@@ -10,7 +10,7 @@ import type { Realm } from "../story";
 /** What mp_worlds.data holds. */
 export interface WorldDoc { save: SaveData; tileSeq: number }
 
-type PlayerPart = Pick<SaveData, "hp" | "rei" | "maxHp" | "inv" | "hotbar" | "unlocked" | "story" | "rpg" | "known" | "stam" | "arrow">;
+type PlayerPart = Pick<SaveData, "hp" | "rei" | "maxHp" | "inv" | "hotbar" | "pack" | "unlocked" | "story" | "rpg" | "known" | "stam" | "arrow">;
 /** What mp_characters.data holds: one player's own progress in one shared world. */
 export interface CharSave {
   v: 1; wielder: string; look: Look; char: Character; player: PlayerPart;
@@ -22,7 +22,7 @@ export function charOf(g: Game): CharSave {
   const s = g.serialize();
   return {
     v: 1, wielder: s.wielder, look: s.look ?? g.look, char: s.char ?? g.char,
-    player: defined({ hp: s.hp, rei: s.rei, maxHp: s.maxHp, inv: s.inv, hotbar: s.hotbar, unlocked: s.unlocked, story: s.story, rpg: s.rpg, known: s.known, stam: s.stam, arrow: s.arrow }) as PlayerPart,
+    player: defined({ hp: s.hp, rei: s.rei, maxHp: s.maxHp, inv: s.inv, hotbar: s.hotbar, pack: s.pack, unlocked: s.unlocked, story: s.story, rpg: s.rpg, known: s.known, stam: s.stam, arrow: s.arrow }) as PlayerPart,
     realm: s.realm ?? "living", x: s.x, y: s.y, at: s.at ?? {},
   };
 }
@@ -32,7 +32,9 @@ export function worldOf(g: Game, tileSeq: number): WorldDoc { return { save: g.s
 
 /** One save the engine can load: the shared world, with this player's own character in it. */
 export function mergeSave(world: SaveData, c: CharSave): SaveData {
-  return { ...world, ...c.player, wielder: c.wielder, look: c.look, char: c.char, realm: c.realm, x: c.x, y: c.y, at: { ...c.at } };
+  // the host's pack is never this player's: a character saved before packs existed rebuilds its own from inv + hotbar
+  const { pack: _hostPack, ...rest } = world;
+  return { ...rest, ...c.player, wielder: c.wielder, look: c.look, char: c.char, realm: c.realm, x: c.x, y: c.y, at: { ...c.at } };
 }
 
 /** Drop fields that are undefined, so optional fields stay absent rather than present-but-empty. */
@@ -52,6 +54,6 @@ export function asCharSave(v: unknown): CharSave | null {
   if (!isObj(v) || v["v"] !== 1 || typeof v["wielder"] !== "string" || !isObj(v["look"]) || !isObj(v["char"]) || !isNum(v["x"]) || !isNum(v["y"])) return null;
   if (!["living", "hueco", "soul"].includes(v["realm"] as string)) return null;
   const p = v["player"];
-  if (!isObj(p) || !isObj(p["inv"]) || !Array.isArray(p["hotbar"]) || !Array.isArray(p["unlocked"]) || !isNum(p["hp"]) || !isNum(p["maxHp"])) return null;
+  if (!isObj(p) || !isObj(p["inv"]) || !Array.isArray(p["hotbar"]) || !Array.isArray(p["unlocked"]) || (p["pack"] !== undefined && !Array.isArray(p["pack"])) || !isNum(p["hp"]) || !isNum(p["maxHp"])) return null;
   return v as unknown as CharSave;
 }

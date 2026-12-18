@@ -4,6 +4,7 @@ import { iconRects } from "./icons";
 import { Ambience, type Scene } from "./audio";
 import { FORMS, RACES, RACE_NAME, REVEAL_LEVEL, formById, kindName, legacyCharacter, powerById, traitOf, type Character, type FormDef, type Power, type Race } from "./races";
 import { ARROWS, MAX_LEVEL, skillPointsAt, gainXp, masteryLevel, newRpg, respec, skillBlock, skillById, spend, statsOf, weaponOf, xpNeed, WEAPONS, type Attr, type Rpg, type Stats, type WType, type Weapon } from "./rpg";
+import { Bag, HOTBAR, PACK, cellsFrom, clickCell, quickMove, type Cell } from "./bag";
 import { makeTablets, type Tablet, type TabletSlot } from "./tablets";
 import { BOSSES, BOSS_ORDER, KEY_BOSSES, NPCS, REALMS, REALM_ORDER, TABLETS, bossBlockers, bossById, chapterOf, condText, holds, loreById, newStory, npcById, questById, questReady, questsDue, questsActive, questsOffered, reportTo,
   type BossDef, type BossId, type Cond, type NpcDef, type Realm, type SiteKind, type StoryState } from "./story";
@@ -16,7 +17,11 @@ const AIR = 0, DIRT = 1, GRASS = 2, STONE = 3, LOG = 4, LEAF = 5, SHARD = 6, CRY
   SAND = 12, SANDSTONE = 13, SNOW = 14, ICE = 15, HEART = 16, CHEST = 17, QUARTZ = 18, PINE = 19, DARK = 20, SAKURA = 21, LANTERN = 22, BRICK = 23,
   BENCH = 24, FURNACE = 25, GLASS = 26, SANDBRICK = 27, SNOWBRICK = 28, ICEBRICK = 29, CLAYBRICK = 30, DEEPBRICK = 31, IRONBLOCK = 32, SHARDBLOCK = 33, CRYSTALBLOCK = 34,
   ROOFTILE = 35, SHOJI = 36, QUARTZBLOCK = 37, PLATFORM = 38, FENCE = 39, DOOR = 40, IRONDOOR = 41, SHOJIDOOR = 42, BED = 43, CAMPFIRE = 44, BOOKSHELF = 45, PAPERLAMP = 46,
-  TABLET = 47, GARGANTA = 48, SENKAIMON = 49, MOON = 50, WHITEWALL = 51, RELIC = 52, CHESTBOX = 53, RIFTALTAR = 54;
+  TABLET = 47, GARGANTA = 48, SENKAIMON = 49, MOON = 50, WHITEWALL = 51, RELIC = 52, CHESTBOX = 53, RIFTALTAR = 54,
+  CHEST2 = 55, CHEST3 = 56, CHEST4 = 57, CHEST5 = 58;
+/** Storage chests by tile, and how many cells each holds. */
+const CHEST_SIZE: Record<number, number> = { [CHESTBOX]: 20, [CHEST2]: 30, [CHEST3]: 40, [CHEST4]: 50, [CHEST5]: 60 };
+const isChest = (t: number) => CHEST_SIZE[t] !== undefined;
 const SOLID = new Set([DIRT, GRASS, STONE, SHARD, CRYSTAL, SEKKI, PLANK, SAND, SANDSTONE, SNOW, ICE, DARK, BRICK,
   GLASS, SANDBRICK, SNOWBRICK, ICEBRICK, CLAYBRICK, DEEPBRICK, IRONBLOCK, SHARDBLOCK, CRYSTALBLOCK, ROOFTILE, SHOJI, QUARTZBLOCK, DOOR, IRONDOOR, SHOJIDOOR, MOON, WHITEWALL]);
 const DOORS = new Set([DOOR, IRONDOOR, SHOJIDOOR]);
@@ -44,6 +49,9 @@ function tint(hex: string, f: number) {
 const SHADES: Record<number, string[]> = {};
 for (const k of Object.keys(TILE_COLOR)) { const col = TILE_COLOR[Number(k)] ?? "#f0f"; SHADES[Number(k)] = [tint(col, 0.9), col, tint(col, 1.07)]; }
 HARD[CHESTBOX] = 0.6; TILE_COLOR[CHESTBOX] = "#a8743f"; TOOL_CLASS[CHESTBOX] = "axe";
+for (const [t, h, c] of [[CHEST2, 0.8, "#7a5230"], [CHEST3, 1.1, "#8a929e"], [CHEST4, 1.3, "#3a6f8f"], [CHEST5, 1.6, "#d9b44a"]] as const) {
+  HARD[t] = h; TILE_COLOR[t] = c; TOOL_CLASS[t] = t === CHEST2 ? "axe" : "pick"; SHADES[t] = [tint(c, 0.9), c, tint(c, 1.07)];
+}
 HARD[RIFTALTAR] = 1; TILE_COLOR[RIFTALTAR] = "#3b2a55"; SHADES[RIFTALTAR] = ["#33244b", "#3b2a55", "#46335f"];
 /** Natural blocks get a hand-made-looking pixel texture (4 variants each) instead of one flat colour. */
 const NATURAL: Partial<Record<number, "soil" | "stone" | "sand" | "snow" | "ice" | "strata" | "dark">> = {
@@ -59,7 +67,8 @@ export const ITEMS = ["dirt", "stone", "wood", "planks", "torch", "shrine", "sha
   "garganta", "senkaimon", "moon", "whitewall", "relic", "gillian", "horn", "sigil", "butterfly", "thread", "seal", "parcel",
   "claws", "boneclaws", "adjuclaws", "vastoclaws", "kojaku", "ginrei", "heilig", "kingbow", "seele", "knife", "dagger", "fangblade", "ironsword", "reishiblade", "shortbow", "longbow", "arrow",
   "chest", "beacon", "fang", "lure", "respec",
-  "frag_menos", "frag_kyoru", "frag_fischer", "frag_living4", "gkey", "altar"] as const;
+  "frag_menos", "frag_kyoru", "frag_fischer", "frag_living4", "gkey", "altar",
+  "chest2", "chest3", "chest4", "chest5", "essence", "ginto"] as const;
 export type Item = (typeof ITEMS)[number];
 export const ITEM_NAME: Record<Item, string> = {
   dirt: "Dirt", stone: "Stone", wood: "Wood", planks: "Planks", torch: "Torch", shrine: "Zanpakuto Shrine",
@@ -77,8 +86,10 @@ export const ITEM_NAME: Record<Item, string> = {
   sigil: "Garganta Sigil", butterfly: "Hell Butterfly", thread: "Reishi Thread", seal: "Court Seal", parcel: "Wrapped Parcel",
   claws: "Hollow Claws", boneclaws: "Bone Claws", adjuclaws: "Adjuchas Talons", vastoclaws: "Vasto Lorde Talons", kojaku: "Kojaku Spirit Bow", ginrei: "Ginrei Kojaku", heilig: "Heilig Bogen", kingbow: "Bow of the Lichtreich",
   seele: "Seele Schneider", knife: "Iron Knife", dagger: "Reishi Dagger", fangblade: "Arrancar Fang", ironsword: "Iron Katana", reishiblade: "Reishi Blade", shortbow: "Short Bow", longbow: "Long Bow", arrow: "Arrow",
-  chest: "Storage Chest", beacon: "Arrancar Beacon", fang: "Kyoru's Fang", lure: "Angler's Lure", respec: "Kikanshinki",
+  chest: "Wooden Chest", beacon: "Arrancar Beacon", fang: "Kyoru's Fang", lure: "Angler's Lure", respec: "Kikanshinki",
   frag_menos: "Menos Grande Fragment", frag_kyoru: "Kyoru Fragment", frag_fischer: "Grand Fischer Fragment", frag_living4: "Fourth Shadow Fragment", gkey: "Garganta Key", altar: "Rift Altar",
+  chest2: "Reinforced Chest", chest3: "Iron Chest", chest4: "Advanced Chest", chest5: "Legendary Chest",
+  essence: "Hollow Essence", ginto: "Gintō Tube",
 };
 export const ITEM_COLOR: Record<Item, string> = {
   dirt: "#6b4428", stone: "#6c6f78", wood: "#5a3a22", planks: "#a8743f", torch: "#ffb02b", shrine: "#c8102e",
@@ -98,6 +109,8 @@ export const ITEM_COLOR: Record<Item, string> = {
   seele: "#8fd8ff", knife: "#c3c9d4", dagger: "#5fd4ff", fangblade: "#f5f5f5", ironsword: "#dfe3ea", reishiblade: "#5fd4ff", shortbow: "#a8743f", longbow: "#7d5129", arrow: "#c9b48a",
   chest: "#a8743f", beacon: "#ff7ad9", fang: "#f5f5f5", lure: "#ff5d8f", respec: "#9fe8ff",
   frag_menos: "#e8e8e8", frag_kyoru: "#bfe9ff", frag_fischer: "#ff5d8f", frag_living4: "#8d7bd8", gkey: "#a45cff", altar: "#6b4fa0",
+  chest2: "#7a5230", chest3: "#8a929e", chest4: "#3a6f8f", chest5: "#d9b44a",
+  essence: "#c8102e", ginto: "#9fd8ff",
 };
 export interface Tool { kind: ToolKind; power: number; tier: number; all?: boolean }
 /** Tools dig their own kind of block `power` times faster than the starting Soul Pick, and other blocks at half speed. */
@@ -112,15 +125,17 @@ export type Station = "bench" | "furnace" | "shrine" | "altar";
 export const STATION_NAME: Record<Station, string> = { bench: "Workbench", furnace: "Furnace", shrine: "Zanpakuto Shrine", altar: "Rift Altar" };
 const DROP: Record<number, Item> = { 1: "dirt", 2: "dirt", 3: "stone", 4: "wood", 6: "shard", 7: "crystal", 8: "sekki", 9: "planks", 10: "shrine", 11: "torch", 12: "sand", 13: "sandstone", 14: "snow", 15: "ice", 18: "quartz", 20: "deepstone", 22: "lantern", 23: "brick",
   24: "bench", 25: "furnace", 26: "glass", 27: "sandbrick", 28: "snowbrick", 29: "icebrick", 30: "claybrick", 31: "deepbrick", 32: "ironblock", 33: "shardblock", 34: "crystalblock",
-  35: "rooftile", 36: "shoji", 37: "quartzblock", 38: "platform", 39: "fence", 40: "door", 41: "irondoor", 42: "shojidoor", 43: "bed", 44: "campfire", 45: "bookshelf", 46: "paperlamp", 48: "garganta", 49: "senkaimon", 50: "moon", 51: "whitewall", 52: "relic", 53: "chest", 54: "altar" };
+  35: "rooftile", 36: "shoji", 37: "quartzblock", 38: "platform", 39: "fence", 40: "door", 41: "irondoor", 42: "shojidoor", 43: "bed", 44: "campfire", 45: "bookshelf", 46: "paperlamp", 48: "garganta", 49: "senkaimon", 50: "moon", 51: "whitewall", 52: "relic", 53: "chest", 54: "altar", 55: "chest2", 56: "chest3", 57: "chest4", 58: "chest5" };
 /** Tiles drawn from their item's pixel art. */
 const TILE_ART: Record<number, Item> = {};
 for (let t = BENCH; t <= PAPERLAMP; t++) { const it = DROP[t]; if (it && !DOORS.has(t)) TILE_ART[t] = it; }
 TILE_ART[CHESTBOX] = "chest"; TILE_ART[RIFTALTAR] = "altar";
+TILE_ART[CHEST2] = "chest2"; TILE_ART[CHEST3] = "chest3"; TILE_ART[CHEST4] = "chest4"; TILE_ART[CHEST5] = "chest5";
 const PLACE: Partial<Record<Item, number>> = { dirt: DIRT, stone: STONE, planks: PLANK, torch: TORCH, shrine: SHRINE, sekki: SEKKI, sand: SAND, snow: SNOW, lantern: LANTERN, brick: BRICK,
   sandstone: SANDSTONE, ice: ICE, deepstone: DARK, glass: GLASS, sandbrick: SANDBRICK, snowbrick: SNOWBRICK, icebrick: ICEBRICK, claybrick: CLAYBRICK, deepbrick: DEEPBRICK, ironblock: IRONBLOCK,
   shardblock: SHARDBLOCK, crystalblock: CRYSTALBLOCK, rooftile: ROOFTILE, shoji: SHOJI, quartzblock: QUARTZBLOCK, platform: PLATFORM, fence: FENCE, bench: BENCH, furnace: FURNACE,
-  bed: BED, campfire: CAMPFIRE, bookshelf: BOOKSHELF, paperlamp: PAPERLAMP, door: DOOR, irondoor: IRONDOOR, shojidoor: SHOJIDOOR, garganta: GARGANTA, senkaimon: SENKAIMON, whitewall: WHITEWALL, chest: CHESTBOX, altar: RIFTALTAR };
+  bed: BED, campfire: CAMPFIRE, bookshelf: BOOKSHELF, paperlamp: PAPERLAMP, door: DOOR, irondoor: IRONDOOR, shojidoor: SHOJIDOOR, garganta: GARGANTA, senkaimon: SENKAIMON, whitewall: WHITEWALL, chest: CHESTBOX, altar: RIFTALTAR,
+  chest2: CHEST2, chest3: CHEST3, chest4: CHEST4, chest5: CHEST5 };
 
 export type Slot = "sword" | "pick" | Item;
 export const ITEM_DESC: Record<Slot, string> = {
@@ -158,7 +173,7 @@ export const ITEM_DESC: Record<Slot, string> = {
   seele: "A humming blade of reishi. Quincy call it an arrow. Each hit restores your reiatsu.", knife: "Small and very quick. Anyone can use it.", dagger: "A quick blade that leaves bleeding wounds.",
   fangblade: "Forged from Kyoru's Fang. You move faster while holding it.", ironsword: "A plain, honest sword. Anyone can use it.", reishiblade: "A sword edged with reishi. Its hits slow the target.",
   shortbow: "A wooden bow. Hold right click to aim, left click to draw and release. Uses arrows.", longbow: "A longer bow: harder hits, flatter flight. Uses arrows.", arrow: "Ammunition for wooden bows.",
-  chest: "Place it, then right click it to store and take out items. It can be renamed.", beacon: "Light it at the scorched crater. Something with a sword will answer.",
+  chest: "Place it, then right click it (or press T beside it) to store items: 20 slots. It can be renamed.", beacon: "Light it at the scorched crater. Something with a sword will answer.",
   fang: "The broken sword-tip of the Arrancar Kyoru. A smith could use it.", lure: "What is left of Grand Fischer's lure. It still looks a little like someone.", respec: "A memory replacer. Use it to take back every attribute point you have spent.",
   frag_menos: "A shard of the giant's mask, still humming. Only Menos Grande leaves one. One of the fragments of a Garganta Key.",
   frag_kyoru: "A splinter of Kyoru's blade that will not stop vibrating. Only he leaves one. One of the fragments of a Garganta Key.",
@@ -166,10 +181,19 @@ export const ITEM_DESC: Record<Slot, string> = {
   frag_living4: "A fragment of the fourth shadow. Nobody has seen it yet. One of the fragments of a Garganta Key.",
   gkey: "Forged from the fragments of every great Hollow of the Living World. Use it to tear the sky open: to Hueco Mundo, and back. It never wears out. It cannot open Soul Society's gates.",
   altar: "A stone that remembers the shape of the sky. Place it: Garganta Keys are fused at it.",
+  chest2: "Oak boards bound with iron bands. Place it and right click it: 30 slots.",
+  chest3: "A riveted iron box that shrugs off Hollow claws. Place it and right click it: 40 slots.",
+  chest4: "Reishi-sealed plating, cold to the touch. Place it and right click it: 50 slots.",
+  chest5: "Gold and spirit crystal, with a Hogyoku shard set in its lock. Place it and right click it: 60 slots.",
+  essence: "What is left when a Hollow devours enough of its kind. The stuff a Hollow evolves from.",
+  ginto: "A silver tube of stored reishi. Use it to refill your reiatsu.",
 };
 export interface SaveData {
   v: 1 | 2; seed: number; wielder: string; diff: number[]; x: number; y: number; hp: number; rei: number; maxHp: number;
-  inv: Partial<Record<Item, number>>; hotbar: (Slot | null)[]; unlocked: AbilityId[]; time: number; day: number; look?: Look; spawn?: [number, number];
+  inv: Partial<Record<Item, number>>; hotbar: (Slot | null)[];
+  /** The pack, cell by cell (hotbar first). Older saves have only `inv` and `hotbar`. */
+  pack?: ([Slot, number] | null)[];
+  unlocked: AbilityId[]; time: number; day: number; look?: Look; spawn?: [number, number];
   /** v1 worlds were made before buildings existed: `deco` records that they have since been added. */
   deco?: boolean; realm?: Realm; realms?: Partial<Record<Realm, number[]>>; at?: Partial<Record<Realm, [number, number]>>; beds?: Partial<Record<Realm, [number, number]>>; story?: StoryState;
   /** Every carved tablet written for this world, by its place. Saved so a tablet never changes or repeats. */
@@ -178,11 +202,74 @@ export interface SaveData {
   /** The player already knows their power's name (always true for worlds older than races). */
   known?: boolean;
 }
-export interface Chest { name: string; items: Partial<Record<Item, number>> }
+/** A placed storage chest: its name and one cell per slot (20 to 60, by its tier). */
+export interface Chest { name: string; cells: Cell<Item>[] }
+const isItem = (id: string): id is Item => (ITEMS as readonly string[]).includes(id);
+/** Things that never stack (tools, weapons, keys): one per cell. */
+export function stackMax(id: Slot): number {
+  if (id === "sword" || id === "pick" || id === "gkey" || TOOLS[id as Item] || WEAPONS[id as Item]) return 1;
+  return 100;
+}
+const isSlot = (id: string): id is Slot => id === "sword" || id === "pick" || isItem(id);
+/** A fresh pack holding these stacks in order. */
+function packOf(stacks: [Slot, number][]): Cell<Slot>[] {
+  const cells: Cell<Slot>[] = Array.from({ length: PACK }, () => null);
+  stacks.forEach(([id, n], i) => { if (i < PACK) cells[i] = { id, n }; });
+  return cells;
+}
+/** A pack built from an older save's item totals and hotbar: hotbar things where they were, the rest in order. */
+function legacyPack(inv: Partial<Record<Item, number>>, hotbar: (Slot | null)[]): Cell<Slot>[] {
+  const bag = new Bag<Slot>(Array.from({ length: PACK }, () => null), stackMax);
+  const left: Partial<Record<Item, number>> = {};
+  for (const k of ITEMS) { const n = Math.floor(inv[k] ?? 0); if (n > 0) left[k] = n; }
+  hotbar.slice(0, HOTBAR).forEach((id, i) => {
+    if (!id) return;
+    if (id === "sword" || id === "pick") { bag.cells[i] = { id, n: 1 }; return; }
+    const have = left[id] ?? 0;
+    if (have <= 0) return;
+    const k = Math.min(have, stackMax(id)); bag.cells[i] = { id, n: k }; left[id] = have - k;
+  });
+  if (!bag.cells.some((c) => c?.id === "pick")) bag.add("pick", 1, 0);
+  for (const k of ITEMS) { let n = left[k] ?? 0; if (n > 0) { n = bag.add(k, n, HOTBAR); while (n > 0) { bag.cells.push(null); n = bag.add(k, n, bag.cells.length - 1); } } } // nothing an old save held is lost
+  bag.touch();
+  return bag.cells;
+}
+/** How many of `item` a chest holds. */
+export function chestCount(c: Chest | null | undefined, item: Item): number { let n = 0; for (const q of c?.cells ?? []) if (q?.id === item) n += q.n; return n; }
+/** A chest from a save or the network, in any older shape (item counts), with at least `size` cells; nothing is dropped. */
+export function chestFrom(raw: unknown, size: number): Chest {
+  const r = (raw && typeof raw === "object" ? raw : {}) as { name?: unknown; cells?: unknown; items?: unknown };
+  const name = typeof r.name === "string" ? r.name.slice(0, 24) || "Chest" : "Chest";
+  if (Array.isArray(r.cells)) {
+    const raw2 = r.cells.map((c) => (c && typeof c === "object" && "id" in c ? [(c as { id: unknown }).id, (c as { n: unknown }).n] : c));
+    const cells = cellsFrom<Item>(raw2, Math.max(size, raw2.length), isItem, stackMax);
+    return { name, cells };
+  }
+  const bag = new Bag<Item>(Array.from({ length: size }, () => null), stackMax);
+  if (r.items && typeof r.items === "object") for (const [k, v] of Object.entries(r.items as Record<string, unknown>)) {
+    if (!isItem(k) || typeof v !== "number" || !(v > 0)) continue;
+    let left = bag.add(k, Math.floor(v));
+    while (left > 0) { bag.cells.push(null); left = bag.add(k, left, bag.cells.length - 1); } // an old chest held more: it keeps all of it
+  }
+  return { name, cells: bag.cells };
+}
 
 export type AbilityId = "shikai" | "wave" | "shunpo" | "byakurai" | "shakkaho" | "rikujo" | "kaido" | "bankai" | "hollow" | "final" | "pick2" | "armor" | "haori" | "edge1" | "edge2" | "edge3" | "charm" | "royal" | "edge4"
-  | "true" | "res" | "segunda" | "voll" | "schrift" | "cero" | "lanza" | "regen" | "sstrike" | "arrow2" | "arrow3" | "lurecharm" | "blend";
-export type RecipeCat = "basics" | "tools" | "blocks" | "furniture" | "gear" | "kido" | "zanpakuto" | "realms" | "weapons";
+  | "true" | "res" | "segunda" | "voll" | "schrift" | "cero" | "lanza" | "regen" | "sstrike" | "arrow2" | "arrow3" | "lurecharm" | "blend"
+  | "zanjutsu" | "badge" | "tenshintai" | "bonemask" | "resseal" | "predator" | "cross" | "halo" | "ink";
+export type RecipeCat = "basics" | "tools" | "blocks" | "furniture" | "gear" | "realms" | "weapons"
+  // Soul Reaper
+  | "zanpakuto" | "kido" | "reaper_gear" | "bankai"
+  // Hollow
+  | "hollow_arts" | "claws" | "masks" | "hollow_gear" | "res"
+  // Quincy
+  | "bows" | "arrows" | "quincy_gear" | "voll";
+/** Which race a crafting category belongs to (none: everyone's). */
+export const CAT_RACE: Partial<Record<RecipeCat, Race>> = {
+  zanpakuto: "reaper", kido: "reaper", reaper_gear: "reaper", bankai: "reaper",
+  hollow_arts: "hollow", claws: "hollow", masks: "hollow", hollow_gear: "hollow", res: "hollow",
+  bows: "quincy", arrows: "quincy", quincy_gear: "quincy", voll: "quincy",
+};
 export interface Recipe {
   id: string;
   cat: RecipeCat;
@@ -201,6 +288,8 @@ export interface Recipe {
   names?: Partial<Record<Race, string>>;
   /** Only for characters carrying more than one race. */
   hybrid?: boolean;
+  /** The category it is filed under for each race (default: `cat`). */
+  cats?: Partial<Record<Race, RecipeCat>>;
 }
 
 /** Everything this character can ever make: race-only recipes for other races are left out. */
@@ -250,39 +339,53 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "pick2", cat: "gear", name: "Digger's Gloves", desc: "Passive: every tool digs twice as fast", cost: { shard: 6, wood: 4 }, ability: "pick2" },
     { id: "candy", cat: "gear", name: "Soul Candy ×2", desc: "Eat to refill your reiatsu", cost: { shard: 3 }, item: { item: "candy", n: 2 } },
     { id: "elixir", cat: "gear", name: "Healing Elixir", desc: "Drink to restore 60 life", cost: { shard: 3, mask: 2 }, station: "shrine", item: { item: "elixir", n: 1 } },
-    { id: "armor", cat: "gear", name: "Reinforced Shihakusho", names: { hollow: "Hierro", quincy: "Blut Vene" }, desc: "Passive: take 25% less damage", cost: { shard: 12, mask: 5 }, station: "shrine", ability: "armor" },
+    { id: "armor", cat: "gear", cats: { reaper: "reaper_gear", hollow: "hollow_gear", quincy: "quincy_gear" }, name: "Reinforced Shihakusho", names: { hollow: "Hierro", quincy: "Blut Vene" }, desc: "Passive: take 25% less damage", cost: { shard: 12, mask: 5 }, station: "shrine", ability: "armor" },
     { id: "charm", cat: "gear", name: "Soul Charm", desc: "Passive: pull items from far away, heal faster", cost: { shard: 20, crystal: 4 }, station: "shrine", ability: "charm" },
-    { id: "haori", cat: "gear", name: "Captain's Haori", names: { hollow: "Bone Armour", quincy: "Sanrei Glove" }, desc: "Passive: take 45% less damage, faster reiatsu", cost: { crystal: 15, mask: 15 }, station: "shrine", requires: "armor", ability: "haori" },
+    { id: "haori", cat: "gear", cats: { reaper: "reaper_gear", hollow: "hollow_gear", quincy: "quincy_gear" }, name: "Captain's Haori", names: { hollow: "Bone Armour", quincy: "Sanrei Glove" }, desc: "Passive: take 45% less damage, faster reiatsu", cost: { crystal: 15, mask: 15 }, station: "shrine", requires: "armor", ability: "haori" },
     { id: "bait", cat: "realms", name: "Hollow Bait", desc: "Crush it above ground at night to draw out the Menos Grande", cost: { mask: 10, shard: 8 }, station: "shrine", needs: { quest: "rift" }, item: { item: "bait", n: 1 } },
     { id: "altar", cat: "realms", name: "Rift Altar", desc: "Place it: fuse boss fragments into a Garganta Key here", cost: { sigil: 1, sekki: 12, crystal: 8, mask: 6 }, station: "shrine", needs: { boss: "menos" }, item: { item: "altar", n: 1 } },
     { id: "gkey", cat: "realms", name: "Garganta Key", desc: `Fuses one fragment from each great Hollow of the Living World. Use it to travel to Hueco Mundo and back, as often as you like`, cost: Object.fromEntries(KEY_BOSSES.map((b) => [b.fragment, 1])) as Partial<Record<Item, number>>, station: "altar", needs: REALMS.hueco.needs ?? { boss: "fischer" }, item: { item: "gkey", n: 1 } },
     { id: "horn", cat: "realms", name: "Hollow King's Horn", desc: "Blow it in Hueco Mundo to challenge the Vasto Lorde", cost: { mask: 15, core: 2, moon: 8 }, station: "shrine", needs: { realm: "hueco" }, item: { item: "horn", n: 1 } },
-    { id: "royal", cat: "gear", name: "Royal Guard Shihakusho", names: { hollow: "Vasto Lorde Carapace", quincy: "Schutzstaffel Mantle" }, desc: "Passive: take 65% less damage", cost: { thread: 3, seal: 1, crystal: 30 }, station: "shrine", requires: "haori", ability: "royal" },
+    { id: "royal", cat: "gear", cats: { reaper: "reaper_gear", hollow: "hollow_gear", quincy: "quincy_gear" }, name: "Royal Guard Shihakusho", names: { hollow: "Vasto Lorde Carapace", quincy: "Schutzstaffel Mantle" }, desc: "Passive: take 65% less damage", cost: { thread: 3, seal: 1, crystal: 30 }, station: "shrine", requires: "haori", ability: "royal" },
     { id: "whitewall", cat: "blocks", name: "Seireitei Wall ×4", desc: "The white plaster blocks of the Seireitei", cost: { quartz: 1, stone: 1 }, station: "bench", item: { item: "whitewall", n: 4 } },
     { id: "edge4", cat: "zanpakuto", name: "Spirit King's Edge", desc: "Passive: +30% damage. Reforged with reishi thread and a court seal", cost: { seal: 1, thread: 2, moon: 12 }, station: "shrine", requires: "edge3", ability: "edge4" },
-    { id: "byakurai", cat: "kido", races: RACES, names: { hollow: "Bala", quincy: "Heizen" }, name: "Hado #4: Byakurai", desc: "[X] Piercing lightning beam", cost: { shard: 8, stone: 10 }, station: "shrine", ability: "byakurai" },
-    { id: "shakkaho", cat: "kido", races: RACES, names: { hollow: "Cero Cornea", quincy: "Gint: Volcore" }, name: "Hado #31: Shakkaho", desc: "[Z] Exploding ball of red fire", cost: { shard: 14, mask: 5 }, station: "shrine", ability: "shakkaho" },
-    { id: "kaido", cat: "kido", races: ["reaper", "hollow"], names: { hollow: "Instant Regeneration" }, name: "Kaido", desc: "[H] Heal 40 health", cost: { shard: 12, mask: 4 }, station: "shrine", ability: "kaido" },
-    { id: "shunpo", cat: "kido", races: RACES, names: { hollow: "Sonido", quincy: "Hirenkyaku" }, name: "Shunpo", desc: "[G] Flash step toward your cursor", cost: { shard: 15, mask: 6 }, station: "shrine", ability: "shunpo" },
-    { id: "rikujo", cat: "kido", races: ["reaper", "quincy"], names: { quincy: "Gritz" }, name: "Bakudo #61: Rikujokoro", desc: "[C] Six rods of light bind enemies near your cursor", cost: { crystal: 6, shard: 10 }, station: "shrine", ability: "rikujo" },
+    { id: "byakurai", cat: "kido", races: RACES, names: { hollow: "Bala", quincy: "Heizen" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Hado #4: Byakurai", desc: "[X] Piercing lightning beam", cost: { shard: 8, stone: 10 }, station: "shrine", ability: "byakurai" },
+    { id: "shakkaho", cat: "kido", races: RACES, names: { hollow: "Cero Cornea", quincy: "Gint: Volcore" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Hado #31: Shakkaho", desc: "[Z] Exploding ball of red fire", cost: { shard: 14, mask: 5 }, station: "shrine", ability: "shakkaho" },
+    { id: "kaido", cat: "kido", races: ["reaper", "hollow"], names: { hollow: "Instant Regeneration" }, cats: { reaper: "kido", hollow: "hollow_arts" }, name: "Kaido", desc: "[H] Heal 40 health", cost: { shard: 12, mask: 4 }, station: "shrine", ability: "kaido" },
+    { id: "shunpo", cat: "kido", races: RACES, names: { hollow: "Sonido", quincy: "Hirenkyaku" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Shunpo", desc: "[G] Flash step toward your cursor", cost: { shard: 15, mask: 6 }, station: "shrine", ability: "shunpo" },
+    { id: "rikujo", cat: "kido", races: ["reaper", "quincy"], names: { quincy: "Gritz" }, cats: { reaper: "kido", quincy: "quincy_gear" }, name: "Bakudo #61: Rikujokoro", desc: "[C] Six rods of light bind enemies near your cursor", cost: { crystal: 6, shard: 10 }, station: "shrine", ability: "rikujo" },
     { id: "edge1", cat: "zanpakuto", name: "Tempered Edge I", desc: "Passive: +15% damage", cost: { shard: 12, stone: 20 }, station: "shrine", requires: "shikai", ability: "edge1" },
     { id: "edge2", cat: "zanpakuto", name: "Tempered Edge II", desc: "Passive: another +15% damage", cost: { crystal: 8, mask: 8 }, station: "shrine", requires: "edge1", ability: "edge2" },
     { id: "edge3", cat: "zanpakuto", name: "Tempered Edge III", desc: "Passive: another +15% damage", cost: { crystal: 20, core: 2 }, station: "shrine", requires: "edge2", ability: "edge3" },
     { id: "wave", cat: "zanpakuto", name: z.technique, desc: "[Q] Your zanpakuto's signature technique", cost: { crystal: 10, mask: 10 }, station: "shrine", requires: "shikai", ability: "wave" },
     { id: "hollow", cat: "zanpakuto", name: "Hollowfication", desc: "[V] Mask on for 15s: ×1.6 damage, infinite reiatsu", cost: { mask: 30, core: 1 }, station: "shrine", requires: "shikai", ability: "hollow" },
-    { id: "final", cat: "zanpakuto", name: `Final ${z.technique}`, desc: "[F] A world-splitting blast. Costs 80 reiatsu", cost: { hogyoku: 1, crystal: 30 }, station: "shrine", requires: "bankai", ability: "final" },
+    { id: "final", cat: "bankai", name: `Final ${z.technique}`, desc: "[F] A world-splitting blast. Costs 80 reiatsu", cost: { hogyoku: 1, crystal: 30 }, station: "shrine", requires: "bankai", ability: "final" },
     // ---- Hollow
-    { id: "cero", cat: "zanpakuto", races: ["hollow"], name: "Cero", desc: "[Q] A blast of red spirit. In Resurrección it takes your own element and shape", cost: { mask: 8, shard: 6 }, station: "shrine", ability: "cero" },
-    { id: "boneclaws", cat: "weapons", races: ["hollow"], name: "Bone Claws", desc: "Upgrade: stronger claws that still feed you", cost: { claws: 1, mask: 12, stone: 20 }, station: "shrine", item: { item: "boneclaws", n: 1 } },
-    { id: "adjuclaws", cat: "weapons", races: ["hollow"], name: "Adjuchas Talons", desc: "Upgrade: wounds keep bleeding", cost: { boneclaws: 1, moon: 10, core: 2 }, station: "shrine", item: { item: "adjuclaws", n: 1 } },
-    { id: "vastoclaws", cat: "weapons", races: ["hollow"], name: "Vasto Lorde Talons", desc: "Upgrade: the finest claws there are", cost: { adjuclaws: 1, hogyoku: 1, crystal: 25 }, station: "shrine", item: { item: "vastoclaws", n: 1 } },
+    { id: "cero", cat: "hollow_arts", races: ["hollow"], name: "Cero", desc: "[Q] A blast of red spirit. In Resurrección it takes your own element and shape", cost: { mask: 8, shard: 6 }, station: "shrine", ability: "cero" },
+    { id: "boneclaws", cat: "claws", races: ["hollow"], name: "Bone Claws", desc: "Upgrade: stronger claws that still feed you", cost: { claws: 1, mask: 12, stone: 20 }, station: "shrine", item: { item: "boneclaws", n: 1 } },
+    { id: "adjuclaws", cat: "claws", races: ["hollow"], name: "Adjuchas Talons", desc: "Upgrade: wounds keep bleeding", cost: { boneclaws: 1, moon: 10, core: 2 }, station: "shrine", item: { item: "adjuclaws", n: 1 } },
+    { id: "vastoclaws", cat: "claws", races: ["hollow"], name: "Vasto Lorde Talons", desc: "Upgrade: the finest claws there are", cost: { adjuclaws: 1, hogyoku: 1, crystal: 25, essence: 3 }, station: "shrine", item: { item: "vastoclaws", n: 1 } },
     // ---- Quincy
-    { id: "ginrei", cat: "weapons", races: ["quincy"], name: "Ginrei Kojaku", desc: "Upgrade: a stronger, faster spirit bow", cost: { kojaku: 1, shard: 15, ironbar: 4 }, station: "shrine", item: { item: "ginrei", n: 1 } },
-    { id: "heilig", cat: "weapons", races: ["quincy"], name: "Heilig Bogen", desc: "Upgrade: arrows pass through enemies", cost: { ginrei: 1, crystal: 18, core: 2 }, station: "shrine", item: { item: "heilig", n: 1 } },
-    { id: "kingbow", cat: "weapons", races: ["quincy"], name: "Bow of the Lichtreich", desc: "Upgrade: the finest bow there is", cost: { heilig: 1, hogyoku: 1, crystal: 25 }, station: "shrine", item: { item: "kingbow", n: 1 } },
-    { id: "seele", cat: "weapons", races: ["quincy"], name: "Seele Schneider", desc: "A reishi blade for close range. Hits restore reiatsu", cost: { shard: 20, ironbar: 6, crystal: 6 }, station: "shrine", item: { item: "seele", n: 1 } },
-    { id: "arrow2", cat: "zanpakuto", races: ["quincy"], name: "Arrow: Licht Zweig", desc: "[Y] to switch arrows. Three arrows in a fan", cost: { shard: 14, crystal: 4 }, station: "shrine", ability: "arrow2" },
-    { id: "arrow3", cat: "zanpakuto", races: ["quincy"], name: "Arrow: Durchbohren", desc: "[Y] to switch arrows. A heavy arrow that passes through everything", cost: { crystal: 12, core: 1 }, station: "shrine", requires: "arrow2", ability: "arrow3" },
+    { id: "ginrei", cat: "bows", races: ["quincy"], name: "Ginrei Kojaku", desc: "Upgrade: a stronger, faster spirit bow", cost: { kojaku: 1, shard: 15, ironbar: 4 }, station: "shrine", item: { item: "ginrei", n: 1 } },
+    { id: "heilig", cat: "bows", races: ["quincy"], name: "Heilig Bogen", desc: "Upgrade: arrows pass through enemies", cost: { ginrei: 1, crystal: 18, core: 2 }, station: "shrine", item: { item: "heilig", n: 1 } },
+    { id: "kingbow", cat: "bows", races: ["quincy"], name: "Bow of the Lichtreich", desc: "Upgrade: the finest bow there is", cost: { heilig: 1, hogyoku: 1, crystal: 25 }, station: "shrine", item: { item: "kingbow", n: 1 } },
+    { id: "seele", cat: "bows", races: ["quincy"], name: "Seele Schneider", desc: "A reishi blade for close range. Hits restore reiatsu", cost: { shard: 20, ironbar: 6, crystal: 6 }, station: "shrine", item: { item: "seele", n: 1 } },
+    { id: "arrow2", cat: "arrows", races: ["quincy"], name: "Arrow: Licht Zweig", desc: "[Y] to switch arrows. Three arrows in a fan", cost: { shard: 14, crystal: 4 }, station: "shrine", ability: "arrow2" },
+    { id: "arrow3", cat: "arrows", races: ["quincy"], name: "Arrow: Durchbohren", desc: "[Y] to switch arrows. A heavy arrow that passes through everything", cost: { crystal: 12, core: 1 }, station: "shrine", requires: "arrow2", ability: "arrow3" },
+    // ---- Soul Reaper gear
+    { id: "zanjutsu", cat: "zanpakuto", races: ["reaper"], name: "Zanjutsu Scroll", desc: "Passive: +10% damage with your zanpakuto's swings. The first of the four arts", cost: { shard: 10, planks: 6, mask: 4 }, station: "shrine", requires: "shikai", ability: "zanjutsu" },
+    { id: "badge", cat: "reaper_gear", races: ["reaper"], name: "Lieutenant's Badge", desc: "Passive: +15% maximum reiatsu. Worn on the arm, with the division's flower", cost: { ironbar: 4, crystal: 6, shard: 8 }, station: "shrine", ability: "badge" },
+    { id: "tenshintai", cat: "bankai", races: ["reaper"], name: "Tenshintai", desc: "Passive: +15% damage while in Bankai. The doll that forces a spirit into the world", cost: { crystal: 18, core: 2, mask: 10 }, station: "shrine", requires: "bankai", ability: "tenshintai" },
+    // ---- Hollow gear
+    { id: "essence", cat: "res", races: ["hollow"], name: "Hollow Essence", desc: "Devour what is left of other Hollows. The material a Hollow evolves from", cost: { mask: 8, core: 1 }, station: "shrine", item: { item: "essence", n: 1 } },
+    { id: "bonemask", cat: "masks", races: ["hollow"], name: "Bone Mask", desc: "Passive: +10% maximum life. A thicker mask over your face", cost: { mask: 20, stone: 15 }, station: "shrine", ability: "bonemask" },
+    { id: "predator", cat: "masks", races: ["hollow"], name: "Predator's Mask", desc: "Passive: +10% damage with claws. Its jaw never closes", cost: { mask: 25, essence: 1, crystal: 6 }, station: "shrine", requires: "bonemask", ability: "predator" },
+    { id: "resseal", cat: "res", races: ["hollow"], name: "Resurrección Seal", desc: "Passive: +15% damage while released. Sealed into your blade, waiting", cost: { essence: 2, crystal: 18, moon: 6 }, station: "shrine", requires: "res", ability: "resseal" },
+    // ---- Quincy gear
+    { id: "ginto", cat: "arrows", races: ["quincy"], name: "Gintō Tube ×2", desc: "Silver tubes of stored reishi: use one to refill your reiatsu", cost: { shard: 3, ironbar: 1 }, station: "bench", item: { item: "ginto", n: 2 } },
+    { id: "cross", cat: "quincy_gear", races: ["quincy"], name: "Quincy Cross", desc: "Passive: +15% maximum reiatsu. The pentacle that gathers reishi", cost: { ironbar: 4, shard: 12, crystal: 4 }, station: "shrine", ability: "cross" },
+    { id: "halo", cat: "voll", races: ["quincy"], name: "Vollständig Halo", desc: "Passive: +15% damage while in Vollständig", cost: { crystal: 18, core: 2, quartz: 10 }, station: "shrine", requires: "voll", ability: "halo" },
+    { id: "ink", cat: "voll", races: ["quincy"], name: "Schrift Ink", desc: "Passive: +6% critical chance. Your letter, burned deeper", cost: { crystal: 12, seal: 1 }, station: "shrine", requires: "schrift", ability: "ink" },
     // ---- hybrids only
     { id: "blend", cat: "gear", hybrid: true, name: "Twin-Soul Sigil", desc: "Passive: every ability costs 20% less reiatsu. Only a soul with two natures can bind it", cost: { mask: 15, shard: 15, crystal: 10 }, station: "shrine", ability: "blend" },
     // ---- weapons anyone can make
@@ -294,13 +397,24 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "shortbow", cat: "weapons", name: "Short Bow", desc: "Right click to aim, left click to shoot. Uses arrows", cost: { wood: 6, planks: 2 }, station: "bench", item: { item: "shortbow", n: 1 } },
     { id: "longbow", cat: "weapons", name: "Long Bow", desc: "Upgrade of the short bow", cost: { shortbow: 1, ironbar: 3, wood: 6 }, station: "bench", item: { item: "longbow", n: 1 } },
     { id: "arrow", cat: "weapons", name: "Arrows ×10", desc: "For wooden bows", cost: { wood: 1, stone: 1 }, item: { item: "arrow", n: 10 } },
-    { id: "chest", cat: "furniture", name: "Storage Chest", desc: "Right click to store items", cost: { planks: 8, ironbar: 1 }, station: "bench", item: { item: "chest", n: 1 } },
+    { id: "chest", cat: "furniture", name: "Wooden Chest", desc: "20 slots. Right click it to store items", cost: { planks: 8, ironbar: 1 }, station: "bench", item: { item: "chest", n: 1 } },
+    { id: "chest2", cat: "furniture", name: "Reinforced Chest", desc: "30 slots. Oak bound in iron", cost: { chest: 1, planks: 10, ironbar: 4, coal: 2 }, station: "bench", item: { item: "chest2", n: 1 } },
+    { id: "chest3", cat: "furniture", name: "Iron Chest", desc: "40 slots. Riveted iron plates", cost: { chest2: 1, ironbar: 10, ironblock: 4 }, station: "furnace", item: { item: "chest3", n: 1 } },
+    { id: "chest4", cat: "furniture", name: "Advanced Chest", desc: "50 slots. Sealed with reishi", cost: { chest3: 1, shard: 20, crystal: 10, sekki: 4 }, station: "shrine", item: { item: "chest4", n: 1 } },
+    { id: "chest5", cat: "furniture", name: "Legendary Chest", desc: "60 slots. Gold, moonstone and a sliver of the Hogyoku", cost: { chest4: 1, hogyoku: 1, moon: 12, crystal: 20 }, station: "shrine", needs: { realm: "hueco" }, item: { item: "chest5", n: 1 } },
     { id: "beacon", cat: "realms", name: "Arrancar Beacon", desc: "Light it at the scorched crater to call out Kyoru", cost: { mask: 10, shard: 15, core: 1 }, station: "shrine", needs: { boss: "menos" }, item: { item: "beacon", n: 1 } },
     { id: "respec", cat: "gear", name: "Kikanshinki", desc: "Use it to take back every spent attribute point", cost: { crystal: 20, core: 2 }, station: "shrine", item: { item: "respec", n: 1 } },
     { id: "lurecharm", cat: "gear", name: "Angler's Charm", desc: "Passive: +8% critical chance. Made from Grand Fischer's lure", cost: { lure: 1, crystal: 10 }, station: "shrine", ability: "lurecharm" },
   ];
-  const mine = (r: Recipe) => (r.races ?? (r.cat === "zanpakuto" || r.cat === "kido" ? ["reaper"] : RACES)).some((q) => c.races.includes(q)) && (!r.hybrid || c.races.length > 1);
-  return all.filter(mine).map((r) => { const n = c.races.includes("reaper") ? undefined : r.names?.[c.pick] ?? c.races.map((q) => r.names?.[q]).find(Boolean); return n ? { ...r, name: n } : r; });
+  // a recipe several races share is shown once, in the way of the race the character chose (or their other one)
+  const order: Race[] = [c.pick, ...c.races.filter((q) => q !== c.pick)].filter((q) => c.races.includes(q));
+  const allowed = (r: Recipe): Race[] => r.races ?? (CAT_RACE[r.cat] ? [CAT_RACE[r.cat]!] : RACES);
+  const mine = (r: Recipe) => allowed(r).some((q) => c.races.includes(q)) && (!r.hybrid || c.races.length > 1);
+  return all.filter(mine).map((r) => {
+    const as = order.find((q) => allowed(r).includes(q) && (!r.cats || r.cats[q])) ?? order.find((q) => allowed(r).includes(q)) ?? c.pick;
+    const name = as === "reaper" ? r.name : r.names?.[as] ?? r.name, cat = r.cats?.[as] ?? r.cat;
+    return { ...r, name, cat };
+  });
 }
 
 type Biome = "desert" | "forest" | "snow";
@@ -343,8 +457,8 @@ export interface NetHooks {
   dig(x: number, y: number, t: number): void;
   place(x: number, y: number, item: Item): void;
   chestOpen(key: string): void;
-  chestPut(key: string, item: Item, n: number): void;
-  chestTake(key: string, item: Item, n: number): void;
+  chestPut(key: string, item: Item, n: number, cell?: number): void;
+  chestTake(key: string, item: Item, n: number, cell?: number): void;
   chestName(key: string, name: string): void;
   summon(boss: BossId, item: Item | null, at: { x: number; y: number } | null): void;
 }
@@ -358,7 +472,7 @@ type Target = { x: number; y: number; w: number; h: number } & ({ id: string; re
 interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number; aggro: boolean; lost: number; look: number; wdir: number; wt: number; boss?: BossId; aim?: number; ph?: number; tick?: number; id?: number; n?: number }
 interface Proj { struck?: Set<string>; x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
-interface Drop { x: number; y: number; vy: number; item: Item; n: number }
+interface Drop { x: number; y: number; vy: number; item: Item; n: number; wait?: number }
 interface FloatText { x: number; y: number; life: number; text: string; color: string }
 interface Player extends Body { face: number; hp: number; rei: number; inv: number; swing: number; swingDur: number; swingA: number; swingDir: number; swingHit: Set<Enemy>; dash: number; combo: number; comboT: number; jumps: number; anim: number; stam: number; stamT: number; aim: boolean; charge: number }
 
@@ -439,7 +553,9 @@ export interface Snapshot {
   form: string; aiming: boolean; charge: number; arrow: number; arrows: number[];
   reading: { title: string; text: string; id: string; cat: string; sealed: string } | null;
   tablets: Tablet[]; tabletCount: number;
-  chest: { key: string; name: string; items: Partial<Record<Item, number>> } | null;
+  chest: { key: string; name: string; cells: Cell<Item>[]; tier: number } | null;
+  /** The pack, cell by cell (the first ten are the hotbar), and the stack held on the cursor. */
+  pack: Cell<Slot>[]; hand: Cell<Slot>;
   party: { name: string; level: number; race: string; host: boolean }[];
   cine: boolean;
 }
@@ -452,7 +568,12 @@ export class Game {
   z: Zanpakuto;
   p: Player;
   spawn = { x: 0, y: 0 };
-  inv: Record<Item, number> = { ...(Object.fromEntries(ITEMS.map((i) => [i, 0])) as Record<Item, number>), torch: 10 };
+  /** The pack: PACK cells, the first HOTBAR of them the hotbar. Every count in the game comes from here. */
+  bag = new Bag<Slot>(packOf([["sword", 1], ["pick", 1], ["torch", 10]]), stackMax);
+  /** The stack held on the cursor while the inventory is open (it still counts as carried). */
+  hand: Cell<Slot> = null;
+  /** Item totals, read and written like plain numbers: `inv.stone -= 1` takes one stone out of the pack. */
+  inv: Record<Item, number> = this.invView();
   warm = false;
   bedSet = false;
   sel = 0;
@@ -549,10 +670,7 @@ export class Game {
     this.p = { x: this.spawn.x, y: this.spawn.y, vx: 0, vy: 0, w: 12, h: 28, ground: false, face: 1, hp: 100, rei: 100, inv: 0, swing: 0, swingDur: 0.25, swingA: 0, swingDir: 1, swingHit: new Set(), dash: 0, combo: 0, comboT: 0, jumps: 1, anim: 0, stam: 100, stamT: 0, aim: false, charge: 0 };
     if (!save) { // a new character starts with their race's own weapon
       const own = this.char.races.map((q): "sword" | "claws" | "kojaku" => (q === "reaper" ? "sword" : q === "hollow" ? "claws" : "kojaku"));
-      for (const w of own) if (w !== "sword") this.inv[w] = 1;
-      const bar: (Slot | null)[] = [own[0] ?? "sword", "pick", "torch", ...own.slice(1)];
-      while (bar.length < 10) bar.push(null);
-      this.hotbar = bar;
+      this.bag = new Bag<Slot>(packOf([[own[0] ?? "sword", 1], ["pick", 1], ["torch", 10], ...own.slice(1).map((w): [Slot, number] => [w, 1])]), stackMax);
       this.say(`You are ${kindName(this.char)}. Your power is still asleep: its name comes to you at level ${REVEAL_LEVEL}.`);
     }
     if (save) this.load(save);
@@ -564,10 +682,10 @@ export class Game {
 
   destroy() { void this.sfx.ac?.close().catch(() => undefined); }
   say(s: string) { this.log.unshift(s); if (this.log.length > 5) this.log.pop(); }
-  maxRei() { return this.st.rei + 100 + (this.unlocked.has("bankai") ? 50 : 0) + (this.unlocked.has("final") ? 50 : 0); }
+  maxRei() { return Math.round((this.st.rei + 100 + (this.unlocked.has("bankai") ? 50 : 0) + (this.unlocked.has("final") ? 50 : 0)) * (this.unlocked.has("badge") || this.unlocked.has("cross") ? 1.15 : 1)); }
 
   get(x: number, y: number) { if (x < 0 || y < 0 || x >= WW || y >= WH) return SEKKI; return this.tiles[y * WW + x] ?? AIR; }
-  get hpMax() { return this.maxHp + this.st.hp; }
+  get hpMax() { return Math.round((this.maxHp + this.st.hp) * (this.unlocked.has("bonemask") ? 1.1 : 1)); }
   /** Called for every block change, so a shared world can pass it on. */
   onSet: ((x: number, y: number, t: number) => void) | null = null;
   set(x: number, y: number, t: number) {
@@ -736,6 +854,9 @@ export class Game {
     if (this.hollow > 0) m *= 1.6;
     for (const id of ["edge1", "edge2", "edge3"] as const) if (this.unlocked.has(id)) m *= 1.15;
     if (this.unlocked.has("edge4")) m *= 1.3;
+    if (this.bankai) { const f = formById(this.formId)?.race; if ((f === "reaper" && this.unlocked.has("tenshintai")) || (f === "hollow" && this.unlocked.has("resseal")) || (f === "quincy" && this.unlocked.has("halo"))) m *= 1.15; }
+    const held = this.hotbar[this.sel];
+    if ((held === "sword" && this.unlocked.has("zanjutsu")) || (weaponOf(held)?.type === "claw" && this.unlocked.has("predator"))) m *= 1.1;
     if (["lightning", "dark"].includes(this.z.element) && this.unlocked.has("shikai")) m *= 1.25;
     if (this.swapT > 0) m *= 1.4; // a hybrid's resonance after changing between their two natures
     return m;
@@ -865,6 +986,7 @@ export class Game {
   }
 
   craft(rc: Recipe, times = 1) {
+    if (!this.recs.some((q) => q.id === rc.id)) return this.say("Your kind cannot make that."); // race recipes are checked here, not just hidden
     if (rc.needs && !holds(this.story, rc.needs)) return this.say(`Not yet. First: ${condText(rc.needs)}.`);
     if (rc.station && !this.nearStation(rc.station)) return this.say(`Stand near a ${STATION_NAME[rc.station]}.`);
     const isTool = !!rc.item && (!!TOOLS[rc.item.item] || !!WEAPONS[rc.item.item]);
@@ -875,12 +997,13 @@ export class Game {
     let made = 0;
     for (let i = 0; i < (rc.ability || isTool ? 1 : times); i++) {
       if (cost.some(([k, v]) => this.inv[k] < v)) break;
+      let at: number | undefined;
       for (const [k, v] of cost) {
+        // an upgraded weapon takes the old one's place
+        if (rc.item && WEAPONS[k]) { const c = this.bag.cells.findIndex((q) => q?.id === k); if (c >= 0) at = c; }
         this.inv[k] -= v;
-        // an upgraded weapon takes the old one's place on the hotbar
-        if (rc.item && WEAPONS[k] && this.inv[k] <= 0) { const at = this.hotbar.indexOf(k); if (at >= 0) this.hotbar[at] = this.hotbar.includes(rc.item.item) ? null : rc.item.item; }
       }
-      if (rc.item) this.give(rc.item.item, rc.item.n);
+      if (rc.item) this.give(rc.item.item, rc.item.n, at);
       made++;
     }
     if (!made) return this.say("Missing materials.");
@@ -911,19 +1034,100 @@ export class Game {
   daylight() { const s = Math.sin((this.time - 0.25) * Math.PI * 2); return Math.max(0.12, Math.min(1, s * 2 + 0.6)); }
 
   // ---------- inventory ----------
-  hotbar: (Slot | null)[] = ["sword", "pick", "torch", null, null, null, null, null, null, null];
+  /** What is in each hotbar cell (read only: the hotbar is the first cells of the pack). */
+  get hotbar(): (Slot | null)[] { return this.bag.cells.slice(0, HOTBAR).map((c) => c?.id ?? null); }
   pickups: { item: Item; n: number; t: number }[] = [];
-  give(item: Item, n: number) {
-    this.inv[item] += n;
+  private invView(): Record<Item, number> {
+    const get = (k: string) => (isItem(k) ? this.bag.count(k) + (this.hand?.id === k ? this.hand.n : 0) : undefined);
+    return new Proxy({} as Record<Item, number>, {
+      get: (_, k) => (typeof k === "string" ? get(k) : undefined),
+      set: (_, k, v) => {
+        if (typeof k !== "string" || !isItem(k) || typeof v !== "number" || !Number.isFinite(v)) return true;
+        const cur = get(k) ?? 0, want = Math.max(0, Math.floor(v));
+        if (want > cur) this.store(k, want - cur);
+        else if (want < cur) {
+          this.bag.prefer = this.sel;
+          let left = cur - want - this.bag.remove(k, cur - want);
+          if (left > 0 && this.hand?.id === k) { const t = Math.min(left, this.hand.n); this.hand.n -= t; left -= t; if (this.hand.n <= 0) this.hand = null; }
+        }
+        return true;
+      },
+      has: (_, k) => typeof k === "string" && isItem(k),
+      ownKeys: () => [...ITEMS],
+      getOwnPropertyDescriptor: (_, k) => (typeof k === "string" && isItem(k) ? { enumerable: true, configurable: true, writable: true, value: get(k) } : undefined),
+    });
+  }
+  /** Things worth keeping at hand go to an empty hotbar cell first; materials go to the pack. */
+  private handy(item: Item) {
+    return PLACE[item] !== undefined || !!TOOLS[item] || !!WEAPONS[item] || ["beacon", "respec", "bait", "horn", "elixir", "candy", "bomb", "gkey", "butterfly", "ginto"].includes(item);
+  }
+  /** Put items in the pack (an empty cell from `at` first, if given). What does not fit falls at the player's feet. */
+  private store(item: Item, n: number, at?: number) {
+    const left = this.bag.add(item, n, at ?? (this.handy(item) ? 0 : HOTBAR));
+    if (left > 0) {
+      this.drops.push({ x: this.p.x + 2, y: this.p.y + 4, vy: -120, item, n: left, wait: 1.2 });
+      if ((this.cds["full"] ?? 0) <= 0) { this.cds["full"] = 3; this.say("Your pack is full."); }
+    }
+  }
+  give(item: Item, n: number, at?: number) {
+    if (!(n > 0)) return;
+    this.store(item, n, at);
     const ex = this.pickups.find((q) => q.item === item);
     if (ex) { ex.n += n; ex.t = 2.5; } else { this.pickups.unshift({ item, n, t: 2.5 }); if (this.pickups.length > 6) this.pickups.pop(); }
-    if ((PLACE[item] !== undefined || TOOLS[item] || WEAPONS[item] || item === "beacon" || item === "respec" || item === "bait" || item === "horn" || item === "elixir" || item === "candy" || item === "bomb") && !this.hotbar.includes(item)) { const i = this.hotbar.indexOf(null); if (i >= 0) this.hotbar[i] = item; }
   }
+  /** Put a hotbar thing into hotbar cell `i` (swapping with what was there). Kept for older callers; the UI moves cells directly. */
   assign(i: number, s: Slot | null) {
-    if (i < 0 || i >= this.hotbar.length) return;
-    const j = s ? this.hotbar.indexOf(s) : -1;
-    if (j >= 0) this.hotbar[j] = this.hotbar[i] ?? null;
-    this.hotbar[i] = s;
+    if (i < 0 || i >= HOTBAR || !s) return;
+    const j = this.bag.cells.findIndex((c) => c?.id === s);
+    if (j < 0 || j === i) return;
+    const a = this.bag.cells[i] ?? null; this.bag.cells[i] = this.bag.cells[j] ?? null; this.bag.cells[j] = a; this.bag.touch();
+  }
+
+  // ---------- slot screens: the pack, and an open chest ----------
+  /** Soul-bound things stay with the player: they never go into a chest. */
+  static bound(id: Slot) { return id === "sword" || id === "pick" || id === "claws" || id === "kojaku"; }
+  /** The open chest's cells as a Bag (it edits the chest's own cells). */
+  private chestBag(): Bag<Slot> | null { const c = this.openedChest(); return c ? new Bag<Slot>(c.cells as Cell<Slot>[], stackMax) : null; }
+  /** A click on a cell of the pack ("pack") or the open chest ("chest"). `full` is the left button; `shift` moves the whole cell across. */
+  slotClick(where: "pack" | "chest", i: number, full = true, shift = false) {
+    const d = this.dialog;
+    if (where === "chest") {
+      const ch = this.openedChest();
+      if (!ch || !d) return;
+      const cell = ch.cells[i] ?? null;
+      if (this.net) { // a shared chest lives on the host: ask it, items move when it says yes
+        if (this.hand && !Game.bound(this.hand.id)) { const h = this.hand; this.hand = null; this.net.chestPut(d.id, h.id as Item, h.n, i); this.sfx.play("pick"); }
+        else if (!this.hand && cell) { const n = shift || full ? cell.n : Math.ceil(cell.n / 2); if (this.bag.room(cell.id) >= n) this.net.chestTake(d.id, cell.id, n, i); else this.say("Your pack is full."); }
+        return;
+      }
+      const cb = this.chestBag()!;
+      if (shift && !this.hand) quickMove(cb, i, this.bag, () => true, HOTBAR);
+      else this.hand = clickCell(cb, i, this.hand, full, (id) => !Game.bound(id));
+      this.onChest?.(d.id, ch); this.sfx.play("pick");
+      return;
+    }
+    if (shift && !this.hand) {
+      const cb = this.chestBag(), c = this.bag.cells[i];
+      if (cb && c && !Game.bound(c.id) && d) {
+        if (this.net) { const n = Math.min(c.n, cb.room(c.id)); if (n > 0) { this.bag.cells[i] = c.n - n > 0 ? { id: c.id, n: c.n - n } : null; this.bag.touch(); this.net.chestPut(d.id, c.id as Item, n); } }
+        else { quickMove(this.bag, i, cb, (id) => !Game.bound(id)); this.onChest?.(d.id, this.openedChest()!); }
+      } else if (c) { // no chest: hop between the hotbar and the pack
+        const to = new Bag<Slot>(i < HOTBAR ? this.bag.cells.slice(HOTBAR) : this.bag.cells.slice(0, HOTBAR), stackMax);
+        const moved = quickMove(this.bag, i, to);
+        if (moved) { const off = i < HOTBAR ? HOTBAR : 0; to.cells.forEach((q, k) => { this.bag.cells[off + k] = q; }); this.bag.touch(); }
+      }
+      this.sfx.play("pick"); return;
+    }
+    this.hand = clickCell(this.bag, i, this.hand, full);
+    this.sfx.play("pick");
+  }
+  /** Put the cursor's stack back in the pack (closing a slot screen never loses it). */
+  returnHand() {
+    const h = this.hand;
+    if (!h) return;
+    this.hand = null;
+    if (h.id === "sword" || h.id === "pick") { const left = this.bag.add(h.id, h.n, 0); if (left) this.bag.cells.push({ id: h.id, n: left }); }
+    else this.store(h.id, h.n);
   }
 
   // ---------- update ----------
@@ -1016,7 +1220,8 @@ export class Game {
     const slot = this.hotbar[this.sel] ?? null;
     const click = this.mouse.down && !this.prevDown, released = !this.mouse.down && this.prevDown;
     this.prevDown = this.mouse.down;
-    if (this.mouse.right && !this.prevRight) this.rightClick();
+    if ((this.mouse.right && !this.prevRight) || this.rightTaps > 0) this.rightClick();
+    this.rightTaps = 0;
     this.prevRight = !!this.mouse.right;
     const wpn = weaponOf(slot);
     if (wpn?.type === "bow" && slot) this.useBow(wpn, slot, dt, click, released); else { p.aim = false; p.charge = 0; }
@@ -1036,9 +1241,10 @@ export class Game {
           // True Bankai: every swing throws the blade's element
           if (this.bankai && this.formId === "true" && slot === "sword" && p.combo !== 2) this.shoot({ x: p.x + 6, y: p.y + 12, vx: a.dx * 520, vy: a.dy * 520, life: 0.5, dmg: 14 * this.mult() * this.st.spirit, color: ELEMENT_COLOR[this.z.element], r: 11, shape: "wave", elemental: true });
         }
-      } else if (slot === "elixir" || slot === "candy") {
+      } else if (slot === "elixir" || slot === "candy" || slot === "ginto") {
         if (click && this.inv[slot] > 0 && (this.cds["potion"] ?? 0) <= 0) {
           this.inv[slot]--; this.cds["potion"] = slot === "elixir" ? 8 : 4; this.sfx.play("heal");
+          if (slot === "ginto") this.burst(p.x + 6, p.y + 4, 20, "#bfe9ff", 180, 0.5, 2, -40);
           if (slot === "elixir") { p.hp = Math.min(this.hpMax, p.hp + 60); this.text(p.x + 6, p.y - 6, "+60", "#ff7aa5"); }
           else { p.rei = maxRei; this.text(p.x + 6, p.y - 6, "reiatsu full", "#7dffa0"); }
           this.burst(p.x + 6, p.y + 12, 16, ITEM_COLOR[slot], 140, 0.6, 3, -80);
@@ -1108,7 +1314,7 @@ export class Game {
         const ea = Math.atan2(e.y + e.h / 2 - cy, e.x + e.w / 2 - cx) - p.swingA;
         if (d > 16 && Math.abs(Math.atan2(Math.sin(ea), Math.cos(ea))) > 1.5) continue;
         p.swingHit.add(e);
-        const crit = Math.random() < this.st.crit + (this.unlocked.has("lurecharm") ? 0.08 : 0);
+        const crit = Math.random() < this.st.crit + (this.unlocked.has("lurecharm") ? 0.08 : 0) + (this.unlocked.has("ink") ? 0.06 : 0);
         const dealt = wpn.dmg * this.mult() * this.st.melee * ml * (p.combo === 2 ? 1.8 + this.st.finisher : 1) * (0.85 + Math.random() * 0.3) * (crit ? 2 : 1);
         this.hurtEnemy(e, dealt, Math.cos(p.swingA), imbued, crit);
         this.rpg.mastery[wpn.type] = (this.rpg.mastery[wpn.type] ?? 0) + 1;
@@ -1178,9 +1384,11 @@ export class Game {
     // drops
     for (const d of this.drops) {
       const dx = p.x + 6 - d.x, dy = p.y + 14 - d.y, l = Math.hypot(dx, dy) || 1;
-      if (l < (this.unlocked.has("charm") ? 170 : 80)) { d.x += dx / l * 320 * dt; d.y += dy / l * 320 * dt; d.vy = 0; }
+      if (d.wait) d.wait = Math.max(0, d.wait - dt);
+      const room = d.wait ? 0 : this.bag.room(d.item); // a full pack leaves things lying where they are
+      if (room > 0 && l < (this.unlocked.has("charm") ? 170 : 80)) { d.x += dx / l * 320 * dt; d.y += dy / l * 320 * dt; d.vy = 0; }
       else { d.vy = Math.min(d.vy + 900 * dt, 400); const ny = d.y + d.vy * dt; if (this.solid(Math.floor(d.x / TS), Math.floor((ny + 6) / TS))) d.vy = 0; else d.y = ny; }
-      if (l < 14) { this.give(d.item, d.n); d.n = 0; this.sfx.play("pick"); }
+      if (room > 0 && l < 14) { const k = Math.min(room, d.n); this.give(d.item, k); d.n -= k; this.sfx.play("pick"); }
     }
     this.drops = this.drops.filter((d) => d.n > 0);
     for (const pa of this.parts) { pa.x += pa.vx * dt; pa.y += pa.vy * dt; pa.vy += pa.g * dt; pa.life -= dt; }
@@ -1210,9 +1418,9 @@ export class Game {
   guest = false;
 
   breakTile(tx: number, ty: number, t: number) {
-    if (t === CHESTBOX) { // a chest with something in it stays where it is, so nothing is lost or copied
+    if (isChest(t)) { // a chest with something in it stays where it is, so nothing is lost or copied
       const key = `${this.realm}:${ty * WW + tx}`, ch = this.chests[key];
-      if (ch && Object.values(ch.items).some((n) => (n ?? 0) > 0)) { this.mine = { x: -1, y: -1, p: 0 }; if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 2; this.say("Empty the chest before breaking it."); } return; }
+      if (ch && ch.cells.some((c) => c && c.n > 0)) { this.mine = { x: -1, y: -1, p: 0 }; if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 2; this.say("Empty the chest before breaking it."); } return; }
       delete this.chests[key];
     }
     this.set(tx, ty, AIR);
@@ -1825,7 +2033,7 @@ export class Game {
     } else { this.dialog = { kind: "travel", id: t.id }; this.sfx.play("talk"); }
     this.paused = !this.shared; this.keys.clear(); this.mouse.down = false;
   }
-  closeDialog() { this.dialog = null; this.paused = false; }
+  closeDialog() { this.dialog = null; this.paused = false; this.returnHand(); }
   /** Ask the person being talked to about something. */
   topic(id: string) {
     const d = this.dialog, t = d?.kind === "talk" ? npcById(d.id)?.topics.find((q) => q.id === id) : undefined;
@@ -2134,7 +2342,7 @@ export class Game {
     }
     const voll = this.bankai && this.formId === "voll" && !!w.rei, n = type.n + this.st.arrows + (voll ? 2 : 0);
     const schrift = !!w.rei && this.unlocked.has("schrift"), el = this.power("quincy")?.element ?? this.z.element;
-    const crit = Math.random() < this.st.crit + (this.unlocked.has("lurecharm") ? 0.08 : 0);
+    const crit = Math.random() < this.st.crit + (this.unlocked.has("lurecharm") ? 0.08 : 0) + (this.unlocked.has("ink") ? 0.06 : 0);
     const dmg = w.dmg * (1 + charge * 1.5) * type.dmg * this.mult() * (w.rei ? this.st.spirit : this.st.melee) * (1 + masteryLevel(this.rpg.mastery.bow) * 0.02) * (crit ? 2 : 1);
     const base = Math.atan2(a.dy, a.dx), v = w.range * (0.8 + charge * 0.4);
     for (let i = 0; i < n; i++) {
@@ -2146,22 +2354,33 @@ export class Game {
   }
 
   // ---------- right click, storage chests ----------
+  /** Right clicks, counted when the button goes down: a tap shorter than one frame still counts. */
+  rightTaps = 0;
+  /** The storage chest at or right around a block (chests are easy to miss by a pixel). */
+  chestNear(tx: number, ty: number): [number, number] | null {
+    if (isChest(this.get(tx, ty))) return [tx, ty];
+    for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1]] as const) if (isChest(this.get(tx + dx, ty + dy))) return [tx + dx, ty + dy];
+    return null;
+  }
   rightClick() {
     if (this.dialog || this.paused) return;
     const a = this.aim(), tx = Math.floor(a.wx / TS), ty = Math.floor(a.wy / TS), p = this.p;
     if (Math.hypot(tx * TS + 8 - (p.x + 6), ty * TS + 8 - (p.y + 14)) > TS * 6.5) return;
-    const t = this.get(tx, ty);
+    const t = this.get(tx, ty), c = this.chestNear(tx, ty);
     if (t === CHEST) this.breakTile(tx, ty, t);
-    else if (t === CHESTBOX) this.openChest(`${this.realm}:${ty * WW + tx}`);
+    else if (c) this.openChest(`${this.realm}:${c[1] * WW + c[0]}`);
   }
+  /** The tile a chest key points at, in this realm. */
+  tileAtKey(key: string) { const [realm, idx] = key.split(":"), i = Number(idx); return realm === this.realm && Number.isInteger(i) && i >= 0 && i < WW * WH ? this.tiles[i] ?? AIR : AIR; }
   openChest(key: string) {
     if (this.readOnly) { this.say("Chests can be used while you are in the same realm as the host, and the host is online."); return; }
-    if (this.net) { this.net.chestOpen(key); return; } // opens when the host sends what is inside
+    if (this.net) { this.net.chestOpen(key); this.say("Opening the chest..."); return; } // opens when the host sends what is inside
     this.showChest(key);
   }
   /** Open the chest window (on a guest, once the host has sent what is inside). */
   showChest(key: string) {
-    this.chests[key] ??= { name: "Chest", items: {} };
+    const size = CHEST_SIZE[this.tileAtKey(key)] ?? 20, old = this.chests[key];
+    this.chests[key] = old && old.cells.length >= size ? old : chestFrom(old, size);
     this.dialog = { kind: "chest", id: key }; this.paused = this.party <= 1 && !this.shared; this.keys.clear(); this.mouse.down = false; this.mouse.right = false; this.sfx.play("talk");
   }
   openedChest() { const d = this.dialog; return d?.kind === "chest" ? this.chests[d.id] : undefined; }
@@ -2171,22 +2390,22 @@ export class Game {
   stash(item: Item, n: number) {
     const ch = this.openedChest(), d = this.dialog;
     n = Math.floor(n);
-    if (!ch || !d || !(n > 0) || this.inv[item] < n || item === "claws" || item === "kojaku") return false;
-    if (this.net) { // set the items aside; the host puts them in, or they come back
-      this.inv[item] -= n; if (this.inv[item] <= 0) this.hotbar = this.hotbar.map((q) => (q === item ? null : q));
-      this.net.chestPut(d.id, item, n); this.sfx.play("pick"); return true;
-    }
-    this.inv[item] -= n; ch.items[item] = (ch.items[item] ?? 0) + n;
-    if (this.inv[item] <= 0) this.hotbar = this.hotbar.map((q) => (q === item ? null : q));
+    if (!ch || !d || !(n > 0) || this.inv[item] < n || Game.bound(item)) return false;
+    const cb = new Bag<Item>(ch.cells, stackMax);
+    n = Math.min(n, cb.room(item));
+    if (n <= 0) { this.say("The chest is full."); return false; }
+    this.inv[item] -= n;
+    if (this.net) { this.net.chestPut(d.id, item, n); this.sfx.play("pick"); return true; } // set aside: the host puts them in, or they come back
+    cb.add(item, n);
     this.onChest?.(d.id, ch); this.sfx.play("pick");
     return true;
   }
   unstash(item: Item, n: number) {
-    const ch = this.openedChest(), d = this.dialog, have = ch?.items[item] ?? 0;
-    n = Math.floor(n);
+    const ch = this.openedChest(), d = this.dialog, have = chestCount(ch, item);
+    n = Math.min(Math.floor(n), this.bag.room(item));
     if (!ch || !d || !(n > 0) || have < n) return false;
     if (this.net) { this.net.chestTake(d.id, item, n); return true; } // the items arrive when the host hands them over
-    if (have === n) delete ch.items[item]; else ch.items[item] = have - n;
+    new Bag<Item>(ch.cells, stackMax).remove(item, n);
     this.give(item, n); this.onChest?.(d.id, ch); this.sfx.play("pick");
     return true;
   }
@@ -2237,22 +2456,38 @@ export class Game {
   }
   /** The chest at `key`, if one stands there in the host's current realm. */
   hostChest(key: string): Chest | null {
-    const [realm, idx] = key.split(":"), i = Number(idx);
-    if (realm !== this.realm || !Number.isInteger(i) || i < 0 || i >= WW * WH || this.tiles[i] !== CHESTBOX) return null;
-    return (this.chests[key] ??= { name: "Chest", items: {} });
+    const t = this.tileAtKey(key);
+    if (!isChest(t)) return null;
+    const size = CHEST_SIZE[t] ?? 20, old = this.chests[key];
+    return (this.chests[key] = old && old.cells.length >= size ? old : chestFrom(old, size));
   }
-  hostChestPut(key: string, item: Item, n: number): HostResult {
+  private chestCopy(ch: Chest): Chest { return { name: ch.name, cells: ch.cells.map((c) => (c ? { ...c } : null)) }; }
+  /** A guest puts `n` of `item` in (into `cell` if it fits there). All of it goes in, or none. */
+  hostChestPut(key: string, item: Item, n: number, cell?: number): HostResult {
     const ch = this.hostChest(key);
-    if (!ch || !ITEMS.includes(item) || !Number.isInteger(n) || n <= 0 || n > 9999) return { ok: false, why: "That chest is gone." };
-    ch.items[item] = (ch.items[item] ?? 0) + n; this.onChest?.(key, ch);
-    return { ok: true, chest: JSON.parse(JSON.stringify(ch)) as Chest };
-  }
-  hostChestTake(key: string, item: Item, n: number): HostResult {
-    const ch = this.hostChest(key), have = ch?.items[item] ?? 0;
-    if (!ch || !Number.isInteger(n) || n <= 0 || have < n) return { ok: false, why: "Someone else took it first.", ...(ch ? { chest: JSON.parse(JSON.stringify(ch)) as Chest } : {}) };
-    if (have === n) delete ch.items[item]; else ch.items[item] = have - n;
+    if (!ch || !ITEMS.includes(item) || !Number.isInteger(n) || n <= 0 || n > 9999 || Game.bound(item)) return { ok: false, why: "That chest is gone." };
+    const cb = new Bag<Item>(ch.cells, stackMax);
+    if (cb.room(item) < n) return { ok: false, why: "The chest is full.", chest: this.chestCopy(ch) };
+    let left = n;
+    if (cell !== undefined && Number.isInteger(cell) && cell >= 0 && cell < ch.cells.length) {
+      const c = ch.cells[cell], lim = cb.limit(item);
+      if (!c) { const k = Math.min(lim, left); ch.cells[cell] = { id: item, n: k }; left -= k; }
+      else if (c.id === item) { const k = Math.min(lim - c.n, left); c.n += k; left -= k; }
+    }
+    cb.add(item, left);
     this.onChest?.(key, ch);
-    return { ok: true, chest: JSON.parse(JSON.stringify(ch)) as Chest };
+    return { ok: true, chest: this.chestCopy(ch) };
+  }
+  /** A guest takes `n` of `item` out (from `cell` first). */
+  hostChestTake(key: string, item: Item, n: number, cell?: number): HostResult {
+    const ch = this.hostChest(key), have = chestCount(ch, item);
+    if (!ch || !Number.isInteger(n) || n <= 0 || have < n) return { ok: false, why: "Someone else took it first.", ...(ch ? { chest: this.chestCopy(ch) } : {}) };
+    let left = n;
+    const c = cell !== undefined ? ch.cells[cell] : undefined;
+    if (c && c.id === item) { const k = Math.min(c.n, left); c.n -= k; left -= k; if (c.n <= 0) ch.cells[cell!] = null; }
+    if (left > 0) new Bag<Item>(ch.cells, stackMax).remove(item, left);
+    this.onChest?.(key, ch);
+    return { ok: true, chest: this.chestCopy(ch) };
   }
   /** A guest calls a boss (with its item, or by the girl in the village). The host checks the boss can come now. */
   hostSummon(id: BossId, who: { x: number; y: number; face: number; realm: Realm }, at: { x: number; y: number } | null): HostResult {
@@ -2420,7 +2655,7 @@ export class Game {
     const home = live("living");
     return {
       v: this.legacy ? 1 : 2, deco: true, seed: this.seed, wielder: this.z.wielder, diff: home ? diffOf(home.tiles, home.orig) : [], x: Math.round(this.p.x), y: Math.round(this.p.y), hp: Math.round(this.p.hp), rei: Math.round(this.p.rei),
-      maxHp: this.maxHp, inv: { ...this.inv }, hotbar: [...this.hotbar], unlocked: [...this.unlocked], time: this.time, day: this.day, look: this.look,
+      maxHp: this.maxHp, inv: { ...this.inv }, hotbar: [...this.hotbar], pack: this.packSave(), unlocked: [...this.unlocked], time: this.time, day: this.day, look: this.look,
       ...(beds.living ? { spawn: beds.living } : {}),
       realm: this.realm, realms, beds, at: { ...this.at, [this.realm]: [Math.round(this.p.x), Math.round(this.p.y)] },
       story: JSON.parse(JSON.stringify(this.story)) as StoryState,
@@ -2429,7 +2664,9 @@ export class Game {
     };
   }
   load(s: SaveData) {
-    this.tablets = { ...(s.tablets ?? {}) }; this.chests = { ...(s.chests ?? {}) };
+    this.tablets = { ...(s.tablets ?? {}) };
+    this.chests = {};
+    for (const [k, c] of Object.entries(s.chests ?? {})) this.chests[k] = chestFrom(c, 20); // older saves held item counts: they become cells, nothing lost
     this.loadPlayer(s);
     applyDiff(this.tiles, s.diff);
     if (this.legacy && !s.deco) this.stamp("living", true, true); // an older world: add the new buildings around what the player built
@@ -2446,7 +2683,7 @@ export class Game {
   }
 
   /** The part of a save that belongs to one player: in a shared world each player keeps their own. */
-  loadPlayer(s: Pick<SaveData, "hp" | "rei" | "maxHp" | "inv" | "hotbar" | "unlocked" | "story" | "rpg" | "known" | "stam" | "arrow">) {
+  loadPlayer(s: Pick<SaveData, "hp" | "rei" | "maxHp" | "inv" | "hotbar" | "unlocked" | "story" | "rpg" | "known" | "stam" | "arrow" | "pack">) {
     const empty = newRpg();
     this.rpg = s.rpg ? { ...empty, ...s.rpg, attrs: { ...empty.attrs, ...s.rpg.attrs } } : empty;
     this.known = s.known ?? !s.rpg; // a world older than races: the blade's name was never hidden
@@ -2455,8 +2692,8 @@ export class Game {
     if (s.rpg) for (const f of FORMS) if (this.rpg.level < f.level) { this.unlocked.delete(f.id); if (f.id === "segunda") this.unlocked.delete("lanza"); if (f.id === "voll") this.unlocked.delete("regen"); if (f.id === "schrift") this.unlocked.delete("sstrike"); }
     this.st = statsOf(this.rpg, this.char);
     this.maxHp = s.maxHp; this.p.hp = s.hp; this.p.rei = s.rei; this.p.stam = s.stam ?? 100; this.arrow = s.arrow ?? 0;
-    for (const k of Object.keys(this.inv) as Item[]) this.inv[k] = s.inv[k] ?? 0;
-    this.hotbar = this.hotbar.map((_, i) => s.hotbar[i] ?? null);
+    this.hand = null;
+    this.bag = new Bag<Slot>(s.pack ? cellsFrom<Slot>(s.pack, PACK, isSlot, stackMax) : legacyPack(s.inv, s.hotbar), stackMax);
     this.story = { ...newStory(), ...(s.story ?? {}) };
     this.checkForms();
   }
@@ -2484,7 +2721,13 @@ export class Game {
     this.onSet = hook;
   }
   /** One player's part of the save. */
-  savePlayer() { const s = this.serialize(); return { hp: s.hp, rei: s.rei, maxHp: s.maxHp, inv: s.inv, hotbar: s.hotbar, unlocked: s.unlocked, story: s.story, rpg: s.rpg, known: s.known, stam: s.stam, arrow: s.arrow, look: s.look, char: s.char }; }
+  /** The pack for a save, with whatever is on the cursor put back in. */
+  packSave(): ([Slot, number] | null)[] {
+    const b = new Bag<Slot>(this.bag.cells.map((c) => (c ? { ...c } : null)), stackMax);
+    if (this.hand) { const left = b.add(this.hand.id, this.hand.n, HOTBAR); if (left) b.cells.push({ id: this.hand.id, n: left }); }
+    return b.toJSON();
+  }
+  savePlayer() { const s = this.serialize(); return { hp: s.hp, rei: s.rei, maxHp: s.maxHp, inv: s.inv, hotbar: s.hotbar, pack: s.pack, unlocked: s.unlocked, story: s.story, rpg: s.rpg, known: s.known, stam: s.stam, arrow: s.arrow, look: s.look, char: s.char }; }
 
   // ---------- render ----------
   resize(w: number, h: number) {
@@ -3286,7 +3529,8 @@ export class Game {
       form: this.bankai ? formById(this.formId)?.name ?? "Bankai" : "", aiming: this.p.aim, charge: this.p.charge, arrow: this.arrow, arrows: this.arrowsKnown(),
       reading: this.dialog?.kind === "lore" ? this.tabletAt(this.dialog.id) : null,
       tablets: this.story.tabs.flatMap((k) => (this.tablets[k] ? [this.tablets[k]] : [])), tabletCount: Object.keys(this.tablets).length,
-      chest: chest && this.dialog ? { key: this.dialog.id, name: chest.name, items: { ...chest.items } } : null,
+      chest: chest && this.dialog ? { key: this.dialog.id, name: chest.name, cells: chest.cells.map((c) => (c ? { ...c } : null)), tier: CHEST_SIZE[this.tileAtKey(this.dialog.id)] ?? 20 } : null,
+      pack: this.bag.cells.map((c) => (c ? { ...c } : null)), hand: this.hand ? { ...this.hand } : null,
       party: [{ name: "You", level: this.rpg.level, race: kindName(this.char), host: !this.guest }, ...[...this.others.values()].map((o) => ({ name: o.name, level: o.level, race: o.race, host: false }))],
       cine: !!this.cine,
     };
