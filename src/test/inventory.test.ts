@@ -296,6 +296,7 @@ describe("light and caves", () => {
     const old = new Game(fakeCanvas(), z, 12, s);
     expect(mouths(fresh)).toBeLessThan(mouths(old) * 0.6);
     expect(old.serialize().gen).toBe(1); // an old world stays an old-shape world
-    expect(reload(fresh).tiles).toEqual(fresh.tiles); // the same world on every load
+    const again = new Game(fakeCanvas(), z, 12, JSON.parse(JSON.stringify(fresh.serialize())) as SaveData);
+    expect(again.tiles.every((t, i) => t === fresh.tiles[i])).toBe(true); // the same world on every load
   });
 });
