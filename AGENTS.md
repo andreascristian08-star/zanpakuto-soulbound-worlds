@@ -79,3 +79,6 @@ use the editor.
 - The sealed zanpakuto is the same for every Soul Reaper; Shikai/Bankai/True Bankai shapes and how each Bankai fights come from blades.ts (bladeStyle). Why: owner rule.
 - Race people and quest variants are data in racestory.ts (woven into NPCS/QUESTS); conditions can ask race, hybrid, form and released. Game.syncStory keeps story.races/forms/form current. Why: dialogue answers to who the player is.
 - Past the map's edges the world is endless (chunks.ts, 64-block chunks made from the seed). Use Game.get/set/topAt/wallAt/tkey for any x; never index tiles/top/walls with an x that may be outside 0..WW. Chunk changes are saved in SaveData.chunks. Why: the map itself and old saves are unchanged.
+
+- Characters (players and NPCs) share one base model in look.ts: `bodyRects` → `spritePix`. A Look may carry `outfit` (index into OUTFITS) and `gear` (ids from ACCESSORIES). Both are optional and travel in the net LookSchema. Menus draw people with `CharSprite`/`AnimatedSprite` from Sprite.tsx, so they match the game. NPC outfits follow their gear (`outfitFor`). Add new outfits or accessories at the end of those lists; do not reorder them.
+- Light from other players (their body glow, Bankai form and a held torch/lantern/lamp/campfire) is part of the light map on every screen. `heldLightOf` is the one table for what a held item lights.

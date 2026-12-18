@@ -6,7 +6,8 @@ import { lovable } from "@/integrations/lovable";
 import type { Json } from "@/integrations/supabase/types";
 import { CAT_RACE, Game, ITEM_DESC, ITEM_NAME, STATION_NAME, TOOLS, recipes, type AbilityId, type Item, type Recipe, type RecipeCat, type SaveData, type Slot, type Snapshot, type Station } from "./engine";
 import { iconRects, type IconId } from "./icons";
-import { HAIR_COLORS, HAIR_STYLES, ROBES, SASHES, SKINS, bodyRects, defaultLook, randomLook, type Look } from "./look";
+import { ACCESSORIES, HAIR_COLORS, HAIR_STYLES, OUTFITS, ROBES, SASHES, SKINS, defaultLook, randomLook, type Look } from "./look";
+import { AnimatedSprite } from "./Sprite";
 import { ELEMENT_COLOR, ELEMENT_EFFECT, ZANPAKUTO, type Zanpakuto } from "./zanpakuto";
 import { condText, holds } from "./story";
 import { RACES, RACE_BLURB, RACE_COLOR, RACE_NAME, buildCharacter, type Character, type Dice, type Race } from "./races";
@@ -67,12 +68,10 @@ interface Session { z: Zanpakuto; seed: number; save: SaveData | null; worldId: 
   fresh?: boolean }
 
 function CharacterPreview({ look }: { look: Look }) {
-  const b = bodyRects(look);
   return (
-    <svg viewBox="-12 -6 24 36" width={112} height={168} shapeRendering="crispEdges" role="img" aria-label="Your character" data-testid="character-preview" className="rounded-sm border-2 border-border bg-[#2a3350]">
-      <rect x={-12} y={28} width={24} height={2} fill="#58b947" />
-      {[...b.legs, ...b.upper].map((q, i) => <rect key={i} x={q[0]} y={q[1]} width={q[2]} height={q[3]} fill={q[4]} />)}
-    </svg>
+    <div className="rounded-sm border-2 border-border bg-[#2a2440] px-2 pt-1" data-testid="character-preview">
+      <AnimatedSprite look={look} scale={4} />
+    </div>
   );
 }
 function Swatches({ label, options, value, onPick }: { label: string; options: string[]; value: string; onPick: (v: string) => void }) {
@@ -91,7 +90,7 @@ function Swatches({ label, options, value, onPick }: { label: string; options: s
 function Customizer({ look, onChange }: { look: Look; onChange: (l: Look) => void }) {
   return (
     <div className="mt-5 border-t-2 border-border pt-4 text-left">
-      <p className="mb-3 text-center text-muted-foreground">Shape your soul reaper</p>
+      <p className="mb-3 text-center text-muted-foreground">Shape your character</p>
       <div className="grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
         <div className="flex flex-col items-center gap-2">
           <CharacterPreview look={look} />
@@ -111,6 +110,27 @@ function Customizer({ look, onChange }: { look: Look; onChange: (l: Look) => voi
           <Swatches label="Skin" options={SKINS} value={look.skin} onPick={(skin) => onChange({ ...look, skin })} />
           <Swatches label="Robe" options={ROBES} value={look.robe} onPick={(robe) => onChange({ ...look, robe })} />
           <Swatches label="Sash" options={SASHES} value={look.sash} onPick={(sash) => onChange({ ...look, sash })} />
+          <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2">
+            <span className="text-sm text-muted-foreground">Outfit</span>
+            <div className="flex flex-wrap gap-1">
+              {OUTFITS.map((n, i) => (
+                <button key={n} type="button" onClick={() => onChange({ ...look, outfit: i })} aria-pressed={(look.outfit ?? 0) === i}
+                  className={`rounded-sm border-2 px-2 py-0.5 text-sm ${(look.outfit ?? 0) === i ? "border-primary" : "border-border text-muted-foreground"}`}>{n}</button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-start gap-2">
+            <span className="pt-1 text-sm text-muted-foreground">Extras</span>
+            <div className="flex flex-wrap gap-1">
+              {ACCESSORIES.map(([id, n]) => {
+                const on = (look.gear ?? []).includes(id);
+                return (
+                  <button key={id} type="button" aria-pressed={on} onClick={() => onChange({ ...look, gear: on ? (look.gear ?? []).filter((g) => g !== id) : [...(look.gear ?? []), id].slice(0, 6) })}
+                    className={`rounded-sm border-2 px-2 py-0.5 text-sm ${on ? "border-primary" : "border-border text-muted-foreground"}`}>{n}</button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </div>
     </div>

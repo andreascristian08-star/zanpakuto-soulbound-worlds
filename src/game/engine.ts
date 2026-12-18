@@ -37,6 +37,10 @@ const WOOD_PLANK: Record<string, number> = { pine_planks: PLANK_PINE, birch_plan
 /** Storage chests by tile, and how many cells each holds. */
 const CHEST_SIZE: Record<number, number> = { [CHESTBOX]: 20, [CHEST2]: 30, [CHEST3]: 40, [CHEST4]: 50, [CHEST5]: 60 };
 const isChest = (t: number) => CHEST_SIZE[t] !== undefined;
+/** The light an item gives when held (a torch, a lantern...), for any player. */
+export function heldLightOf(s: string | null | undefined): { reach: number; color: string } | null {
+  return s === "torch" ? { reach: 11, color: "#ff9a3a" } : s === "lantern" ? { reach: 14, color: "#7fe6ff" } : s === "paperlamp" ? { reach: 10, color: "#ffb35a" } : s === "campfire" ? { reach: 9, color: "#ff8a2b" } : null;
+}
 /** Blocks beyond the screen edge that light is still worked out for. */
 const LIGHT_MARGIN = 12;
 /** The world shaping version given to new worlds (see Game.reshape). */
@@ -712,10 +716,7 @@ export class Game {
     return L;
   }
   /** The light the held item gives (a torch, a lantern), if any. */
-  heldLight(): { reach: number; color: string } | null {
-    const s = this.hotbar[this.sel];
-    return s === "torch" ? { reach: 11, color: "#ff9a3a" } : s === "lantern" ? { reach: 14, color: "#7fe6ff" } : s === "paperlamp" ? { reach: 10, color: "#ffb35a" } : s === "campfire" ? { reach: 9, color: "#ff8a2b" } : null;
-  }
+  heldLight(): { reach: number; color: string } | null { return heldLightOf(this.hotbar[this.sel]); }
   /** Where the player's hand is, in world pixels. */
   handPos() { const p = this.p; return { x: p.x + 6 + p.face * 7, y: p.y + 12 }; }
   glows = new Map<string, HTMLCanvasElement>();
@@ -3413,6 +3414,13 @@ export class Game {
     // a torch or lantern in hand lights the way, wherever the player goes
     const heldLight = this.heldLight();
     if (heldLight) { const hp = this.handPos(); lights.push([hp.x / TS, hp.y / TS, heldLight.reach * (0.96 + 0.04 * Math.sin(now * 11)), 1]); }
+    // every other player gives light too: their own glow, a released form, and a torch or lantern in hand
+    for (const o of this.others.values()) {
+      if (o.realm !== this.realm) continue;
+      lights.push([(o.x + 6) / TS, (o.y + 14) / TS, o.form ? 10 : 6, o.form || o.mask ? 0.9 : 0.55]);
+      const hl = heldLightOf(o.held);
+      if (hl) { const hx = o.x + 6 + o.face * 7, hy = o.y + 12; lights.push([hx / TS, hy / TS, hl.reach * (0.96 + 0.04 * Math.sin(now * 11 + o.x)), 1]); }
+    }
     const lw = x1 - x0 + 1, lh = y1 - y0 + 1;
     if (!this.light) this.light = document.createElement("canvas");
     if (this.light.width !== lw || this.light.height !== lh) { this.light.width = lw; this.light.height = lh; }
@@ -3440,6 +3448,7 @@ export class Game {
     const el = this.z.element, col = ELEMENT_COLOR[el];
     c.globalCompositeOperation = "lighter";
     if (heldLight) { const hp = this.handPos(); this.glow(hp.x, hp.y - 4, heldLight.reach * 4.2 + Math.sin(now * 11) * 3, heldLight.color, 0.34); }
+    for (const o of this.others.values()) { const hl = o.realm === this.realm ? heldLightOf(o.held) : null; if (hl) this.glow(o.x + 6 + o.face * 7, o.y + 8, hl.reach * 4.2 + Math.sin(now * 11 + o.x) * 3, hl.color, 0.34); }
     for (const gt of glowTiles) {
       const t = gt[2], gx = gt[0] ?? 0, gy = gt[1] ?? 0;
       if (t === LANTERN) this.glow(gx, gy, 58, "#7fe6ff", 0.36);
@@ -3978,7 +3987,7 @@ export class Game {
   }
   /** One character frame as an image, made once and kept. */
   charImg(look: Look, o: BodyOpts, pose: Pose) {
-    const key = `${look.hair}${look.style}${look.skin}${look.robe}${look.sash}${(look.gear ?? []).join()}|${o.armor ? 1 : 0}${o.haori ? 1 : 0}${o.bankai ? 1 : 0}${(o.races ?? []).join()}|${pose.mode}${pose.frame ?? 0}`;
+    const key = `${look.hair}${look.style}${look.skin}${look.robe}${look.sash}${look.outfit ?? 0}${(look.gear ?? []).join()}|${o.armor ? 1 : 0}${o.haori ? 1 : 0}${o.bankai ? 1 : 0}${(o.races ?? []).join()}|${pose.mode}${pose.frame ?? 0}`;
     let im = this.charImgs.get(key);
     if (!im) { const sp = spritePix(look, o, pose); im = { cv: this.spriteImg(sp), sp }; if (this.charImgs.size > 600) this.charImgs.clear(); this.charImgs.set(key, im); }
     return im;

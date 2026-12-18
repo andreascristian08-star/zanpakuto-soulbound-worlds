@@ -2,10 +2,12 @@
 // Konso duty and asked about their zanpakuto; Hollows are hunted, feared, or recruited, and talk turns to hunger,
 // evolution and Resurrección; Quincies carry an old grudge and an older pride. Hybrids unsettle everyone.
 // This file holds that writing as data; story.ts folds it into the people and quests.
+import { outfitFor } from "./look";
 import type { Line, NpcDef, QuestDef, QuestVariant, Topic } from "./story";
 import type { Race } from "./races";
 
-const L = (hair: string, style: number, skin: string, robe: string, sash: string, gear?: string[]) => ({ hair, style, skin, robe, sash, ...(gear ? { gear } : {}) });
+// NPCs wear the same base model as players: the outfit layer follows what they carry
+const L = (hair: string, style: number, skin: string, robe: string, sash: string, gear?: string[]) => ({ hair, style, skin, robe, sash, outfit: outfitFor(gear), ...(gear ? { gear } : {}) });
 
 /** People who come only to souls of one race, each with a place of their own. */
 export const RACE_NPCS: NpcDef[] = [

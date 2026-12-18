@@ -2,7 +2,7 @@
 // portal travel and the journal. They only read the engine's snapshot and call its story methods.
 import { useEffect, useState } from "react";
 import { ITEM_NAME, type Game, type Item, type Snapshot } from "./engine";
-import { bodyRects } from "./look";
+import { CharSprite } from "./Sprite";
 import {
   BOSSES, CHAPTERS, EPILOGUE, LORE, NPCS, QUESTS, REALMS, REALM_ORDER, bossBlockers, chapterOf, condText, greeting, holds, localQuest, loreById, npcById, questProgress, questsActive, questsDue, questsOffered, reportTo,
   type NpcDef, type QuestDef, type Realm, type StoryState,
@@ -28,11 +28,11 @@ function questWay(q: QuestDef, snap: Snapshot, ready: boolean) {
 }
 
 function Portrait({ npc, size = 84 }: { npc: NpcDef; size?: number }) {
-  const b = bodyRects(npc.look);
+  // the person as they stand in the world: the same base model, head and shoulders
   return (
-    <svg viewBox="-10 -3 20 24" width={size} height={size * 1.2} shapeRendering="crispEdges" role="img" aria-label={npc.name} className="shrink-0 rounded-sm border-2 border-white/25 bg-[#2a3350]">
-      {[...b.legs, ...b.upper].map((q, i) => <rect key={i} x={q[0]} y={q[1]} width={q[2]} height={q[3]} fill={q[4]} />)}
-    </svg>
+    <div className="shrink-0 overflow-hidden rounded-sm border-2 border-white/25 bg-[#2a3350]" style={{ width: size, height: size * 1.1 }}>
+      <CharSprite look={npc.look} pose={{ mode: "idle", phase: 0, t: 0, frame: 0 }} crop={[-13, 18]} scale={size / 30} label={npc.name} />
+    </div>
   );
 }
 

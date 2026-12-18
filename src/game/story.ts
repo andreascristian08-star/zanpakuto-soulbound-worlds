@@ -1,7 +1,7 @@
 // Story data: realms, bosses, people, quests and lore. Everything here is plain data plus small pure
 // helpers, so a new boss, person, quest or realm is added by appending an entry, not by editing the engine.
 import type { Item } from "./engine";
-import type { Look } from "./look";
+import { outfitFor, type Look } from "./look";
 import type { Race } from "./races";
 import { weave } from "./racestory";
 
@@ -294,7 +294,8 @@ export interface NpcDef {
   /** Greetings: the last one whose condition holds is used. */
   greet: Line[]; topics: Topic[];
 }
-const L = (hair: string, style: number, skin: string, robe: string, sash: string, gear?: string[]): Look => ({ hair, style, skin, robe, sash, ...(gear ? { gear } : {}) });
+// NPCs wear the same base model as players: the outfit layer follows what they carry
+const L = (hair: string, style: number, skin: string, robe: string, sash: string, gear?: string[]): Look => ({ hair, style, skin, robe, sash, outfit: outfitFor(gear), ...(gear ? { gear } : {}) });
 export const NPCS: NpcDef[] = [
   { id: "girl", name: "A girl in a white dress", title: "Alone in the empty village", realm: "living", site: "village", look: L("#1a1a22", 2, "#f8dcc0", "#f2f2f2", "#f2f2f2"), trait: "She never blinks.",
     when: { boss: "kyoru" }, until: "fischer", act: { label: "Reach out and take her hand", boss: "fischer" },
