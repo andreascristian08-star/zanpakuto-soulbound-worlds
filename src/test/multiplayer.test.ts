@@ -662,3 +662,33 @@ describe("the endless world", () => {
     expect(bea.g.get(x, y)).toBe(0);
   });
 });
+
+describe("shared storage", () => {
+  it("a guest drags stacks into a shared chest and back: the host keeps it, nothing is copied or lost", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const x = Math.floor((w.host.g.p.x + 6) / 16) + 1, y = w.host.g.top[x]! - 1;
+    w.host.g.set(x, y, 56); // an iron chest: 40 slots
+    const key = `living:${y * WW + x}`;
+    w.run(300);
+    bea.g.give("stone", 150);
+    bea.g.net!.chestOpen(key);
+    w.run(400);
+    expect(bea.g.snapshot().chest?.cells.length).toBe(40);
+    const total = () => bea.g.inv.stone + chestCount(w.host.g.chests[key], "stone");
+    const from = bea.g.bag.cells.findIndex((c) => c?.id === "stone" && c.n === 100);
+    bea.g.slotClick("pack", from, true); // pick up 100
+    bea.g.slotClick("chest", 7, true); // drop them into slot 8
+    w.run(500);
+    expect(w.host.g.chests[key]!.cells[7]).toEqual({ id: "stone", n: 100 });
+    expect(total()).toBe(150);
+    bea.g.slotClick("chest", 7, false); // take half back
+    w.run(500);
+    expect(total()).toBe(150);
+    expect(bea.g.inv.stone).toBe(100);
+    // and the pack is saved with her character, separately from the host's
+    const back = asCharSave(JSON.parse(JSON.stringify(charOf(bea.g))));
+    expect(back?.player.pack?.some((c) => c?.[0] === "stone")).toBe(true);
+  });
+});

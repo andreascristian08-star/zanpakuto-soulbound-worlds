@@ -35,7 +35,7 @@ use the editor.
 - Saves live in the Cloud table `worlds` (one row per world, own rows only) and are written from the browser client in BleachGame.tsx. Why: RLS scopes rows to the player, so no server function is needed.
 - A save stores the world seed plus a diff against the freshly generated tiles (Game.serialize/load), never the whole map. Why: keeps rows small; changing generate() invalidates old saves, so bump SaveData.v when it changes.
 - Game.update() must not touch the canvas or DOM. Why: src/test/engine.test.ts runs it headless with a fake canvas.
-- The hotbar is per-game state (Game.hotbar), changed only through give()/assign(). Why: the HUD mirrors it from snapshot().
+- The pack is Game.bag (src/game/bag.ts): 50 cells, the first 10 are the hotbar; stacks hold up to 100 (tools, weapons and keys 1). Game.inv is a view over it (reading counts, writing adds or removes). Moves go through Game.slotClick/returnHand only. Why: one place keeps totals right, so items never vanish or copy.
 - The player sprite comes only from bodyRects() in src/game/look.ts, used by the engine and the creator preview. Why: one source keeps the preview identical to the in-game character.
 - Enemy pursuit goes through Game.sees() (range + line of sight); non-boss enemies wander otherwise. Why: owner rule, covered by src/test/engine.test.ts.
 - New tile or item ids are appended, never renumbered, and generate() is left unchanged. Why: saves store tile ids and a diff against the generated map.
@@ -69,3 +69,13 @@ use the editor.
 - New generated sites are appended at the end of plan() with their own rng (as the Senkaimon are). Why: existing worlds must keep every older place where it was.
 - Boss damage is recorded per player only through Game.recordBossDmg (clamped to remaining life; guest hits carry a hit number the host counts once). On a boss's fall the host's MpSession.bossSplit decides who is within BOSS_REWARD_RANGE (200 blocks) and each one's experience share; everything else in the reward goes to all of them. Why: no duplicate or out-of-range rewards.
 - The boss health bar (src/game/BossBar.tsx) reads Snapshot.boss; hits reach it through Game.noteBossHit (the host relays them to guests in StateMsg.bh). Why: every player sees the same hits.
+- Chests are Chest { name, cells } sized by their tile (CHEST_SIZE: 20/30/40/50/60); older saves' item counts become cells via chestFrom(). Guests move chest stacks only through chestPut/chestTake with a cell number, answered by the host. Why: one authority; nothing lost from old saves.
+- Recipes belong to races through Recipe.races / CAT_RACE, filed per race with Recipe.cats; Game.craft refuses recipes not in this character's list. Why: owner rule, each race has its own menu.
+- Trees are drawn whole from trees.ts (kind by place, leaves and column: Game.kindAt); LOG/QUARTZ/leaf tiles still hold the shape and are never drawn one by one. Each kind gives its own wood (TREE[kind].wood). Why: generate() stays untouched, old worlds get the new trees.
+- New worlds get gen = 2 (SaveData.gen): Game.reshape() runs right after generate() (fewer cave mouths, long tunnels). Old worlds keep gen 1 and their shape. Why: a save is a diff against the generated map.
+- Light is spread block by block (Game.spreadLight), slowed by solid blocks; held torches and lanterns add a light at the hand. Why: caves light up, rock blocks light.
+- Ordinary Hollows are drawn from hollows.ts by look (Game.lookOf); every non-boss spawn goes through Game.allowedKind (no Adjuchas outside Hueco Mundo, no Menos Grande or Vasto Lorde except from spawnBoss). Why: owner rule.
+- Every humanoid (player, other players, NPCs) is drawn from look.ts spritePix frames (POSE_FRAMES) with an outline; Look.gear adds named pieces. Why: one base model, as on the reference sheet.
+- The sealed zanpakuto is the same for every Soul Reaper; Shikai/Bankai/True Bankai shapes and how each Bankai fights come from blades.ts (bladeStyle). Why: owner rule.
+- Race people and quest variants are data in racestory.ts (woven into NPCS/QUESTS); conditions can ask race, hybrid, form and released. Game.syncStory keeps story.races/forms/form current. Why: dialogue answers to who the player is.
+- Past the map's edges the world is endless (chunks.ts, 64-block chunks made from the seed). Use Game.get/set/topAt/wallAt/tkey for any x; never index tiles/top/walls with an x that may be outside 0..WW. Chunk changes are saved in SaveData.chunks. Why: the map itself and old saves are unchanged.
