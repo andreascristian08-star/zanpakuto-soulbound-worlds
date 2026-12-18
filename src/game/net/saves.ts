@@ -10,7 +10,7 @@ import type { Realm } from "../story";
 /** What mp_worlds.data holds. */
 export interface WorldDoc { save: SaveData; tileSeq: number }
 
-type PlayerPart = Pick<SaveData, "hp" | "rei" | "maxHp" | "inv" | "hotbar" | "pack" | "unlocked" | "story" | "rpg" | "known" | "stam" | "arrow">;
+type PlayerPart = Pick<SaveData, "hp" | "rei" | "maxHp" | "inv" | "hotbar" | "pack" | "unlocked" | "story" | "rpg" | "known" | "stam" | "arrow" | "hammer">;
 /** What mp_characters.data holds: one player's own progress in one shared world. */
 export interface CharSave {
   v: 1; wielder: string; look: Look; char: Character; player: PlayerPart;
@@ -22,7 +22,7 @@ export function charOf(g: Game): CharSave {
   const s = g.serialize();
   return {
     v: 1, wielder: s.wielder, look: s.look ?? g.look, char: s.char ?? g.char,
-    player: defined({ hp: s.hp, rei: s.rei, maxHp: s.maxHp, inv: s.inv, hotbar: s.hotbar, pack: s.pack, unlocked: s.unlocked, story: s.story, rpg: s.rpg, known: s.known, stam: s.stam, arrow: s.arrow }) as PlayerPart,
+    player: defined({ hp: s.hp, rei: s.rei, maxHp: s.maxHp, inv: s.inv, hotbar: s.hotbar, pack: s.pack, unlocked: s.unlocked, story: s.story, rpg: s.rpg, known: s.known, stam: s.stam, arrow: s.arrow, hammer: s.hammer }) as PlayerPart,
     realm: s.realm ?? "living", x: s.x, y: s.y, at: s.at ?? {},
   };
 }

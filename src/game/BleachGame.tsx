@@ -47,7 +47,11 @@ const TAB_STYLE: Record<Race, string> = { reaper: "border-[#e8e8ee] text-[#e8e8e
 const slotName = (s: Slot) => (s === "sword" ? "Zanpakuto" : s === "pick" ? "Soul Pick" : ITEM_NAME[s]);
 const STATION_MARK: Record<Station, string> = { bench: "🛠", furnace: "🔥", shrine: "⛩", altar: "◈" };
 const recipeIcon = (r: Recipe): IconId => (r.item ? r.item.item : r.cat === "zanpakuto" || r.cat === "bankai" ? "sword" : r.cat === "kido" || r.cat === "hollow_arts" || r.cat === "arrows" ? "scroll" : r.cat === "masks" ? "mask" : r.cat === "claws" ? "claws" : r.cat === "bows" || r.cat === "voll" ? "kojaku" : "robe");
-const BTN = "rounded-sm border-2 border-white/30 bg-black/60 px-3 py-1 text-sm hover:border-primary";
+const BTN = "rounded-md border border-white/20 bg-black/55 px-3 py-1 text-sm backdrop-blur-sm transition-colors hover:border-[#a45cff] hover:bg-[#a45cff]/15";
+/** The panels: dark glass with a violet edge, each opening with a quick rise. */
+const GLASS = "rounded-xl border border-white/12 bg-[#08060f]/70 shadow-[0_12px_32px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(164,92,255,0.35)] backdrop-blur-md animate-[panelIn_0.16s_ease-out]";
+const SECTION = "rounded-lg border border-white/10 bg-white/[0.03] p-2";
+const SECTION_TITLE = "mb-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-white/55";
 
 function ItemIcon({ slot, color, dim, size = 30 }: { slot: IconId; color: string; dim?: boolean; size?: number }) {
   return (
@@ -346,7 +350,10 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
   const worldId = useRef<string | null>(session.worldId);
   const saving = useRef(false);
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  /** TAB: the inventory panel. E: the crafting panel. They are separate, and can be open together. */
   const [open, setOpen] = useState(false);
+  const [craftOpen, setCraftOpen] = useState(false);
+  const [craftQuery, setCraftQuery] = useState("");
   const refresh = () => { const gg = gameRef.current; if (gg) setSnap(gg.snapshot()); };
   const [saveMsg, setSaveMsg] = useState(userId ? "" : "Not signed in — this world won't be saved");
   const charKey = snap ? `${snap.char.pick}:${snap.char.races.join(",")}` : "";
@@ -428,7 +435,8 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
     const first = setTimeout(() => { if (!mpPlan) void saveRef.current(); }, 3000);
     const kd = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if (k === "escape") { setOpen(false); g.returnHand(); setBook(false); setJournal(false); setPlayers(false); setCharOpen(false); g.closeDialog(); return; }
+      if (k === "escape") { setOpen(false); setCraftOpen(false); g.returnHand(); setBook(false); setJournal(false); setPlayers(false); setCharOpen(false); g.closeDialog(); return; }
+      if (k === "tab") { e.preventDefault(); if (!g.dialog) { setOpen((o) => !o); g.returnHand(); } return; } // TAB: the inventory, and nothing else
       if (e.target instanceof HTMLInputElement) return;
       if (g.dialog) return; // a conversation is open: the buttons on screen drive it
       if (k === "t") { setOpen(false); setBook(false); setJournal(false); g.interact(); return; }
@@ -437,7 +445,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
       if (k === "p" && mpPlan) { setPlayers((o) => !o); return; }
       if (k === " ") e.preventDefault();
       if (k === "b") { setBook((o) => !o); return; }
-      if (k === "e") { setOpen((o) => !o); g.returnHand(); return; }
+      if (k === "e") { setCraftOpen((o) => !o); return; }
       if (k === "m") { g.sfx.muted = !g.sfx.muted; return; }
       if (k.length === 1 && k >= "0" && k <= "9") g.sel = k === "0" ? 9 : Number(k) - 1;
       if (k === "q") g.cast("q");
@@ -510,6 +518,10 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
   const picked = recs.find((r) => r.id === pickId) ?? recs[0];
   const madeBy = (item: Item) => recs.find((r) => r.item?.item === item);
   const shown = snap ? recs.map((r) => ({ r, st: info(r, snap) })).filter(({ r, st }) => (tab === "all" || r.cat === tab) && (!onlyReady || st.ok)) : [];
+  const cq = craftQuery.trim().toLowerCase();
+  const craftShown = shown.filter(({ r }) => !cq || r.name.toLowerCase().includes(cq) || (Object.keys(r.cost) as Item[]).some((k) => ITEM_NAME[k].toLowerCase().includes(cq)));
+  /** For tooltips: where an item comes from, and how many things it goes into. */
+  const craftNote = (sl: Slot) => { const from = recs.find((r) => r.item?.item === sl), into = recs.filter((r) => (r.cost as Record<string, number>)[sl]).length; return [from ? `Made ${from.station ? `at a ${STATION_NAME[from.station]}` : "by hand"}` : "", into ? `Used in ${into} recipe${into > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · "); };
 
   return (
     <div className="relative h-screen w-screen select-none overflow-hidden bg-black font-pixel text-white" onContextMenu={(e) => e.preventDefault()}>
@@ -586,7 +598,8 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
           <div className="absolute bottom-3 right-3 flex flex-col items-end gap-1">
             {saveMsg && <span className="text-xs text-white/60">{saveMsg}</span>}
             <div className="flex gap-2">
-              <button onClick={() => { setOpen((o) => !o); g?.returnHand(); }} className={BTN}>Inventory (E){ready > 0 ? ` · ${ready} to forge` : ""}</button>
+              <button onClick={() => { setOpen((o) => !o); g?.returnHand(); }} className={BTN} data-testid="inventory-button">Inventory (Tab)</button>
+              <button onClick={() => setCraftOpen((o) => !o)} className={BTN} data-testid="crafting-button">Crafting (E){ready > 0 ? ` · ${ready} to forge` : ""}</button>
               <button onClick={() => setBook((o) => !o)} className={BTN}>Recipe book (B)</button>
               <button onClick={() => setCharOpen((o) => !o)} className={BTN} data-testid="character-button">Character (K){snap.points + snap.skillPoints > 0 ? ` · ${snap.points + snap.skillPoints} to spend` : ""}</button>
               <button onClick={() => setJournal((o) => !o)} className={BTN}>Journal (J)</button>
@@ -596,63 +609,82 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
               <button onClick={() => void quit()} className={BTN}>{mpPlan ? "Save & leave world" : userId ? "Save & quit" : "Quit"}</button>
             </div>
           </div>
-          {open && (
-            <div className="absolute left-3 top-24 flex max-h-[72vh] w-[min(52rem,calc(100vw-1.5rem))] gap-3 rounded-sm border-2 border-white/25 bg-black/85 p-3" data-testid="inventory">
-              <div className="w-[17.5rem] shrink-0 overflow-y-auto">
-                <h2 className="mb-2 font-display text-xl">Inventory</h2>
-                {g && <>
-                  <SlotGrid cells={snap.pack} where="pack" start={0} count={10} cols={5} game={g} refresh={refresh} sel={snap.sel} color={swordCol} blade={blade} testid="pack-hotbar" />
-                  <div className="my-1.5 border-t border-white/15" />
-                  <SlotGrid cells={snap.pack} where="pack" start={10} cols={5} game={g} refresh={refresh} color={swordCol} blade={blade} testid="pack" />
-                  <HandStack hand={snap.hand} color={swordCol} />
-                </>}
-                <div className="mt-2 rounded-sm border border-white/15 p-2 text-xs text-white/55">
+          {open && g && (
+            <div className={`absolute left-3 top-24 flex max-h-[76vh] w-[39rem] max-w-[calc(100vw-1.5rem)] flex-col gap-2 overflow-y-auto p-3 ${GLASS}`} data-testid="inventory" role="dialog" aria-label="Inventory">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-xl">Inventory</h2>
+                <button type="button" onClick={() => { setOpen(false); g.returnHand(); }} aria-label="Close inventory" className="rounded-md px-2 text-white/60 transition-colors hover:bg-white/10 hover:text-white">✕</button>
+              </div>
+              <section className={SECTION}>
+                <h3 className={SECTION_TITLE}>Backpack</h3>
+                <SlotGrid cells={snap.pack} where="pack" start={10} cols={10} game={g} refresh={refresh} color={swordCol} blade={blade} testid="pack" craft={craftNote} />
+              </section>
+              <section className="rounded-lg border border-[#7a5aa8]/50 bg-[#1c1230]/70 p-2 shadow-[inset_0_0_18px_rgba(164,92,255,0.15)]" data-testid="hotbar-section">
+                <h3 className={`${SECTION_TITLE} text-[#c9a8ff]`}>Hotbar <span className="normal-case tracking-normal text-white/40">· 1–0, mouse wheel or click to select</span></h3>
+                <SlotGrid cells={snap.pack} where="pack" start={0} count={10} cols={10} big game={g} refresh={refresh} sel={snap.sel} color={swordCol} blade={blade} testid="pack-hotbar" craft={craftNote} />
+              </section>
+              <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
+                <section className={SECTION}>
+                  <h3 className={SECTION_TITLE}>Equipment</h3>
+                  <div className="flex items-center gap-2">
+                    <SlotGrid cells={[snap.hammer]} where="hammer" count={1} cols={1} game={g} refresh={refresh} color={swordCol} blade={blade} testid="hammer-slot" craft={craftNote} />
+                    <div className="w-28 text-[11px] leading-tight text-white/55">{snap.inv.hammer > 0 ? "Builder's Hammer block slot: put a building block here to place walls." : "Make a Builder's Hammer to build background walls."}</div>
+                  </div>
+                </section>
+                <section className={`${SECTION} text-xs text-white/55`}>
                   {snap.hand ? <><span className="text-sm text-white">{snap.hand.id === "sword" ? blade : slotName(snap.hand.id)}</span><span className="block">{ITEM_DESC[snap.hand.id]}</span></>
-                    : "Drag or click a stack to move it. Right click takes half (or puts down one). Shift-click moves between the hotbar and the pack. Most stacks hold 100."}
-                </div>
-                <h3 className="mt-3 font-display text-lg">Powers</h3>
-                <ul className="mt-1 space-y-0.5 text-xs">
+                    : "Drag or click a stack to move it; let go on another slot to put it there. Right click takes half (or puts down one). Shift-click moves between the hotbar and the backpack. Stacks hold 100."}
+                </section>
+              </div>
+              <section className={SECTION}>
+                <h3 className={SECTION_TITLE}>Powers</h3>
+                <ul className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
                   {PASSIVES.map((a) => <li key={a.id} className={snap.unlocked.includes(a.id) ? "" : "text-white/35"}>{snap.unlocked.includes(a.id) ? "◆" : "◇"} {a.label}</li>)}
                   {ABILITY_KEYS.flatMap((a) => (a.id === "q" || a.id === "f" || a.id === "form" || a.id === "dodge" ? [] : [{ ...a, id: a.id }])).map((a) => <li key={a.id} className={snap.unlocked.includes(a.id) ? "" : "text-white/35"}>{snap.unlocked.includes(a.id) ? "◆" : "◇"} [{a.key}] {a.label}</li>)}
                 </ul>
+              </section>
+              <HandStack hand={snap.hand} color={swordCol} />
+            </div>
+          )}
+          {craftOpen && (
+            <div className={`absolute right-3 top-24 flex max-h-[76vh] w-[34rem] max-w-[calc(100vw-1.5rem)] flex-col p-3 ${GLASS}`} data-testid="crafting" role="dialog" aria-label="Crafting">
+              <div className="mb-2 flex items-center gap-2">
+                <h2 className="font-display text-xl">Crafting</h2>
+                <input value={craftQuery} onChange={(e) => setCraftQuery(e.target.value)} placeholder="Search recipes or ingredients" aria-label="Search crafting recipes" data-testid="craft-search"
+                  className="ml-auto w-52 rounded-md border border-white/20 bg-black/50 px-2 py-1 text-sm outline-hidden transition-colors focus:border-[#a45cff]" />
+                <button type="button" onClick={() => setCraftOpen(false)} aria-label="Close crafting" className="rounded-md px-2 text-white/60 transition-colors hover:bg-white/10 hover:text-white">✕</button>
               </div>
-              <div className="min-w-0 flex-1 overflow-y-auto">
-                <div className="mb-2 flex items-center justify-between">
-                  <h2 className="font-display text-xl">Forge</h2>
-                  <span className="flex gap-2 text-xs">
-                    {(Object.keys(STATION_NAME) as Station[]).map((st) => <span key={st} className={snap.near[st] ? "text-primary" : "text-white/35"} title={snap.near[st] ? `${STATION_NAME[st]} nearby` : `No ${STATION_NAME[st]} nearby`}>{STATION_MARK[st]} {STATION_NAME[st]}</span>)}
-                    <button type="button" onClick={() => setBook(true)} className="rounded-sm border border-white/30 px-2 hover:border-primary">All recipes</button>
-                  </span>
-                </div>
-                <div className="mb-2 flex flex-wrap items-center gap-1 text-xs">
-                  {tabs.map((t) => (
-                    <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-pressed={tab === t.id}
-                      className={`rounded-sm border px-2 py-0.5 ${tabCls(t.id, tab === t.id)}`}>{t.label}</button>
-                  ))}
-                  <button type="button" onClick={() => setOnlyReady((v) => !v)} aria-pressed={onlyReady}
-                    className={`ml-auto rounded-sm border px-2 py-0.5 ${onlyReady ? "border-primary text-white" : "border-white/20 text-white/60 hover:text-white"}`}>Can make now</button>
-                </div>
-                <div className="space-y-2">
-                  {shown.length === 0 && <p className="py-4 text-center text-sm text-white/50">Nothing to make here right now.</p>}
-                  {shown.map(({ r, st }) => (
-                    <div key={r.id} data-testid={`recipe-${r.id}`} className={`rounded-sm border-2 p-2 ${st.ok ? "border-primary/80" : "border-white/10"} ${st.learned ? "opacity-50" : ""}`}>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex min-w-0 items-center gap-2 text-base" style={{ color: r.ability ? col : undefined }}><ItemIcon slot={recipeIcon(r)} color={col} size={24} />{r.name}</span>
-                        <span className="shrink-0 text-xs text-white/60">{st.learned ? (r.ability ? "Learned" : "Owned") : stationLabel(r)}</span>
-                      </div>
-                      <div className="text-xs text-white/70">{r.desc}</div>
-                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                        {(Object.entries(r.cost) as [Item, number][]).map(([k, v]) => (
-                          <span key={k} className={`flex items-center gap-1 ${snap.inv[k] >= v ? "text-white" : "text-[#ff6b7a]"}`}>
-                            <ItemIcon slot={k} color={col} size={16} />{ITEM_NAME[k]} {snap.inv[k]}/{v}
-                          </span>
-                        ))}
-                      </div>
-                      {makeButtons(r, st)}
+              <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                {(Object.keys(STATION_NAME) as Station[]).map((st) => <span key={st} className={snap.near[st] ? "text-[#c9a8ff]" : "text-white/35"} title={snap.near[st] ? `${STATION_NAME[st]} nearby` : `No ${STATION_NAME[st]} nearby`}>{STATION_MARK[st]} {STATION_NAME[st]}</span>)}
+                <button type="button" onClick={() => setBook(true)} className="ml-auto rounded-md border border-white/20 px-2 transition-colors hover:border-[#a45cff]">All recipes (B)</button>
+              </div>
+              <div className="mb-2 flex flex-wrap items-center gap-1 text-xs">
+                {tabs.map((t) => (
+                  <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-pressed={tab === t.id}
+                    className={`rounded-md border px-2 py-0.5 transition-colors ${tabCls(t.id, tab === t.id)}`}>{t.label}</button>
+                ))}
+                <button type="button" onClick={() => setOnlyReady((v) => !v)} aria-pressed={onlyReady}
+                  className={`ml-auto rounded-md border px-2 py-0.5 transition-colors ${onlyReady ? "border-[#a45cff] text-white" : "border-white/20 text-white/60 hover:text-white"}`}>Can make now</button>
+              </div>
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+                {craftShown.length === 0 && <p className="py-4 text-center text-sm text-white/50">Nothing to make here right now.</p>}
+                {craftShown.map(({ r, st }) => (
+                  <div key={r.id} data-testid={`recipe-${r.id}`} className={`rounded-lg border p-2 transition-colors ${st.ok ? "border-[#a45cff]/80 bg-[#a45cff]/[0.08] hover:bg-[#a45cff]/[0.14]" : "border-white/10 bg-white/[0.02]"} ${st.learned ? "opacity-50" : ""}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-2 text-base" style={{ color: r.ability ? col : undefined }}><ItemIcon slot={recipeIcon(r)} color={col} size={24} />{r.name}{!st.ok && !st.learned && <span className="text-[10px] uppercase tracking-wide text-[#ff6b7a]">unavailable</span>}</span>
+                      <span className="shrink-0 text-xs text-white/60">{st.learned ? (r.ability ? "Learned" : "Owned") : stationLabel(r)}</span>
                     </div>
-                  ))}
-                </div>
-                <p className="mt-3 text-xs text-white/50">Stone sometimes drops Coal and Iron Ore, and dirt drops Clay. A Workbench makes tools, doors and blocks; a Furnace smelts bars, glass and bricks. Reishi Shards (blue) are in caves, Spirit Crystals (purple) deep below. Pink Soul Hearts raise your life. Hollows drop Mask Fragments; Menos drop Menos Cores. The Pale Dunes lie far to the west, the Frozen Peaks to the east. Green dots on the map are people: press T next to one to talk. Hueco Mundo and Soul Society are other realms, reached by portals: see the Journal (J). Hollows with yellow eyes have not seen you yet; red eyes are hunting you.</p>
+                    <div className="text-xs text-white/70">{r.desc}</div>
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                      {(Object.entries(r.cost) as [Item, number][]).map(([k, v]) => (
+                        <span key={k} className={`flex items-center gap-1 ${snap.inv[k] >= v ? "text-white" : "text-[#ff6b7a]"}`}>
+                          <ItemIcon slot={k} color={col} size={16} />{ITEM_NAME[k]} <b>{snap.inv[k]}</b>/{v}
+                        </span>
+                      ))}
+                    </div>
+                    {makeButtons(r, st)}
+                  </div>
+                ))}
               </div>
             </div>
           )}

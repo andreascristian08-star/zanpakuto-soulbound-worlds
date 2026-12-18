@@ -94,7 +94,7 @@ export type StateMsg = z.infer<typeof StateSchema>;
 export const TilesSchema = z.object({
   k: z.literal("tiles"), v: z.literal(PROTOCOL), from: id, realm,
   first: z.number().int().min(1), list: z.array(z.number().int()).max(TILE_BATCH_MAX * 3),
-}).refine((m) => m.list.length % 3 === 0 && m.list.every((n, i) => (i % 3 === 0 ? Math.abs(n) < 2_000_000 : i % 3 === 1 ? n >= 0 && n < WH : n >= 0 && n < 256)), "bad tile list"); // x runs past the map's edges
+}).refine((m) => m.list.length % 3 === 0 && m.list.every((n, i) => (i % 3 === 0 ? Math.abs(n) < 2_000_000 : i % 3 === 1 ? n >= 0 && n < WH : n >= 0 && (n < 256 || (n >= 1000 && n < 1256)))), "bad tile list"); // x runs past the map's edges
 export type TilesMsg = z.infer<typeof TilesSchema>;
 
 /** A guest arrives (or comes back) and says which block change it last has. */
@@ -121,7 +121,7 @@ export const KillSchema = z.object({
 });
 /** A guest asks the host to change the world. `rid` numbers the ask, so a repeat is answered, not done twice. */
 export const ReqSchema = z.object({
-  k: z.literal("req"), v: z.literal(PROTOCOL), from: id, rid: int.min(1), op: z.enum(["dig", "place", "open", "put", "take", "name", "summon"]),
+  k: z.literal("req"), v: z.literal(PROTOCOL), from: id, rid: int.min(1), op: z.enum(["dig", "place", "open", "put", "take", "name", "summon", "wall", "unwall"]),
   x: int.min(-2_000_000).max(2_000_000).optional(), y: int.min(0).max(100000).optional(), t: int.min(0).max(255).optional(), item: z.string().max(24).optional(), n: int.min(1).max(9999).optional(),
   key: z.string().max(32).optional(), name: z.string().max(24).optional(), boss: z.enum(BOSS_IDS).optional(), at: z.object({ x: big, y: big }).nullable().optional(),
   /** Chests: the slot the items go into or come from. */

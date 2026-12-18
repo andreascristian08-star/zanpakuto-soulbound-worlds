@@ -42,6 +42,10 @@ const PICK = [
   "................", "....ooooooo.....", "...oHHHHHHHo....", "..oHhhhhhhLHo...", "..oho...oShLHo..", "...o...oSsohLo..", "......oSso.ohHo.", ".....oSso..ohHo.",
   "....oSso...ohHo.", "...oSso.....oho.", "..oSso.......o..", ".oSso...........", "oSso............", "oso.............", ".o..............",
 ];
+const HAMMER = [
+  "................", ".....oooooo.....", "....oHHHHHHo....", "...oHLLLLLhHo...", "...oHhhhhhhHo...", "...oHHHHHHHHo...", "....ooooSoooo...", ".......oSso.....",
+  "......oSso......", ".....oSso.......", "....oSso........", "...oSso.........", "..oSso..........", ".oSso...........", "oSo.............", ".o..............",
+];
 const AXE = [
   "................", "........oooo....", ".......oHHLHo...", "......oHhhSsHo..", "......oHhSsoLHo.", "......ohSsohhLo.", ".....ooSsoohhHo.", "....oSsoo..oho..",
   "...oSso.....o...", "..oSso..........", ".oSso...........", "oSso............", "oso.............", ".o..............",
@@ -152,7 +156,7 @@ const BUILD: Record<IconId, () => Rect[]> = {
     "...oo.oLCo......", "...oGoLCo.......", "....oGGo........", "...oHoGGo.......", "..oHho.oo.......", ".oHho...........", ".oho............", "..o.............",
   ], { L: "#ffffff", C: "sword", G: "#d9b44a", H: "#7a2a2a", h: "#3a1010" }),
   pick: tool(PICK, HEAD.soul),
-  pick_stone: tool(PICK, HEAD.stone), pick_iron: tool(PICK, HEAD.iron), pick_reishi: tool(PICK, HEAD.reishi), pick_crystal: tool(PICK, HEAD.crystal),
+  hammer: tool(HAMMER, HEAD.iron), pick_stone: tool(PICK, HEAD.stone), pick_iron: tool(PICK, HEAD.iron), pick_reishi: tool(PICK, HEAD.reishi), pick_crystal: tool(PICK, HEAD.crystal),
   axe_stone: tool(AXE, HEAD.stone), axe_iron: tool(AXE, HEAD.iron), axe_reishi: tool(AXE, HEAD.reishi),
   shovel_stone: tool(SHOVEL, HEAD.stone), shovel_iron: tool(SHOVEL, HEAD.iron), shovel_reishi: tool(SHOVEL, HEAD.reishi),
   claws: claw("#f0ece0"), boneclaws: claw("#d9cfae"), adjuclaws: claw("#b9bccc"), vastoclaws: claw("#ff4b5c"),

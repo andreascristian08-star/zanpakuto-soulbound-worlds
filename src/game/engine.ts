@@ -67,6 +67,15 @@ const TILE_COLOR: Record<number, string> = {
   47: "#8d8a7a", 48: "#3b1a5a", 49: "#f1ead8", 50: "#8f8ca8", 51: "#ecebe4", 52: "#d9b44a",
 };
 const WALL_COLOR: Record<number, string> = { 1: "#3a2616", 2: "#2d2f37", 3: "#5c3d22", 4: "#6a6557", 5: "#17141f" };
+/** Background walls a player placed carry ids from PWALL up: one per material, so they keep their block's look and
+ *  can be told apart from the natural cave walls (1–5), which are never removable. */
+export const PWALL = 16;
+/** In the shared block-change log, a wall change is sent as WALL_CODE + wall id (tiles are below 256). */
+export const WALL_CODE = 1000;
+const WALL_ITEMS: Item[] = ["dirt", "stone", "planks", "sand", "brick", "sandstone", "snow", "ice", "shoji", "quartzblock", "rooftile", "deepstone", "sandbrick", "snowbrick", "icebrick", "claybrick", "deepbrick", "glass", "pine_planks", "birch_planks", "dark_planks", "ancient_planks", "sakura_planks", "whitewall"];
+/** The wall a block makes when placed with the Builder's Hammer, and back. */
+export const WALL_OF: Partial<Record<Item, number>> = Object.fromEntries(WALL_ITEMS.map((it, i) => [it, PWALL + i]));
+export const ITEM_OF_WALL = (w: number): Item | undefined => (w >= PWALL ? WALL_ITEMS[w - PWALL] : undefined);
 
 function tint(hex: string, f: number) {
   const n = parseInt(hex.slice(1), 16);
@@ -100,7 +109,7 @@ export const ITEMS = ["dirt", "stone", "wood", "planks", "torch", "shrine", "sha
   "chest", "beacon", "fang", "lure", "respec",
   "frag_menos", "frag_kyoru", "frag_fischer", "frag_living4", "gkey", "altar",
   "chest2", "chest3", "chest4", "chest5", "essence", "ginto",
-  "pine_wood", "birch_wood", "dark_wood", "ancient_wood", "dead_wood", "sakura_wood", "pine_planks", "birch_planks", "dark_planks", "ancient_planks", "sakura_planks", "ancientbow"] as const;
+  "pine_wood", "birch_wood", "dark_wood", "ancient_wood", "dead_wood", "sakura_wood", "pine_planks", "birch_planks", "dark_planks", "ancient_planks", "sakura_planks", "ancientbow", "hammer"] as const;
 export type Item = (typeof ITEMS)[number];
 export const ITEM_NAME: Record<Item, string> = {
   dirt: "Dirt", stone: "Stone", wood: "Oak Wood", planks: "Planks", torch: "Torch", shrine: "Zanpakuto Shrine",
@@ -123,7 +132,7 @@ export const ITEM_NAME: Record<Item, string> = {
   chest2: "Reinforced Chest", chest3: "Iron Chest", chest4: "Advanced Chest", chest5: "Legendary Chest",
   essence: "Hollow Essence", ginto: "Gintō Tube",
   pine_wood: "Pine Wood", birch_wood: "Birch Wood", dark_wood: "Dark Wood", ancient_wood: "Ancient Wood", dead_wood: "Dead Wood", sakura_wood: "Sakura Wood",
-  pine_planks: "Pine Planks", birch_planks: "Birch Planks", dark_planks: "Dark Planks", ancient_planks: "Ancient Planks", sakura_planks: "Sakura Planks", ancientbow: "Ancient Bow",
+  pine_planks: "Pine Planks", birch_planks: "Birch Planks", dark_planks: "Dark Planks", ancient_planks: "Ancient Planks", sakura_planks: "Sakura Planks", ancientbow: "Ancient Bow", hammer: "Builder's Hammer",
 };
 export const ITEM_COLOR: Record<Item, string> = {
   dirt: "#6b4428", stone: "#6c6f78", wood: "#5a3a22", planks: "#a8743f", torch: "#ffb02b", shrine: "#c8102e",
@@ -146,7 +155,7 @@ export const ITEM_COLOR: Record<Item, string> = {
   chest2: "#7a5230", chest3: "#8a929e", chest4: "#3a6f8f", chest5: "#d9b44a",
   essence: "#c8102e", ginto: "#9fd8ff",
   pine_wood: "#4a3222", birch_wood: "#dfe3ea", dark_wood: "#3a2a42", ancient_wood: "#5a4030", dead_wood: "#6e4a32", sakura_wood: "#d98aa8",
-  pine_planks: "#c08a52", birch_planks: "#e0c896", dark_planks: "#4a3448", ancient_planks: "#7f6248", sakura_planks: "#d98aa8", ancientbow: "#7f6248",
+  pine_planks: "#c08a52", birch_planks: "#e0c896", dark_planks: "#4a3448", ancient_planks: "#7f6248", sakura_planks: "#d98aa8", ancientbow: "#7f6248", hammer: "#b9c0cc",
 };
 export interface Tool { kind: ToolKind; power: number; tier: number; all?: boolean }
 /** Tools dig their own kind of block `power` times faster than the starting Soul Pick, and other blocks at half speed. */
@@ -233,6 +242,7 @@ export const ITEM_DESC: Record<Slot, string> = {
   pine_planks: "A warm golden building block.", birch_planks: "A pale, clean building block.", dark_planks: "A dark, elegant building block.",
   ancient_planks: "A deep brown building block, heavy with age.", sakura_planks: "A soft pink building block.",
   ancientbow: "A bow carved from ancient wood. Right click to aim, left click to shoot. Uses arrows.",
+  hammer: "Builds behind the world. Put a block in its slot (in your inventory) to place it as a background wall; with the slot empty it knocks out walls you placed. Natural cave walls do not move.",
 };
 export interface SaveData {
   v: 1 | 2; seed: number; wielder: string; diff: number[]; x: number; y: number; hp: number; rei: number; maxHp: number;
@@ -247,6 +257,10 @@ export interface SaveData {
   chests?: Record<string, Chest>; rpg?: Rpg; char?: Character; stam?: number; arrow?: number;
   /** Changes to the land past the map's edges: by realm and chunk, [index, tile, ...] against the generated chunk. */
   chunks?: Partial<Record<Realm, Record<string, number[]>>>;
+  /** Background walls placed by players (the Builder's Hammer), by realm and "x,y": the wall id (PWALL and up). */
+  pwalls?: Partial<Record<Realm, Record<string, number>>>;
+  /** The block held in this player's Builder's Hammer slot. */
+  hammer?: [Slot, number] | null;
   /** Which version of world shaping made this world (missing: before caves were reshaped). Never changes for a world. */
   gen?: number;
   /** The player already knows their power's name (always true for worlds older than races). */
@@ -257,7 +271,7 @@ export interface Chest { name: string; cells: Cell<Item>[] }
 const isItem = (id: string): id is Item => (ITEMS as readonly string[]).includes(id);
 /** Things that never stack (tools, weapons, keys): one per cell. */
 export function stackMax(id: Slot): number {
-  if (id === "sword" || id === "pick" || id === "gkey" || TOOLS[id as Item] || WEAPONS[id as Item]) return 1;
+  if (id === "sword" || id === "pick" || id === "gkey" || id === "hammer" || TOOLS[id as Item] || WEAPONS[id as Item]) return 1;
   return 100;
 }
 const isSlot = (id: string): id is Slot => id === "sword" || id === "pick" || isItem(id);
@@ -373,6 +387,7 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "shrine", cat: "basics", name: "Zanpakuto Shrine", desc: "Place it to forge abilities", cost: { stone: 15, planks: 10 }, item: { item: "shrine", n: 1 } },
     { id: "torch2", cat: "basics", name: "Torch ×8", desc: "Coal burns longer than bare wood", cost: { coal: 1, wood: 1 }, item: { item: "torch", n: 8 } },
     { id: "bench", cat: "basics", name: "Workbench", desc: "Place it to craft tools, doors and blocks", cost: { planks: 8 }, item: { item: "bench", n: 1 } },
+    { id: "hammer", cat: "basics", name: "Builder's Hammer", desc: "Place blocks as background walls behind the world, and take back the ones you placed", cost: { wood: 6, stone: 4 }, item: { item: "hammer", n: 1 } },
     { id: "furnace", cat: "basics", name: "Furnace", desc: "Place it to smelt bars, glass and bricks", cost: { stone: 20 }, station: "bench", item: { item: "furnace", n: 1 } },
     { id: "campfire", cat: "basics", name: "Campfire", desc: "Light, and healing while you stand close", cost: { wood: 4, coal: 1 }, item: { item: "campfire", n: 1 } },
     { id: "ironbar", cat: "basics", name: "Iron Bar", desc: "Smelt ore into metal for strong tools", cost: { iron: 2, coal: 1 }, station: "furnace", item: { item: "ironbar", n: 1 } },
@@ -528,6 +543,9 @@ interface Body { x: number; y: number; vx: number; vy: number; w: number; h: num
 export interface NetHooks {
   dig(x: number, y: number, t: number): void;
   place(x: number, y: number, item: Item): void;
+  /** Builder's Hammer: put a background wall up, or take a placed one down. */
+  wall(x: number, y: number, item: Item): void;
+  unwall(x: number, y: number): void;
   chestOpen(key: string): void;
   chestPut(key: string, item: Item, n: number, cell?: number): void;
   chestTake(key: string, item: Item, n: number, cell?: number): void;
@@ -645,6 +663,8 @@ export interface Snapshot {
   chest: { key: string; name: string; cells: Cell<Item>[]; tier: number } | null;
   /** The pack, cell by cell (the first ten are the hotbar), and the stack held on the cursor. */
   pack: Cell<Slot>[]; hand: Cell<Slot>;
+  /** The block in the Builder's Hammer's slot. */
+  hammer: Cell<Slot>;
   party: { name: string; level: number; race: string; host: boolean }[];
   cine: boolean;
 }
@@ -852,6 +872,7 @@ export class Game {
       c = makeChunk(this.seed, realm, ci, WW, WH, edge);
       const d = this.chunkDiffs[realm]?.[ci];
       if (d) { for (let i = 0; i + 1 < d.length; i += 2) c.tiles[d[i] ?? 0] = d[i + 1] ?? 0; for (let lx = 0; lx < CW; lx++) this.chunkTop(c, lx); }
+      for (const [k, w] of Object.entries(this.pwalls[realm] ?? {})) { const [wx = 0, wy = 0] = k.split(",").map(Number); if (wx >= c.x0 && wx < c.x0 + CW && wy >= 0 && wy < WH) c.walls[wy * CW + (wx - c.x0)] = w; } // walls players built here
       this.chunks.set(key, c);
     }
     c.used = this.clock;
@@ -863,6 +884,99 @@ export class Game {
     if (x >= 0 && x < WW) return this.top[x];
     if (!this.endless || !Number.isFinite(x)) return undefined;
     const c = this.chunkAt(x); return c.top[x - c.x0];
+  }
+  /** Background walls players placed, by realm and "x,y" (so natural walls can always be told apart and stay put). */
+  pwalls: Partial<Record<Realm, Record<string, number>>> = {};
+  /** The block in the Builder's Hammer's slot: what it places as a background wall. */
+  hammerCell: Cell<Slot> = null;
+  /** Host: tells the session a background wall changed (it numbers it with the block changes). */
+  onWall: ((realm: Realm, x: number, y: number, w: number) => void) | null = null;
+  /** Write a background wall here (0 removes a placed one). Natural walls are never written by players. */
+  setWall(x: number, y: number, w: number, realm: Realm = this.realm) {
+    if (y < 0 || y >= WH) return;
+    const key = `${x},${y}`, mine = (this.pwalls[realm] ??= {});
+    if (w >= PWALL) mine[key] = w; else delete mine[key];
+    if (realm === this.realm || this.maps[realm]) {
+      const arr = realm === this.realm ? this.walls : this.maps[realm]!.walls;
+      if (x >= 0 && x < WW) arr[y * WW + x] = w;
+      else if (this.endless) { const c = this.chunks.get(`${realm}:${chunkIndex(x, WW)}`); if (c) c.walls[y * CW + (x - c.x0)] = w; }
+    }
+    this.onWall?.(realm, x, y, w);
+  }
+  /** Put the walls players built into a realm's freshly made map. */
+  placeWalls(realm: Realm) {
+    const arr = realm === this.realm ? this.walls : this.maps[realm]?.walls;
+    if (!arr) return;
+    for (const [k, w] of Object.entries(this.pwalls[realm] ?? {})) { const [x = 0, y = 0] = k.split(",").map(Number); if (x >= 0 && x < WW && y >= 0 && y < WH) arr[y * WW + x] = w; }
+  }
+  /** Can something be built at (x, y)? It needs a solid block beside it or a wall behind it: never in thin air.
+   *  Leaves, grass, torches and the like hold nothing up. */
+  supportAt(x: number, y: number) {
+    const holds = (t: number) => t !== AIR && !FOLIAGE.has(t) && t !== TORCH && t !== PAPERLAMP && t !== LANTERN;
+    return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => holds(this.get(x + dx, y + dy))) || this.wallAt(x, y) > 0;
+  }
+  /** Can a background wall go at (x, y)? Only where there is none yet, next to a block or another wall. */
+  wallSpot(x: number, y: number): string | null {
+    if (y < 1 || y >= WH - 2 || (!this.endless && (x < 0 || x >= WW))) return "Out of reach.";
+    if (this.wallAt(x, y) > 0) return "There is already a wall there.";
+    const ok = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => this.get(x + dx, y + dy) !== AIR && !FOLIAGE.has(this.get(x + dx, y + dy))) || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => this.wallAt(x + dx, y + dy) > 0);
+    return ok ? null : "A wall needs a block or another wall next to it.";
+  }
+  /** A guest wants to place a background wall from their hammer. */
+  hostWall(x: number, y: number, item: Item, who: { x: number; y: number }): HostResult {
+    const w = WALL_OF[item];
+    if (w === undefined) return { ok: false, why: "That cannot be a wall." };
+    if (Math.hypot(x * TS + 8 - (who.x + 6), y * TS + 8 - (who.y + 14)) > TS * 10) return { ok: false, why: "Too far away." };
+    const why = this.wallSpot(x, y);
+    if (why) return { ok: false, why };
+    this.setWall(x, y, w);
+    return { ok: true };
+  }
+  /** A guest knocks out a background wall: only walls players placed, and the block comes back. */
+  hostUnwall(x: number, y: number, who: { x: number; y: number }): HostResult {
+    if (Math.hypot(x * TS + 8 - (who.x + 6), y * TS + 8 - (who.y + 14)) > TS * 10) return { ok: false, why: "Too far away." };
+    const w = this.wallAt(x, y), it = ITEM_OF_WALL(w);
+    if (!it) return { ok: false, why: w ? "Natural walls cannot be removed." : "There is no wall there." };
+    this.setWall(x, y, 0);
+    return { ok: true, drops: [[it, 1]] };
+  }
+  /** The hammer in use at tile (tx, ty): place the slot's block as a wall, or with an empty slot knock out a placed wall. */
+  private hammerWork(tx: number, ty: number, click: boolean, dt: number) {
+    const cell = this.hammerCell, k = `w${tx},${ty}`;
+    if (cell) {
+      const w = WALL_OF[cell.id as Item];
+      if (w === undefined) return;
+      const why = this.wallSpot(tx, ty);
+      if (why) { if (click && (this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 1.2; this.say(why); } return; }
+      if ((this.cds["wall"] ?? 0) > 0) return;
+      this.cds["wall"] = 0.08; this.p.swing = this.p.swingDur = 0.18;
+      const take = () => { if (!this.hammerCell) return; this.hammerCell.n--; if (this.hammerCell.n <= 0) this.hammerCell = null; };
+      if (this.net) { if (!this.asked.has(k)) { this.asked.add(k); take(); this.net.wall(tx, ty, cell.id as Item); } }
+      else { this.setWall(tx, ty, w); take(); this.sfx.play("break"); }
+      return;
+    }
+    const w = this.wallAt(tx, ty);
+    if (!w) return;
+    if (w < PWALL) { if (click && (this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 1.5; this.say("Natural walls cannot be removed. The hammer only takes back walls you built."); } return; }
+    this.p.swing = this.p.swing > 0 ? this.p.swing : (this.p.swingDur = 0.25);
+    const m = this.mine.x === tx && this.mine.y === ty + 100000 ? this.mine : (this.mine = { x: tx, y: ty + 100000, p: 0 });
+    m.p += dt * 3.2;
+    if (Math.random() < 0.3) this.parts.push({ x: tx * TS + 8, y: ty * TS + 8, vx: (Math.random() - 0.5) * 90, vy: -Math.random() * 90, life: 0.3, color: "#7a6a5a", s: 2, g: 300 });
+    if (m.p < 1) return;
+    this.mine = { x: -1, y: -1, p: 0 };
+    const it = ITEM_OF_WALL(w)!;
+    if (this.net) { if (!this.asked.has(k)) { this.asked.add(k); this.net.unwall(tx, ty); } }
+    else { this.setWall(tx, ty, 0); this.drops.push({ x: tx * TS + 4, y: ty * TS + 4, vy: -60, item: it, n: 1 }); this.sfx.play("break"); }
+  }
+  /** A wall the host refused: its block goes back into the hammer (or the pack if the slot now holds something else). */
+  refundWall(item: Item) { const c = this.hammerCell; if (!c) this.hammerCell = { id: item, n: 1 }; else if (c.id === item && c.n < 100) c.n++; else this.store(item, 1); }
+  /** Put a block into (or take it out of) the hammer's slot, from the cursor. */
+  hammerClick() {
+    const h = this.hand, c = this.hammerCell;
+    if (h && WALL_OF[h.id as Item] === undefined) { this.say("Only building blocks can go in the hammer."); return; }
+    if (h && c && h.id === c.id) { const n = Math.min(h.n, 100 - c.n); c.n += n; h.n -= n; this.hand = h.n > 0 ? h : null; }
+    else { this.hammerCell = h; this.hand = c; }
+    this.sfx.play("pick");
   }
   wallAt(x: number, y: number) { if (y < 0 || y >= WH) return 0; if (x >= 0 && x < WW) return this.walls[y * WW + x] ?? 0; if (!this.endless) return 0; const c = this.chunkAt(x); return c.walls[y * CW + (x - c.x0)] ?? 0; }
   /** A key for one block (chests, tablets): the map's own blocks by index, blocks past its edges by x,y. */
@@ -1376,7 +1490,8 @@ export class Game {
   /** The open chest's cells as a Bag (it edits the chest's own cells). */
   private chestBag(): Bag<Slot> | null { const c = this.openedChest(); return c ? new Bag<Slot>(c.cells as Cell<Slot>[], stackMax) : null; }
   /** A click on a cell of the pack ("pack") or the open chest ("chest"). `full` is the left button; `shift` moves the whole cell across. */
-  slotClick(where: "pack" | "chest", i: number, full = true, shift = false) {
+  slotClick(where: "pack" | "chest" | "hammer", i: number, full = true, shift = false) {
+    if (where === "hammer") { this.hammerClick(); return; }
     const d = this.dialog;
     if (where === "chest") {
       const ch = this.openedChest();
@@ -1578,7 +1693,8 @@ export class Game {
         const tx = Math.floor(a.wx / TS), ty = Math.floor(a.wy / TS);
         const reach = Math.hypot(tx * TS + 8 - (p.x + 6), ty * TS + 8 - (p.y + 14)) < TS * 6.5;
         const tool = toolOf(slot);
-        if (this.readOnly && reach && (tool || (slot !== "pick" && slot !== "sword" && PLACE[slot] !== undefined))) { if (click) this.noteReadOnly(); }
+        if (this.readOnly && reach && (tool || slot === "hammer" || (slot !== "pick" && slot !== "sword" && PLACE[slot] !== undefined))) { if (click) this.noteReadOnly(); }
+        else if (slot === "hammer") { if (reach) this.hammerWork(tx, ty, click, dt); }
         else if (reach && tool) {
           const t = this.get(tx, ty);
           if (t === SEKKI && tool.tier < 3) {
@@ -1598,7 +1714,7 @@ export class Game {
           const item = slot, tile = PLACE[item], cur = this.get(tx, ty);
           const door = tile !== undefined && DOORS.has(tile), above = this.get(tx, ty - 1);
           if (tile !== undefined && this.inv[item] > 0 && (cur === AIR || FOLIAGE.has(cur)) && (!door || above === AIR || FOLIAGE.has(above))) {
-            const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => this.get(tx + dx, ty + dy) !== AIR) || this.wallAt(tx, ty) > 0;
+            const near = this.supportAt(tx, ty);
             const over = (b: Body) => tx * TS < b.x + b.w && tx * TS + TS > b.x && ty * TS < b.y + b.h && ty * TS + TS > b.y;
             if (near && !(SOLID.has(tile) && ((!door && over(p)) || this.enemies.some(over))) && this.net) {
               const k = `${tx},${ty}`;
@@ -2635,6 +2751,7 @@ export class Game {
       this.endless = wasEndless;
       const d = this.pending[to];
       if (d) { applyDiff(this.tiles, d); delete this.pending[to]; for (let x = 0; x < WW; x++) this.recalcTop(x); }
+      this.placeWalls(to);
       this.onSet = hook;
       const a = this.sites[to]?.find((s) => s.kind === "arrival");
       if (a) this.spawn = { x: (a.x + 3) * TS + 2, y: a.y * TS - 28.1 };
@@ -3124,7 +3241,7 @@ export class Game {
     if (Math.hypot(x * TS + 8 - (who.x + 6), y * TS + 8 - (who.y + 14)) > TS * 10) return { ok: false, why: "Too far away." };
     const cur = this.get(x, y), door = DOORS.has(tile), above = this.get(x, y - 1);
     if (!(cur === AIR || FOLIAGE.has(cur)) || (door && !(above === AIR || FOLIAGE.has(above)))) return { ok: false, why: "Something is already there." };
-    const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => this.get(x + dx, y + dy) !== AIR) || this.wallAt(x, y) > 0;
+    const near = this.supportAt(x, y);
     if (!near) return { ok: false, why: "It needs something next to it." };
     const over = (b: { x: number; y: number; w: number; h: number }) => x * TS < b.x + b.w && x * TS + TS > b.x && y * TS < b.y + b.h && y * TS + TS > b.y;
     if (SOLID.has(tile) && !door && ([this.p, ...this.others.values()].some((b) => (!("realm" in b) || b.realm === this.realm) && over(b)) || this.enemies.some(over))) return { ok: false, why: "Someone is standing there." };
@@ -3429,7 +3546,8 @@ export class Game {
       realm: this.realm, realms, beds, at: { ...this.at, [this.realm]: [Math.round(this.p.x), Math.round(this.p.y)] },
       story: JSON.parse(JSON.stringify(this.story)) as StoryState,
       tablets: this.tablets, chests: JSON.parse(JSON.stringify(this.chests)) as Record<string, Chest>, rpg: JSON.parse(JSON.stringify(this.rpg)) as Rpg, char: this.char,
-      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(),
+      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(), pwalls: JSON.parse(JSON.stringify(this.pwalls)) as typeof this.pwalls,
+      hammer: this.hammerCell ? [this.hammerCell.id, this.hammerCell.n] : null,
     };
   }
   load(s: SaveData) {
@@ -3440,6 +3558,7 @@ export class Game {
     applyDiff(this.tiles, s.diff);
     if (this.legacy && !s.deco) { this.endless = false; this.stamp("living", true, true); this.endless = true; } // an older world: add the new buildings around what the player built
     this.chunks.clear(); this.hot = [null, null]; this.chunkDiffs = JSON.parse(JSON.stringify(s.chunks ?? {})) as typeof this.chunkDiffs; // the land past the edges, as the player left it
+    this.pwalls = JSON.parse(JSON.stringify(s.pwalls ?? {})) as typeof this.pwalls; this.placeWalls("living");
     for (let x = 0; x < WW; x++) this.recalcTop(x);
     this.time = s.time; this.day = s.day;
     if (s.look) this.look = s.look;
@@ -3453,7 +3572,8 @@ export class Game {
   }
 
   /** The part of a save that belongs to one player: in a shared world each player keeps their own. */
-  loadPlayer(s: Pick<SaveData, "hp" | "rei" | "maxHp" | "inv" | "hotbar" | "unlocked" | "story" | "rpg" | "known" | "stam" | "arrow" | "pack">) {
+  loadPlayer(s: Pick<SaveData, "hp" | "rei" | "maxHp" | "inv" | "hotbar" | "unlocked" | "story" | "rpg" | "known" | "stam" | "arrow" | "pack" | "hammer">) {
+    this.hammerCell = s.hammer && ITEMS.includes(s.hammer[0] as Item) && WALL_OF[s.hammer[0] as Item] && s.hammer[1] > 0 ? { id: s.hammer[0], n: Math.min(100, Math.floor(s.hammer[1])) } : null;
     const empty = newRpg();
     this.rpg = s.rpg ? { ...empty, ...s.rpg, attrs: { ...empty.attrs, ...s.rpg.attrs } } : empty;
     this.known = s.known ?? !s.rpg; // a world older than races: the blade's name was never hidden
@@ -3480,6 +3600,7 @@ export class Game {
   /** A block change that happened in the host's world. Applied quietly: it is not passed on again. */
   applyTile(realm: Realm, x: number, y: number, t: number) {
     if (y < 0 || y >= WH) return;
+    if (t >= WALL_CODE) { const hook = this.onWall; this.onWall = null; this.setWall(x, y, t - WALL_CODE, realm); this.onWall = hook; return; } // a background wall
     if (x < 0 || x >= WW) { // past the map's edges
       const hook = this.onSet; this.onSet = null;
       if (realm === this.realm) this.set(x, y, t);
@@ -3658,7 +3779,11 @@ export class Game {
       const px = x * TS, py = y * TS;
       const hh = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0;
       const w = this.wallAt(x, y);
-      if (w && !SOLID.has(t)) {
+      if (w >= PWALL && !SOLID.has(t)) { // a wall a player built: its block's look, set back in shadow
+        const wt = this.wallTex(w);
+        if (wt) c.drawImage(wt, px, py, TS + 0.5, TS + 0.5); else { c.fillStyle = "#333"; c.fillRect(px, py, TS + 0.5, TS + 0.5); }
+        if (this.solid(x, y - 1)) { c.fillStyle = "rgba(0,0,0,0.3)"; c.fillRect(px, py, TS + 0.5, 3); }
+      } else if (w && !SOLID.has(t)) {
         c.fillStyle = WALL_COLOR[w] ?? "#222"; c.fillRect(px, py, TS + 0.5, TS + 0.5);
         c.fillStyle = "rgba(0,0,0,0.16)";
         if (w === 3) { c.fillRect(px, py + 7, TS, 1); c.fillRect(px + (y % 2 ? 4 : 11), py, 1, 7); }
@@ -3842,6 +3967,11 @@ export class Game {
     // cursor tile highlight
     const a = this.aim(), slot = this.hotbar[this.sel];
     if (slot && (toolOf(slot) || (slot !== "sword" && slot !== "pick" && PLACE[slot] !== undefined))) { c.strokeStyle = "rgba(255,255,255,0.7)"; c.lineWidth = 1; c.strokeRect(Math.floor(a.wx / TS) * TS + 0.5, Math.floor(a.wy / TS) * TS + 0.5, TS - 1, TS - 1); }
+    if (slot === "hammer") { // the Builder's Hammer: a see-through preview of the wall it would place, or the wall it would take down
+      const hx = Math.floor(a.wx / TS), hy = Math.floor(a.wy / TS), hc = this.hammerCell, w = hc ? WALL_OF[hc.id as Item] : undefined;
+      if (w !== undefined) { const ok = !this.wallSpot(hx, hy), wt = this.wallTex(w); c.globalAlpha = ok ? 0.55 : 0.25; if (wt) c.drawImage(wt, hx * TS, hy * TS); c.globalAlpha = 1; c.strokeStyle = ok ? "rgba(125,255,160,0.9)" : "rgba(255,90,110,0.9)"; c.strokeRect(hx * TS + 0.5, hy * TS + 0.5, TS - 1, TS - 1); }
+      else { const ww = this.wallAt(hx, hy); c.strokeStyle = ww >= PWALL ? "rgba(255,210,60,0.9)" : "rgba(255,255,255,0.35)"; c.strokeRect(hx * TS + 0.5, hy * TS + 0.5, TS - 1, TS - 1); }
+    }
     c.setTransform(1, 0, 0, 1, 0, 0);
     const W = this.canvas.width, H = this.canvas.height;
     const edge = (inner: number, color: string) => {
@@ -4411,6 +4541,28 @@ export class Game {
 
   /** A cached 16x16 texture for a natural block: 4 variants, chosen by the tile's hash. Built once, drawn as an image. */
   private texCache = new Map<number, HTMLCanvasElement>();
+  private wallTexs = new Map<number, HTMLCanvasElement>();
+  /** A placed wall's texture: the block's colours, darker, with its own pattern (planks, bricks, panes or stone). */
+  wallTex(w: number): HTMLCanvasElement | null {
+    if (typeof document === "undefined") return null;
+    const hit = this.wallTexs.get(w);
+    if (hit) return hit;
+    const it = ITEM_OF_WALL(w), tile = it ? PLACE[it] : undefined;
+    if (!it || tile === undefined) return null;
+    const cv = document.createElement("canvas"); cv.width = cv.height = 16;
+    const g = cv.getContext("2d");
+    if (!g) return null;
+    const base = tint(TILE_COLOR[tile] ?? "#888888", 0.5), dark = tint(base, 0.72), light = tint(base, 1.18), r = rng(w * 131 + 7);
+    g.fillStyle = base; g.fillRect(0, 0, 16, 16);
+    const wood = it.includes("plank"), brick = it.includes("brick") || it === "quartzblock" || it === "sandstone" || it === "rooftile" || it === "whitewall", pane = it === "shoji" || it === "glass";
+    g.fillStyle = dark;
+    if (wood) { for (const y of [0, 5, 10, 15]) g.fillRect(0, y, 16, 1); g.fillRect(6, 1, 1, 4); g.fillRect(12, 6, 1, 4); g.fillRect(3, 11, 1, 4); g.fillStyle = light; g.fillRect(0, 1, 16, 1); g.fillRect(0, 6, 16, 1); g.fillRect(0, 11, 16, 1); }
+    else if (brick) { for (const y of [0, 4, 8, 12]) g.fillRect(0, y, 16, 1); for (let row = 0; row < 4; row++) for (let x = (row % 2) * 4; x < 16; x += 8) g.fillRect(x, row * 4, 1, 4); g.fillStyle = light; for (let row = 0; row < 4; row++) g.fillRect(1, row * 4 + 1, 15, 1); }
+    else if (pane) { g.fillRect(0, 0, 16, 1); g.fillRect(0, 15, 16, 1); g.fillRect(0, 0, 1, 16); g.fillRect(15, 0, 1, 16); g.fillRect(7, 0, 2, 16); g.fillRect(0, 7, 16, 2); g.fillStyle = light; g.fillRect(2, 2, 4, 4); g.fillRect(10, 10, 4, 4); }
+    else { for (let i = 0; i < 18; i++) { g.fillStyle = r() < 0.5 ? dark : light; g.fillRect(Math.floor(r() * 15), Math.floor(r() * 15), 1 + Math.floor(r() * 2), 1); } g.fillStyle = dark; g.fillRect(0, 15, 16, 1); g.fillRect(15, 0, 1, 16); }
+    this.wallTexs.set(w, cv);
+    return cv;
+  }
   tileTex(t: number, h: number): HTMLCanvasElement | null {
     const kind = NATURAL[t];
     if (!kind || typeof document === "undefined") return null;
@@ -4595,7 +4747,7 @@ export class Game {
       reading: this.dialog?.kind === "lore" ? this.tabletAt(this.dialog.id) : null,
       tablets: this.story.tabs.flatMap((k) => (this.tablets[k] ? [this.tablets[k]] : [])), tabletCount: Object.keys(this.tablets).length,
       chest: chest && this.dialog ? { key: this.dialog.id, name: chest.name, cells: chest.cells.map((c) => (c ? { ...c } : null)), tier: CHEST_SIZE[this.tileAtKey(this.dialog.id)] ?? 20 } : null,
-      pack: this.bag.cells.map((c) => (c ? { ...c } : null)), hand: this.hand ? { ...this.hand } : null,
+      pack: this.bag.cells.map((c) => (c ? { ...c } : null)), hand: this.hand ? { ...this.hand } : null, hammer: this.hammerCell ? { ...this.hammerCell } : null,
       party: [{ name: "You", level: this.rpg.level, race: kindName(this.char), host: !this.guest }, ...[...this.others.values()].map((o) => ({ name: o.name, level: o.level, race: o.race, host: false }))],
       cine: !!this.cine,
     };

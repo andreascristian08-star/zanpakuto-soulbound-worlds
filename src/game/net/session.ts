@@ -8,7 +8,7 @@
 // Block changes are numbered on the host (tileSeq). A guest knows which number its copy of the world is at,
 // so after a dropped message or a reconnect it asks for exactly what it missed; if the host no longer has it,
 // the guest reloads the saved world instead. The save stores tileSeq, so this holds across sessions too.
-import { ITEMS, chestFrom, type Chest, type Game, type HostResult, type Item, type NetHooks, type Remote } from "../engine";
+import { ITEMS, WALL_CODE, chestFrom, type Chest, type Game, type HostResult, type Item, type NetHooks, type Remote } from "../engine";
 import type { Realm } from "../story";
 import { Interpolator } from "./interp";
 import {
@@ -153,6 +153,7 @@ export class MpSession {
   private hostHooks(on: boolean) {
     const g = this.g;
     g.onSet = on ? (x, y, t) => this.recordTile(g.realm, x, y, t) : null;
+    g.onWall = on ? (realm, x, y, w) => this.recordTile(realm, x, y, WALL_CODE + w) : null;
     // the host's monsters hurt guests, and their deaths reward everyone who fought them
     g.onStrike = on ? (to, dmg, fx, tick) => this.send({ k: "hurt", v: PROTOCOL, from: this.sid, to, dmg: Math.max(0, Math.min(1e4, dmg)), fx, tick }) : null;
     g.onDeath = on ? (e) => this.onDeath(e) : null;
@@ -550,7 +551,9 @@ export class MpSession {
     const item = m.item && (ITEMS as readonly string[]).includes(m.item) ? (m.item as Item) : null;
     let r: HostResult;
     if (who.realm !== g.realm) r = { ok: false, why: "The host is in another realm." };
-    else if ((m.op === "dig" || m.op === "place") && !this.allow(m.from, "edits", EDITS_PER_S)) r = { ok: false, why: "Too fast." };
+    else if ((m.op === "dig" || m.op === "place" || m.op === "wall" || m.op === "unwall") && !this.allow(m.from, "edits", EDITS_PER_S)) r = { ok: false, why: "Too fast." };
+    else if (m.op === "wall" && m.x !== undefined && m.y !== undefined && item) r = g.hostWall(m.x, m.y, item, who);
+    else if (m.op === "unwall" && m.x !== undefined && m.y !== undefined) r = g.hostUnwall(m.x, m.y, who);
     else if (m.op === "dig" && m.x !== undefined && m.y !== undefined && m.t !== undefined) r = g.hostDig(m.x, m.y, m.t, who);
     else if (m.op === "place" && m.x !== undefined && m.y !== undefined && item) r = g.hostPlace(m.x, m.y, item, who);
     else if (m.op === "open" && m.key) { const c = g.hostChest(m.key); r = c ? { ok: true, chest: JSON.parse(JSON.stringify(c)) } : { ok: false, why: "That chest is gone." }; }
@@ -628,6 +631,9 @@ export class MpSession {
         for (const [it, n] of a.drops ?? []) if ((ITEMS as readonly string[]).includes(it)) g.drops.push({ x: x * 16 + 4, y: y * 16 + 4, vy: -60, item: it as Item, n });
       }),
       place: (x, y, item) => this.ask({ op: "place", x, y, item }, (a) => { g.asked.delete(`${x},${y}`); if (a.ok) g.placed(x, y, item); else no(a); }),
+      // a wall's block leaves the hammer at once; it comes back if the host says no
+      wall: (x, y, item) => this.ask({ op: "wall", x, y, item }, (a) => { g.asked.delete(`w${x},${y}`); if (!a.ok) { g.refundWall(item); no(a); } }),
+      unwall: (x, y) => this.ask({ op: "unwall", x, y }, (a) => { g.asked.delete(`w${x},${y}`); if (!a.ok) return no(a); for (const [it, n] of a.drops ?? []) if ((ITEMS as readonly string[]).includes(it)) g.drops.push({ x: x * 16 + 4, y: y * 16 + 4, vy: -60, item: it as Item, n }); }),
       chestOpen: (key) => this.ask({ op: "open", key }, (a) => { if (!a.ok) return no(a); setChest(a); g.showChest(key); }),
       chestPut: (key, item, n, cell) => this.ask({ op: "put", key, item, n, ...(cell !== undefined ? { cell } : {}) }, (a) => { setChest(a); if (!a.ok) { g.give(item, n); no(a); } }),
       chestTake: (key, item, n, cell) => this.ask({ op: "take", key, item, n, ...(cell !== undefined ? { cell } : {}) }, (a) => { setChest(a); if (a.ok) g.give(item, n); else no(a); }),

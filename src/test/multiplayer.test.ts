@@ -527,6 +527,35 @@ describe("multiplayer: shared combat and world changes", () => {
     expect(bea.g.inv.stone).toBe(2);
   });
 
+  it("a guest's hammer wall reaches the host and other players; only placed walls come back out", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea"), cal = w.guest(2, "Cal");
+    w.run(800);
+    const x = Math.floor((bea.g.p.x + 6) / 16) + 2, y = bea.g.top[x]! - 1;
+    bea.g.net!.wall(x, y, "stone");
+    w.run(500);
+    expect(w.host.g.wallAt(x, y)).toBeGreaterThanOrEqual(16);
+    expect(bea.g.wallAt(x, y)).toBe(w.host.g.wallAt(x, y));
+    expect(cal.g.wallAt(x, y)).toBe(w.host.g.wallAt(x, y));
+    // a wall in the sky is refused, and the guest gets the block back
+    bea.g.hammerCell = null;
+    bea.g.net!.wall(x, 6, "stone");
+    w.run(500);
+    expect(w.host.g.wallAt(x, 6)).toBe(0);
+    expect(bea.g.hammerCell).toEqual({ id: "stone", n: 1 });
+    // taking it back
+    bea.g.net!.unwall(x, y);
+    w.run(500);
+    expect(w.host.g.wallAt(x, y)).toBe(0);
+    expect(cal.g.wallAt(x, y)).toBe(0);
+    // and a late joiner sees the walls that stand
+    bea.g.net!.wall(x + 1, y, "planks");
+    w.run(500);
+    const dan = w.guest(3, "Dan");
+    w.run(1200);
+    expect(dan.g.wallAt(x + 1, y)).toBe(w.host.g.wallAt(x + 1, y));
+  });
+
   it("two guests grabbing the same chest item: one gets it, nothing is copied", () => {
     const w = world();
     const bea = w.guest(1, "Bea"), cal = w.guest(2, "Cal");

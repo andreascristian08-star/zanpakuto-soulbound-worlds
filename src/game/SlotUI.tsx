@@ -3,10 +3,11 @@
 // (pack ⇄ chest, or hotbar ⇄ pack). The engine does every move (Game.slotClick); this only shows it.
 import { useEffect, useRef, useState } from "react";
 import { ITEM_NAME, type Game, type Slot } from "./engine";
+import { descOf, rarityColor, rarityName, statLines } from "./itemInfo";
 import { iconRects, type IconId } from "./icons";
 import type { Cell } from "./bag";
 
-export type Where = "pack" | "chest";
+export type Where = "pack" | "chest" | "hammer";
 
 export function SlotIcon({ id, color, size = 30 }: { id: IconId; color: string; size?: number }) {
   return (
@@ -18,17 +19,42 @@ export function SlotIcon({ id, color, size = 30 }: { id: IconId; color: string; 
 
 export const slotLabel = (s: Slot, blade = "Zanpakuto") => (s === "sword" ? blade : s === "pick" ? "Soul Pick" : ITEM_NAME[s]);
 
+/** How an item is made or used, for tooltips (filled in by the screen that knows this character's recipes). */
+export type CraftNote = (s: Slot) => string;
+/** The tooltip over a hovered cell: name in its rarity's colour, rarity, numbers, description, how it is made. */
+export function ItemTip({ slot, n, x, y, blade, craft }: { slot: Slot; n: number; x: number; y: number; blade?: string | undefined; craft?: CraftNote | undefined }) {
+  const lines = statLines(slot), note = craft?.(slot) ?? "";
+  const left = Math.min(x + 18, (typeof window !== "undefined" ? window.innerWidth : 1200) - 270);
+  return (
+    <div className="pointer-events-none fixed z-[60] w-64 animate-[panelIn_0.12s_ease-out] rounded-md border border-white/15 bg-[#0a0812]/90 p-2 text-xs shadow-[0_8px_24px_rgba(0,0,0,0.6)] backdrop-blur-sm" style={{ left, top: y + 12 }} data-testid="item-tip">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="font-display text-base leading-tight" style={{ color: rarityColor(slot) }}>{slotLabel(slot, blade)}</span>
+        {n > 1 && <span className="text-white/60">×{n}</span>}
+      </div>
+      <div className="mb-1 uppercase tracking-wider" style={{ color: rarityColor(slot) }}>{rarityName(slot)}</div>
+      {lines.map((l) => <div key={l} className="text-[#e2c4ff]">{l}</div>)}
+      {descOf(slot) && <div className="mt-1 text-white/75">{descOf(slot)}</div>}
+      {note && <div className="mt-1 border-t border-white/10 pt-1 text-white/55">{note}</div>}
+    </div>
+  );
+}
+
 /** Where a press started, so letting go over another cell finishes a drag. Shared by every grid on screen. */
 const drag: { from: { where: Where; i: number } | null; moved: boolean } = { from: null, moved: false };
 
-export function SlotGrid({ cells, where, start = 0, count, cols = 10, game, refresh, sel, color, blade, testid }: {
+export function SlotGrid({ cells, where, start = 0, count, cols = 10, game, refresh, sel, color, blade, testid, craft, big }: {
   cells: Cell<Slot>[]; where: Where; start?: number; count?: number; cols?: number; game: Game; refresh: () => void;
-  sel?: number; color: string; blade?: string; testid?: string;
+  sel?: number; color: string; blade?: string; testid?: string; craft?: CraftNote | undefined;
+  /** The hotbar's own, larger slots. */
+  big?: boolean;
 }) {
   const n = count ?? cells.length - start;
-  const act = (i: number, full: boolean, shift: boolean) => { game.slotClick(where, i, full, shift); refresh(); };
+  const [tip, setTip] = useState<{ i: number; x: number; y: number } | null>(null);
+  const act = (i: number, full: boolean, shift: boolean) => { game.slotClick(where, i, full, shift); refresh(); setTip(null); };
+  const tc = tip ? cells[tip.i] ?? null : null;
   return (
-    <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${cols}, 3rem)` }} data-testid={testid}>
+    <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${cols}, ${big ? "3.4rem" : "3rem"})` }} data-testid={testid}>
+      {tc && tip && !game.hand && <ItemTip slot={tc.id} n={tc.n} x={tip.x} y={tip.y} blade={blade} craft={craft} />}
       {Array.from({ length: n }, (_, k) => {
         const i = start + k, c = cells[i] ?? null;
         return (
@@ -42,15 +68,18 @@ export function SlotGrid({ cells, where, start = 0, count, cols = 10, game, refr
               drag.from = { where, i }; drag.moved = false;
               act(i, e.button === 0, e.shiftKey);
             }}
-            onPointerEnter={() => { if (drag.from) drag.moved = true; }}
+            onPointerEnter={(e) => { if (drag.from) drag.moved = true; setTip({ i, x: e.clientX, y: e.clientY }); }}
+            onPointerMove={(e) => setTip({ i, x: e.clientX, y: e.clientY })}
+            onPointerLeave={() => setTip((t) => (t?.i === i ? null : t))}
             onPointerUp={(e) => {
               // pressed on one cell and let go on another: put the stack down here
               if (e.button === 0 && drag.from && drag.moved && (drag.from.where !== where || drag.from.i !== i) && game.hand) act(i, true, false);
               drag.from = null;
             }}
-            className={`relative flex h-12 w-12 items-center justify-center rounded-sm border-2 bg-white/5 transition-colors hover:border-white/70 hover:bg-white/10 ${sel === i ? "border-primary" : "border-white/15"}`}>
+            className={`relative flex ${big ? "h-14 w-14" : "h-12 w-12"} items-center justify-center rounded-md border-2 transition-[border-color,background-color,transform] duration-100 hover:-translate-y-px hover:border-white/70 hover:bg-white/10 active:scale-95 ${big ? "bg-[#2a1d3d]/70" : "bg-white/[0.04]"} ${sel === i ? "border-[#c084ff] shadow-[0_0_10px_#a45cff99]" : big ? "border-[#7a5aa8]/60" : "border-white/12"}`}>
             {where === "pack" && i < 10 && start === 0 && <span className="pointer-events-none absolute left-1 top-0 text-[10px] text-white/50">{i === 9 ? 0 : i + 1}</span>}
-            {c && <SlotIcon id={c.id} color={color} />}
+            {c && <span className="pointer-events-none absolute inset-x-1 bottom-0.5 h-0.5 rounded-full opacity-80" style={{ background: rarityColor(c.id) }} />}
+            {c && <SlotIcon id={c.id} color={color} size={big ? 34 : 30} />}
             {c && c.n > 1 && <span className="pointer-events-none absolute bottom-0 right-1 text-xs drop-shadow-[0_1px_0_#000]">{c.n}</span>}
           </button>
         );
