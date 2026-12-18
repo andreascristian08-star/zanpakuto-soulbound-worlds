@@ -3964,7 +3964,7 @@ export class Game {
   }
 
   // ---------- characters: every humanoid is drawn from the same base model (look.ts), as cached outlined frames ----------
-  private charImgs = new Map<string, { cv: HTMLCanvasElement; sp: Sprite }>();
+  private charImgs = new Map<string, { cv: HTMLCanvasElement; sp: Sprite; bob: number; lean: number }>();
   private spriteImg(sp: Sprite) { const cv = document.createElement("canvas"); cv.width = sp.w; cv.height = sp.h; cv.getContext("2d")?.putImageData(new ImageData(sp.data, sp.w, sp.h), 0, 0); return cv; }
   /** Pick the frame of an animation (the reference sheet's frame counts) for a pose. */
   framed(pose: Pose): Pose {
@@ -3978,9 +3978,9 @@ export class Game {
   }
   /** One character frame as an image, made once and kept. */
   charImg(look: Look, o: BodyOpts, pose: Pose) {
-    const key = `${look.hair}${look.style}${look.skin}${look.robe}${look.sash}${(look.gear ?? []).join()}|${o.armor ? 1 : 0}${o.haori ? 1 : 0}${o.bankai ? 1 : 0}${(o.races ?? []).join()}|${pose.mode}${pose.frame ?? 0}`;
+    const key = `${look.hair}${look.style}${look.skin}${look.robe}${look.sash}${(look.gear ?? []).join()}|${o.armed ? 1 : 0}${o.armor ? 1 : 0}${o.haori ? 1 : 0}${o.bankai ? 1 : 0}${(o.races ?? []).join()}|${pose.mode}${pose.frame ?? 0}`;
     let im = this.charImgs.get(key);
-    if (!im) { const sp = spritePix(look, o, pose); im = { cv: this.spriteImg(sp), sp }; if (this.charImgs.size > 600) this.charImgs.clear(); this.charImgs.set(key, im); }
+    if (!im) { const sp = spritePix(look, o, pose); im = { cv: this.spriteImg(sp), sp, bob: sp.bob, lean: sp.lean }; if (this.charImgs.size > 600) this.charImgs.clear(); this.charImgs.set(key, im); }
     return im;
   }
   /** Draw a character: feet at (x, y + 28), facing f. */
@@ -4020,14 +4020,12 @@ export class Game {
     if (p.inv > 0 && this.deadT <= 0 && Math.floor(p.inv * 20) % 2) return;
     const col = ELEMENT_COLOR[this.z.element], shikai = this.unlocked.has("shikai");
     const x = Math.round(p.x) + 6, y = Math.round(p.y);
-    const moving = Math.abs(p.vx) > 25 && p.ground;
     const slot = this.hotbar[this.sel];
     const pose = this.deadT > 0 ? { mode: "death" as const, phase: 1 - this.deadT / 1.1, t: now }
       : p.block ? { mode: "block" as const, phase: 0, t: now }
       : p.swing > 0 && weaponOf(slot) && weaponOf(slot)?.type !== "bow" ? { mode: "attack" as const, phase: 1 - p.swing / p.swingDur, t: now }
       : this.castT > 0 || p.aim ? { mode: "ranged" as const, phase: p.aim ? 0.5 : 1 - this.castT / 0.35, t: now }
       : this.poseOf(p.ground, p.vx, p.vy, p.dash > 0, p.inv > 0.45, p.anim, now);
-    const cyc = moving ? Math.sin(p.anim * 13) : !p.ground ? 0.8 : 0;
     // squash on landing, stretch on take-off, pivoting at the feet
     const sq = this.landT > 0 ? this.landT / 0.16 : 0, st = this.jumpT > 0 ? this.jumpT / 0.16 : 0;
     const sx = 1 + sq * 0.14 - st * 0.08, sy = 1 - sq * 0.16 + st * 0.1;
@@ -4041,18 +4039,17 @@ export class Game {
     } else if (this.unlocked.has("haori")) {
       c.fillStyle = "#f4f1e8"; c.beginPath(); c.moveTo(-6, 9); c.lineTo(-8 - flow * 0.6, 26); c.lineTo(-2, 25); c.lineTo(0, 9); c.fill();
     }
-    const opts: BodyOpts = { armor: this.unlocked.has("armor"), haori: this.unlocked.has("haori"), bankai: this.bankai, races: this.char.races };
-    const fp = this.framed(pose), body = bodyRects(this.look, cyc, opts, fp), bob = body.bob;
-    const im = this.charImg(this.look, opts, fp);
+    const opts: BodyOpts = { armed: !!slot && !this.deadT, armor: this.unlocked.has("armor"), haori: this.unlocked.has("haori"), bankai: this.bankai, races: this.char.races };
+    const im = this.charImg(this.look, opts, this.framed(pose)), { bob, lean } = im;
     c.drawImage(im.cv, -im.sp.ox, -im.sp.oy);
-    c.translate(body.lean, -bob);
+    c.translate(lean, -bob);
     if (this.hollow > 0) {
       c.fillStyle = "#fafafa"; R(-4, 1, 8, 8); c.fillStyle = "#c00010"; R(-4, 2, 4, 1); R(-4, 4, 3, 1); R(-4, 6, 4, 1);
       c.fillStyle = "#000"; R(0, 3, 4, 3); R(-1, 8, 5, 1); c.fillStyle = "#ffd400"; R(2, 4, 1, 1);
     }
     c.restore();
     // arm + held item
-    const ax = x + f * (1 + body.lean), ay = y + 28 + (12 - bob - 28) * sy;
+    const ax = x + f * (1 + lean), ay = y + 28 + (12 - bob - 28) * sy;
     let ang: number;
     if (p.swing > 0 && slot === "sword") { const t = 1 - p.swing / p.swingDur, e = 1 - (1 - t) ** 3; ang = p.swingA + p.swingDir * f * (-1.4 + 2.8 * e); }
     else if (toolOf(slot) && this.mouse.down) { const a = this.aim(); ang = Math.atan2(a.dy, a.dx) + Math.sin(now * 16) * 0.7; }
@@ -4061,9 +4058,9 @@ export class Game {
     else ang = this.armAngle(pose, f, slot === "sword" || !!weaponOf(slot));
     const sx2 = ax, sy2 = ay;
     const hx = Math.round(sx2 + Math.cos(ang) * 6), hy = Math.round(sy2 + Math.sin(ang) * 6);
-    if (this.deadT <= 0.55) this.pixelArm(sx2, sy2, ang, this.unlocked.has("haori") && !this.bankai ? "#f4f1e8" : this.look.robe, this.look.skin);
+    if (opts.armed) this.pixelArm(sx2, sy2, ang, (opts.haori && !opts.bankai) || this.look.gear?.includes("haori") ? "#fcf9ff" : this.look.robe, this.look.skin);
     c.save(); c.translate(hx, hy); c.rotate(ang);
-    if (this.deadT > 0.55) { /* lying down: nothing in hand */ }
+    if (this.deadT > 0) { /* nothing in hand */ }
     else if (slot === "sword") { // the same sealed blade for every Soul Reaper; its own shape from Shikai on
       const bi = this.bladeImg(this.stage());
       c.drawImage(bi.cv, -2, -bi.sp.oy);
@@ -4144,7 +4141,6 @@ export class Game {
   drawRemote(o: Remote, now: number) {
     const c = this.ctx, f = o.face < 0 ? -1 : 1, x = Math.round(o.x) + 6, y = Math.round(o.y);
     const pose = this.poseOf(o.ground !== false, o.vx ?? (o.moving ? 150 * f : 0), o.vy ?? 0, false, false, o.anim ?? 0, now + o.x * 0.01);
-    const cyc = o.moving && o.ground ? Math.sin((o.anim ?? 0) * 13) : o.ground === false ? 0.8 : 0;
     const big = !!o.form;
     c.save();
     if (o.status === "away") c.globalAlpha = 0.45;
@@ -4152,22 +4148,20 @@ export class Game {
     const R = (ax: number, ay: number, w: number, h: number) => c.fillRect(ax, ay, w, h);
     if (big) { const flow = Math.sin(now * 8) * 2 + (o.moving ? 4 : 0); c.fillStyle = "#08080b"; c.beginPath(); c.moveTo(-5, 11); c.lineTo(-9 - flow, 27); c.lineTo(-13 - flow, 30); c.lineTo(-2, 26); c.lineTo(2, 12); c.fill(); }
     const rr = ["reaper", "hollow", "quincy"].filter((q) => (o.race ?? "").toLowerCase().includes(q === "reaper" ? "reaper" : q));
-    const fp = this.framed(pose), ro: BodyOpts = { armor: false, haori: false, bankai: big, races: rr }, body = bodyRects(o.look, cyc, ro, fp), bob = body.bob;
-    const im = this.charImg(o.look, ro, fp);
+    const fp = this.framed(pose), ro: BodyOpts = { armed: !!o.held, armor: false, haori: false, bankai: big, races: rr };
+    const im = this.charImg(o.look, ro, fp), { bob, lean } = im;
     c.drawImage(im.cv, -im.sp.ox, -im.sp.oy);
-    c.translate(body.lean, -bob);
+    c.translate(lean, -bob);
     if (o.mask) { c.fillStyle = "#fafafa"; R(-4, 1, 8, 8); c.fillStyle = "#c00010"; R(-4, 2, 4, 1); R(-4, 4, 3, 1); R(-4, 6, 4, 1); c.fillStyle = "#000"; R(0, 3, 4, 3); R(-1, 8, 5, 1); }
     c.restore();
     c.save();
     if (o.status === "away") c.globalAlpha = 0.45;
-    const sx = x + f, sy = y + 12 - bob, held = o.held;
+    const sx = x + f * (1 + lean), sy = y + 12 - bob, held = o.held;
     let ang: number;
     if (o.swing > 0 && held === "sword") { const e = 1 - (1 - o.swing) ** 3, base = f > 0 ? 0 : Math.PI; ang = base + f * (-1.4 + 2.8 * e); }
     else ang = this.armAngle(pose, f, held === "sword" || !!weaponOf(held as Slot | null));
     const hx = sx + Math.cos(ang) * 6, hy = sy + Math.sin(ang) * 6;
-    c.strokeStyle = o.look.robe; c.lineWidth = 3.5; c.lineCap = "butt";
-    c.beginPath(); c.moveTo(sx, sy); c.lineTo(hx, hy); c.stroke();
-    c.fillStyle = o.look.skin; c.fillRect(hx - 1.5, hy - 1.5, 3, 3);
+    if (held) this.pixelArm(sx, sy, ang, o.look.gear?.includes("haori") ? "#fcf9ff" : o.look.robe, o.look.skin);
     c.translate(hx, hy); c.rotate(ang);
     if (held === "sword") {
       const len = big ? 32 : 22;

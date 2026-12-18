@@ -15,7 +15,7 @@ const fakeCanvas = () => ({ getContext: () => ({}), width: 0, height: 0, style: 
 const SEED = 4242;
 const OWNER = "owner-uid-0001";
 const zHost = ZANPAKUTO[0]!, zGuest = ZANPAKUTO[3]!;
-const GUEST_LOOK: Look = { hair: "#ff8fc0", style: 2, skin: "#8a5a3c", robe: "#5a1420", sash: "#d9b44a" };
+const GUEST_LOOK: Look = { hair: "#ff8fc0", style: 2, skin: "#8a5a3c", robe: "#5a1420", sash: "#d9b44a", gear: ["scarf", "haori", "kenseikan"] };
 
 interface Client { g: Game; s: MpSession; t: MemoryTransport; events: SessionEvent[] }
 

@@ -30,7 +30,7 @@ function questWay(q: QuestDef, snap: Snapshot, ready: boolean) {
 function Portrait({ npc, size = 84 }: { npc: NpcDef; size?: number }) {
   const b = bodyRects(npc.look);
   return (
-    <svg viewBox="-10 -3 20 24" width={size} height={size * 1.2} shapeRendering="crispEdges" role="img" aria-label={npc.name} className="shrink-0 rounded-sm border-2 border-white/25 bg-[#2a3350]">
+    <svg viewBox="-14 -10 28 33.6" width={size} height={size * 1.2} shapeRendering="crispEdges" role="img" aria-label={npc.name} className="shrink-0 rounded-sm border-2 border-white/25 bg-[#2a3350]">
       {[...b.legs, ...b.upper].map((q, i) => <rect key={i} x={q[0]} y={q[1]} width={q[2]} height={q[3]} fill={q[4]} />)}
     </svg>
   );
