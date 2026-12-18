@@ -1023,6 +1023,13 @@ export class Game {
       this.burst(p.x + 6, p.y + 14, 30, "#c0102a", 240, 0.7, 3, 200);
     }
   }
+  /** Keep the story's view of the player current: races, chosen race, awakened forms, the form they are in. */
+  syncStory() {
+    const s = this.story;
+    s.races = [...this.char.races]; s.pick = this.char.pick;
+    s.forms = FORMS.filter((f) => this.unlocked.has(f.id)).map((f) => f.id);
+    s.form = this.bankai ? this.formId : "";
+  }
   /** The soul reforms at the spawn point (or the bed), after the death animation. */
   respawn() {
     const p = this.p;
@@ -2149,6 +2156,21 @@ export class Game {
         gates.push(x); taken.push([x, x + 9]); add("senkaimon", { x, y: sp.lo }, 9, { lore: lr, name: "A Senkaimon" }); break;
       }
     }
+    // homes of the people who come only to one race: also last, with their own dice. Every world has them
+    // (so a shared world is the same for everyone); they stand empty for the other races.
+    const hr = rng(this.seed + 6007 + REALM_ORDER.indexOf(realm) * 53);
+    for (const n of NPCS) {
+      if (!n.own || n.realm !== realm) continue;
+      const w = n.site === "ruin" ? 12 : 9;
+      for (let i = 0; i < 800; i++) {
+        const x = 16 + Math.floor(hr() * (WW - 40)), sp = span(x, w);
+        if (!free(x, w) || sp.lo - sp.hi > 3 + Math.floor(i / 120) || Math.abs(x - mid) < 30) continue;
+        taken.push([x, x + w]);
+        if (n.site === "ruin") add("ruin", { x, y: sp.lo }, w, { npc: n.id, name: "Ancient ruins", nx: x + 2 });
+        else add("house", { x, y: sp.lo }, w, { npc: n.id });
+        break;
+      }
+    }
     return out;
   }
 
@@ -2312,9 +2334,10 @@ export class Game {
   people(): Npc[] {
     const stand = (tx: number, row: number) => { let y = row - 4; while (y > 2 && this.solid(tx, y)) y--; while (y < WH - 1 && !this.solid(tx, y)) y++; return y * TS - 28.01; };
     const sites = this.sites[this.realm] ?? [];
-    const settled = sites.flatMap((s) => { const def = s.npc ? npcById(s.npc) : undefined; return def ? [{ id: def.id, def, x: s.nx * TS + 2, y: stand(s.nx, s.y), face: 1 }] : []; });
+    this.syncStory();
+    const settled = sites.flatMap((s) => { const def = s.npc ? npcById(s.npc) : undefined; return def && (!def.own || holds(this.story, def.when)) ? [{ id: def.id, def, x: s.nx * TS + 2, y: stand(s.nx, s.y), face: 1 }] : []; });
     // people the story brings: here only while their condition holds, and gone once their boss has fallen
-    const drawn = NPCS.filter((n) => n.when && n.realm === this.realm && holds(this.story, n.when) && !(n.until && (this.story.bosses.includes(n.until) || this.enemies.some((e) => e.boss === n.until))))
+    const drawn = NPCS.filter((n) => n.when && !n.own && n.realm === this.realm && holds(this.story, n.when) && !(n.until && (this.story.bosses.includes(n.until) || this.enemies.some((e) => e.boss === n.until))))
       .flatMap((def) => { const s = sites.find((q) => q.kind === def.site), tx = s ? s.x + (s.w >> 1) : 0; return s ? [{ id: def.id, def, x: tx * TS + 2, y: stand(tx, s.y), face: 1 }] : []; });
     return [...settled, ...drawn];
   }
@@ -2376,6 +2399,7 @@ export class Game {
   }
   interact() {
     if (this.dialog) return;
+    this.syncStory();
     const t = this.target();
     if (!t) return;
     if (t.kind === "npc") {
@@ -2398,7 +2422,8 @@ export class Game {
   }
   /** Take a quest from the person being talked to. A quest can only ever be taken once in a world. */
   accept(id: string) {
-    const q = questById(id), d = this.dialog;
+    this.syncStory();
+    const q = questById(id, this.story), d = this.dialog;
     if (!q || this.story.quests[id] || d?.kind !== "talk" || d.id !== q.npc || !holds(this.story, q.when)) return false;
     this.story.quests[id] = { s: "active", n: 0 };
     if (q.obj.kind === "deliver") this.give(q.obj.item, 1);
@@ -2408,7 +2433,8 @@ export class Game {
   }
   /** Hand in a finished quest to the person it ends with, and take the reward. */
   complete(id: string) {
-    const q = questById(id), d = this.dialog, st = this.story.quests[id];
+    this.syncStory();
+    const q = questById(id, this.story), d = this.dialog, st = this.story.quests[id];
     if (!q || st?.s !== "active" || d?.kind !== "talk" || d.id !== reportTo(q) || !questReady(q, this.story, this.inv)) return false;
     if (q.obj.kind === "collect") this.inv[q.obj.item] -= q.obj.n;
     if (q.obj.kind === "deliver") this.inv[q.obj.item] -= 1;
@@ -4116,7 +4142,7 @@ export class Game {
       time: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`, night: this.isNight(),
       nearShrine: this.nearShrine(), near: { bench: this.nearStation("bench"), furnace: this.nearStation("furnace"), shrine: this.nearShrine(), altar: this.nearStation("altar") }, depth, log: [...this.log], day: this.day, invasion: this.invasion, muted: this.sfx.muted,
       place, boss: boss ? this.bossBar(boss) : null,
-      realm: this.realm, story: { ...this.story, quests: { ...this.story.quests } }, dialog: this.dialog, prompt: this.dialog ? "" : this.target()?.label ?? "",
+      realm: this.realm, story: (this.syncStory(), { ...this.story, quests: { ...this.story.quests } }), dialog: this.dialog, prompt: this.dialog ? "" : this.target()?.label ?? "",
       note: this.notes[0] ? { title: this.notes[0].title, sub: this.notes[0].sub } : null, where,
       travel: this.dialog?.kind === "travel" ? { living: this.travelBlock("living"), hueco: this.travelBlock("hueco"), soul: this.travelBlock("soul") } : null,
       pickups: this.pickups.map((q) => ({ item: q.item, n: q.n })),

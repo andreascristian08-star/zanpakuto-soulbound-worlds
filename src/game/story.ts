@@ -2,6 +2,8 @@
 // helpers, so a new boss, person, quest or realm is added by appending an entry, not by editing the engine.
 import type { Item } from "./engine";
 import type { Look } from "./look";
+import type { Race } from "./races";
+import { weave } from "./racestory";
 
 export type Realm = "living" | "hueco" | "soul";
 export type BossId = "menos" | "kyoru" | "fischer" | "living4" | "vasto";
@@ -9,16 +11,31 @@ export type SiteKind = "house" | "sky" | "cave" | "ruin" | "deepruin" | "rift" |
 export type Foe = "hollow" | "flyer" | "leaper" | "caster" | "menos" | "adjuchas" | "brute" | "swordsman" | "fishbone" | "rift" | "any";
 
 /** A condition on story progress. Every field given must hold. */
-export interface Cond { boss?: BossId; quest?: string; realm?: Realm; met?: string }
+export interface Cond {
+  boss?: BossId; quest?: string; realm?: Realm; met?: string;
+  /** The player's soul carries this race (a hybrid carries two). */
+  race?: Race;
+  /** The player is a hybrid (true) or of one race only (false). */
+  hybrid?: boolean;
+  /** The player has awakened this transformation (shikai, bankai, res, segunda, voll, schrift...). */
+  form?: string;
+  /** The player is transformed right now. */
+  released?: boolean;
+}
 export interface StoryState {
   quests: Record<string, { s: "active" | "done"; n: number }>;
   bosses: BossId[]; lore: string[]; met: string[]; known: string[]; realms: Realm[]; found: string[];
   /** Carved tablets this player has read, by the tablet's place in the world. */
   tabs: string[];
+  /** Kept current by the engine (not story progress): the player's races, the one they chose, the forms they have
+   *  awakened, and the form they are in now (""), so people and quests can answer to who the player is. */
+  races?: Race[]; pick?: Race; forms?: string[]; form?: string;
 }
 export const newStory = (): StoryState => ({ quests: {}, bosses: [], lore: [], met: [], known: [], realms: ["living"], found: [], tabs: [] });
 export const holds = (s: StoryState, c?: Cond) =>
-  !c || ((!c.boss || s.bosses.includes(c.boss)) && (!c.quest || s.quests[c.quest]?.s === "done") && (!c.realm || s.realms.includes(c.realm)) && (!c.met || s.met.includes(c.met)));
+  !c || ((!c.boss || s.bosses.includes(c.boss)) && (!c.quest || s.quests[c.quest]?.s === "done") && (!c.realm || s.realms.includes(c.realm)) && (!c.met || s.met.includes(c.met))
+    && (!c.race || (s.races ?? ["reaper"]).includes(c.race)) && (c.hybrid === undefined || ((s.races?.length ?? 1) > 1) === c.hybrid)
+    && (!c.form || (s.forms ?? []).includes(c.form)) && (c.released === undefined || !!s.form === c.released));
 
 // ---------------------------------------------------------------- realms
 export interface RealmDef { name: string; blurb: string; via: Item | null; needs?: Cond; discover: string; lore?: string }
@@ -146,7 +163,11 @@ export type Objective =
   | { kind: "visit"; place: string }
   | { kind: "boss"; boss: BossId }
   | { kind: "talk" }
-  | { kind: "deliver"; item: Item };
+  | { kind: "deliver"; item: Item }
+  /** Awaken a transformation (shikai, bankai, res, segunda, voll, schrift). */
+  | { kind: "form"; form: string; name: string };
+/** What a quest becomes for one race: its own name, words, goal and reward. */
+export type QuestVariant = Partial<Pick<QuestDef, "title" | "desc" | "goal" | "offer" | "done" | "reward" | "obj">>;
 export interface QuestDef {
   id: string; npc: string; title: string; desc: string; goal: string; obj: Objective;
   /** Who to report to when it is not the giver. */
@@ -154,6 +175,15 @@ export interface QuestDef {
   /** Show the way to the place in the quest tracker. */
   guide?: boolean;
   when?: Cond; offer: string; done: string; reward: [Item, number][]; lore?: string; knows?: string[];
+  /** The quest as each race hears it (title, words, goal, reward); `hybrid` for souls with two natures. */
+  as?: Partial<Record<Race | "hybrid", QuestVariant>>;
+}
+/** A quest in the words of this player's race (a hybrid's own version first, then the race they chose, then their other). */
+export function localQuest(q: QuestDef, s: StoryState): QuestDef {
+  if (!q.as) return q;
+  const races = s.races ?? ["reaper"], order: (Race | "hybrid")[] = [...(races.length > 1 ? ["hybrid" as const] : []), ...(s.pick ? [s.pick] : []), ...races];
+  const v = order.map((k) => q.as?.[k]).find(Boolean);
+  return v ? { ...q, ...v } : q;
 }
 export const QUESTS: QuestDef[] = [
   { id: "rift", npc: "urahara", title: "A Tear in the Sky", desc: "Something scorched the ground not far from here. Find the crater and see what did it.", goal: "Find the scorched crater", obj: { kind: "visit", place: "living:rift" }, guide: true,
@@ -216,7 +246,7 @@ export const QUESTS: QuestDef[] = [
     offer: "That big lug at the west gate has a birthday. Take him this. Don't drop it. Seriously, do not drop it.",
     done: "For me? From Kukaku? ...It's ticking. I love it!", reward: [["thread", 1], ["bomb", 6]], knows: ["jidanbo"] },
 ];
-export const questById = (id: string) => QUESTS.find((q) => q.id === id);
+export const questById = (id: string, s?: StoryState) => { const q = QUESTS.find((x) => x.id === id); return q && s ? localQuest(q, s) : q; };
 export const reportTo = (q: QuestDef) => q.to ?? q.npc;
 /** How far along a quest is: `have` of `need`. */
 export function questProgress(q: QuestDef, s: StoryState, inv: Record<Item, number>): { have: number; need: number } {
@@ -226,15 +256,16 @@ export function questProgress(q: QuestDef, s: StoryState, inv: Record<Item, numb
   if (o.kind === "visit") return { have: s.found.includes(o.place) ? 1 : 0, need: 1 };
   if (o.kind === "boss") return { have: s.bosses.includes(o.boss) ? 1 : 0, need: 1 };
   if (o.kind === "deliver") return { have: Math.min(1, inv[o.item]), need: 1 };
+  if (o.kind === "form") return { have: (s.forms ?? []).includes(o.form) ? 1 : 0, need: 1 };
   return { have: 1, need: 1 };
 }
 export const questReady = (q: QuestDef, s: StoryState, inv: Record<Item, number>) => { const p = questProgress(q, s, inv); return p.have >= p.need; };
 /** Quests taken and not yet handed in. */
-export const questsActive = (s: StoryState) => QUESTS.filter((q) => s.quests[q.id]?.s === "active");
+export const questsActive = (s: StoryState) => QUESTS.filter((q) => s.quests[q.id]?.s === "active").map((q) => localQuest(q, s));
 /** Quests this person can hand out right now. */
-export const questsOffered = (npc: string, s: StoryState) => QUESTS.filter((q) => q.npc === npc && !s.quests[q.id] && holds(s, q.when));
+export const questsOffered = (npc: string, s: StoryState) => QUESTS.filter((q) => q.npc === npc && !s.quests[q.id] && holds(s, q.when)).map((q) => localQuest(q, s));
 /** Active quests that end at this person. */
-export const questsDue = (npc: string, s: StoryState) => QUESTS.filter((q) => reportTo(q) === npc && s.quests[q.id]?.s === "active");
+export const questsDue = (npc: string, s: StoryState) => QUESTS.filter((q) => reportTo(q) === npc && s.quests[q.id]?.s === "active").map((q) => localQuest(q, s));
 
 export function condText(c?: Cond): string {
   if (!c) return "";
@@ -243,6 +274,7 @@ export function condText(c?: Cond): string {
   if (c.quest) out.push(`Finish "${questById(c.quest)?.title ?? c.quest}"`);
   if (c.realm) out.push(`Reach ${REALMS[c.realm].name}`);
   if (c.met) out.push(`Meet ${npcById(c.met)?.name ?? c.met}`);
+  if (c.form) out.push(`Awaken ${c.form}`);
   return out.join(", ");
 }
 
@@ -255,6 +287,8 @@ export interface NpcDef {
   key?: boolean; chance?: number;
   /** Only present while this holds, and gone once `until` has been defeated. */
   when?: Cond; until?: BossId;
+  /** Gets a home of their own, added to the world after every other place (people who come to one race only). */
+  own?: boolean;
   /** A choice in conversation that turns this person into a boss fight. */
   act?: { label: string; boss: BossId };
   /** Greetings: the last one whose condition holds is used. */
@@ -372,3 +406,6 @@ export const EPILOGUE = "The Head Captain says something old is stirring under t
 export const KEY_BOSSES: BossDef[] = BOSSES.filter((b) => b.realm === "living" && !b.reserved && b.fragment);
 // Hueco Mundo opens after the last of them (they are fought in order, so that means all of them).
 REALMS.hueco.needs = { boss: (KEY_BOSSES[KEY_BOSSES.length - 1] ?? BOSSES[0]!).id };
+
+// people and quests that answer to who the player is (racestory.ts)
+weave(NPCS, QUESTS);

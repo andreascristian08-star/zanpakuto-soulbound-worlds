@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { ITEM_NAME, type Game, type Item, type Snapshot } from "./engine";
 import { bodyRects } from "./look";
 import {
-  BOSSES, CHAPTERS, EPILOGUE, LORE, NPCS, QUESTS, REALMS, REALM_ORDER, bossBlockers, chapterOf, condText, greeting, holds, loreById, npcById, questProgress, questsActive, questsDue, questsOffered, reportTo,
+  BOSSES, CHAPTERS, EPILOGUE, LORE, NPCS, QUESTS, REALMS, REALM_ORDER, bossBlockers, chapterOf, condText, greeting, holds, localQuest, loreById, npcById, questProgress, questsActive, questsDue, questsOffered, reportTo,
   type NpcDef, type QuestDef, type Realm, type StoryState,
 } from "./story";
 
@@ -208,7 +208,7 @@ function BossRows({ st }: { st: StoryState }) {
 export function Journal({ snap, onClose }: { snap: Snapshot; onClose: () => void }) {
   const [tab, setTab] = useState<JTab>("Story");
   const st = snap.story, { index } = chapterOf(st);
-  const done = QUESTS.filter((q) => st.quests[q.id]?.s === "done"), active = questsActive(st);
+  const done = QUESTS.filter((q) => st.quests[q.id]?.s === "done").map((q) => localQuest(q, st)), active = questsActive(st);
   const people = NPCS.filter((n) => st.met.includes(n.id) || st.known.includes(n.id));
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   return (

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { CAT_RACE, Game, WW, chestCount, chestFrom, recipes, type SaveData } from "../game/engine";
 import { Bag, clickCell, STACK } from "../game/bag";
 import { ZANPAKUTO } from "../game/zanpakuto";
+import { NPCS, QUESTS, greeting, localQuest, questReady, questsOffered } from "../game/story";
 import { buildCharacter, type Dice, type Race } from "../game/races";
 
 const fakeCanvas = () => ({ getContext: () => ({}), width: 0, height: 0, style: {} }) as unknown as HTMLCanvasElement;
@@ -376,5 +377,49 @@ describe("characters and zanpakuto", () => {
     for (let i = 0; i < 80; i++) g.update(1 / 60);
     expect(g.deadT).toBe(0);
     expect(g.p.hp).toBe(g.hpMax);
+  });
+});
+
+describe("race stories", () => {
+  const talk = (g: Game, id: string) => { g.syncStory(); const n = NPCS.find((q) => q.id === id)!; return greeting(n, g.story); };
+  it("people greet each race in their own words, not the same line with a word swapped", () => {
+    const lines = (["reaper", "hollow", "quincy"] as const).map((r) => talk(make(r), "urahara"));
+    expect(new Set(lines).size).toBe(3);
+    expect(lines[1]).toMatch(/Hollow|mask/);
+    expect(lines[2]).toMatch(/Quincy/);
+    expect(talk(make("reaper", "hollow"), "uryu")).toMatch(/two people|wrong/i);
+  });
+  it("each race has its own quest giver, quests and forms to awaken", () => {
+    const people = (g: Game) => g.npcs.map((n) => n.id);
+    const reaper = make("reaper"), hollow = make("hollow"), quincy = make("quincy");
+    expect(people(reaper)).toContain("rukia"); expect(people(reaper)).not.toContain("grimmjow");
+    expect(people(hollow)).toContain("grimmjow"); expect(people(hollow)).not.toContain("rukia");
+    expect(people(quincy)).toContain("ryuken");
+    reaper.syncStory(); hollow.syncStory(); quincy.syncStory();
+    expect(questsOffered("rukia", reaper.story).map((q) => q.id)).toContain("patrol");
+    expect(questsOffered("rukia", hollow.story)).toHaveLength(0);
+    expect(questsOffered("grimmjow", hollow.story).map((q) => q.obj.kind)).toContain("kill");
+    expect(QUESTS.find((q) => q.id === "res_trial")!.obj).toEqual({ kind: "form", form: "res", name: "Resurrección" });
+  });
+  it("the same quest has a different name, words and reward for each race", () => {
+    const pride = (r: Race) => { const g = make(r); g.syncStory(); return localQuest(QUESTS.find((q) => q.id === "pride")!, g.story); };
+    const [a, b, c] = [pride("reaper"), pride("hollow"), pride("quincy")];
+    expect(new Set([a.title, b.title, c.title]).size).toBe(3);
+    expect(b.reward.some(([i]) => i === "essence")).toBe(true);
+    expect(c.reward.some(([i]) => i === "ginto")).toBe(true);
+  });
+  it("a quest to awaken a form is ready once the form is awakened", () => {
+    const g = make("hollow");
+    g.syncStory();
+    const q = QUESTS.find((x) => x.id === "res_trial")!;
+    expect(questReady(q, g.story, g.inv)).toBe(false);
+    g.unlocked.add("res"); g.syncStory();
+    expect(questReady(q, g.story, g.inv)).toBe(true);
+  });
+  it("people react when the player is transformed", () => {
+    const g = make("reaper");
+    const calm = talk(g, "yamamoto");
+    g.unlocked.add("bankai"); g.formId = "bankai"; g.bankai = true;
+    expect(talk(g, "yamamoto")).not.toBe(calm);
   });
 });
