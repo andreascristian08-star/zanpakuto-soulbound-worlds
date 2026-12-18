@@ -6,9 +6,7 @@ import { lovable } from "@/integrations/lovable";
 import type { Json } from "@/integrations/supabase/types";
 import { CAT_RACE, Game, ITEM_DESC, ITEM_NAME, STATION_NAME, TOOLS, recipes, type AbilityId, type Item, type Recipe, type RecipeCat, type SaveData, type Slot, type Snapshot, type Station } from "./engine";
 import { iconRects, type IconId } from "./icons";
-import { defaultLook, type Look } from "./look";
-import { Appearance } from "./Appearance";
-import { initialLooks } from "./wardrobe";
+import { HAIR_COLORS, HAIR_STYLES, ROBES, SASHES, SKINS, bodyRects, defaultLook, randomLook, type Look } from "./look";
 import { ELEMENT_COLOR, ELEMENT_EFFECT, ZANPAKUTO, type Zanpakuto } from "./zanpakuto";
 import { condText, holds } from "./story";
 import { RACES, RACE_BLURB, RACE_COLOR, RACE_NAME, buildCharacter, type Character, type Dice, type Race } from "./races";
@@ -68,12 +66,62 @@ interface Session { z: Zanpakuto; seed: number; save: SaveData | null; worldId: 
   /** Just created: show what the dice gave, once. */
   fresh?: boolean }
 
+function CharacterPreview({ look }: { look: Look }) {
+  const b = bodyRects(look);
+  return (
+    <svg viewBox="-12 -6 24 36" width={112} height={168} shapeRendering="crispEdges" role="img" aria-label="Your character" data-testid="character-preview" className="rounded-sm border-2 border-border bg-[#2a3350]">
+      <rect x={-12} y={28} width={24} height={2} fill="#58b947" />
+      {[...b.legs, ...b.upper].map((q, i) => <rect key={i} x={q[0]} y={q[1]} width={q[2]} height={q[3]} fill={q[4]} />)}
+    </svg>
+  );
+}
+function Swatches({ label, options, value, onPick }: { label: string; options: string[]; value: string; onPick: (v: string) => void }) {
+  return (
+    <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2">
+      <span className="text-sm text-muted-foreground">{label}</span>
+      <div className="flex flex-wrap gap-1">
+        {options.map((o, i) => (
+          <button key={o} type="button" onClick={() => onPick(o)} aria-label={`${label} colour ${i + 1}`} aria-pressed={value === o}
+            className={`h-7 w-7 rounded-sm border-2 ${value === o ? "border-primary" : "border-border"}`} style={{ background: o }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+function Customizer({ look, onChange }: { look: Look; onChange: (l: Look) => void }) {
+  return (
+    <div className="mt-5 border-t-2 border-border pt-4 text-left">
+      <p className="mb-3 text-center text-muted-foreground">Shape your soul reaper</p>
+      <div className="grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
+        <div className="flex flex-col items-center gap-2">
+          <CharacterPreview look={look} />
+          <button type="button" onClick={() => onChange(randomLook())} className="rounded-sm border-2 border-border px-3 py-1 text-sm hover:border-primary">Randomize</button>
+        </div>
+        <div className="space-y-2">
+          <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2">
+            <span className="text-sm text-muted-foreground">Style</span>
+            <div className="flex flex-wrap gap-1">
+              {HAIR_STYLES.map((n, i) => (
+                <button key={n} type="button" onClick={() => onChange({ ...look, style: i })} aria-pressed={look.style === i}
+                  className={`rounded-sm border-2 px-2 py-0.5 text-sm ${look.style === i ? "border-primary" : "border-border text-muted-foreground"}`}>{n}</button>
+              ))}
+            </div>
+          </div>
+          <Swatches label="Hair" options={HAIR_COLORS} value={look.hair} onPick={(hair) => onChange({ ...look, hair })} />
+          <Swatches label="Skin" options={SKINS} value={look.skin} onPick={(skin) => onChange({ ...look, skin })} />
+          <Swatches label="Robe" options={ROBES} value={look.robe} onPick={(robe) => onChange({ ...look, robe })} />
+          <Swatches label="Sash" options={SASHES} value={look.sash} onPick={(sash) => onChange({ ...look, sash })} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function BleachGame() {
   const qc = useQueryClient();
   const [phase, setPhase] = useState<"title" | "roll" | "play" | "mp">("title");
   /** Character creation: the chosen race and the dice (from the server when signed in). */
   const [race, setRace] = useState<Race>("reaper");
-  const [drafts, setDrafts] = useState(initialLooks);
   const [dice, setDice] = useState<{ dice: Dice; server: boolean } | null>(null);
   /** A shared world waiting for the player to roll and shape a character before entering it. */
   const [pendingMp, setPendingMp] = useState<MpPlan | null>(null);
@@ -99,10 +147,8 @@ export function BleachGame() {
   /** Character creation: pick a race and a look. The power itself stays hidden until level 20. */
   const start = () => {
     setPhase("roll"); setDice(null);
-    const looks = initialLooks();
-    setDrafts(looks);
     const z0 = ZANPAKUTO[0]!;
-    setSession({ z: z0, seed: Math.floor(Math.random() * 1e9), save: null, worldId: null, look: looks[race] });
+    setSession({ z: z0, seed: Math.floor(Math.random() * 1e9), save: null, worldId: null, look: randomLook() });
     void peekDice(!!userId).then(setDice);
   };
   const resume = async (id: string) => {
@@ -149,7 +195,7 @@ export function BleachGame() {
     const char = buildCharacter(race, dice.dice), z = primaryOf(char);
     void useDice(dice.server);
     const seed = pendingMp?.doc ? pendingMp.doc.save.seed : session.seed;
-    setSession({ ...session, look: drafts[race], z, seed, char, fresh: true, ...(pendingMp ? { mp: pendingMp } : {}) });
+    setSession({ ...session, z, seed, char, fresh: true, ...(pendingMp ? { mp: pendingMp } : {}) });
     setPendingMp(null); setPhase("play");
   };
   const signIn = async (provider: "google" | "lovable") => {
@@ -168,12 +214,10 @@ export function BleachGame() {
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4 py-10 text-foreground">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_30%,var(--glow),transparent_60%)]" />
-      <div className={phase === "roll" ? "relative w-full max-w-3xl text-center" : "relative w-full max-w-xl text-center"}>
-        {phase !== "roll" && <>
+      <div className="relative w-full max-w-xl text-center">
         <p className="font-display text-sm tracking-[0.5em] text-primary">死神</p>
         <h1 className="mt-2 font-display text-6xl font-bold tracking-tight sm:text-7xl">Soul Reaper</h1>
         <p className="mt-1 font-pixel text-lg text-muted-foreground">a 2D sandbox of Hollows and Zanpakuto</p>
-        </>}
         {phase === "title" && (
           <div className="mt-10 space-y-3">
             <button onClick={start} className="w-64 rounded-sm border-2 border-primary bg-primary px-6 py-3 font-pixel text-xl text-primary-foreground transition hover:brightness-110">
@@ -237,21 +281,20 @@ export function BleachGame() {
         )}
         {phase === "mp" && authError && <p role="alert" className="mt-2 text-center font-pixel text-sm text-destructive">{authError}</p>}
         {phase === "roll" && session && (
-          <div className="rounded-sm border-2 border-border bg-card p-3 sm:p-5 font-pixel" data-testid="creator">
+          <div className="mt-8 rounded-sm border-2 border-border bg-card p-6 font-pixel" data-testid="creator">
             <p className="font-display text-2xl">Create your character</p>
             <p className="mt-1 text-sm text-muted-foreground">Your soul chooses its path. What power sleeps inside it, you will learn at level 20.</p>
-            <div className="mt-4 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Race">
+            <div className="mt-4 grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Race">
               {RACES.map((r) => (
                 <button key={r} type="button" role="radio" aria-checked={race === r} onClick={() => setRace(r)} data-testid={`race-${r}`}
-                  className={`rounded-sm border-2 p-1 sm:p-3 text-left transition ${race === r ? "border-primary bg-primary/10" : "border-border hover:border-white/40"}`}>
-                  <div className="font-display text-base sm:text-xl" style={{ color: RACE_COLOR[r] }}>{RACE_NAME[r]}</div>
-                  <div className="mt-1 hidden text-xs leading-snug text-muted-foreground sm:block">{RACE_BLURB[r]}</div>
+                  className={`rounded-sm border-2 p-3 text-left transition ${race === r ? "border-primary bg-primary/10" : "border-border hover:border-white/40"}`}>
+                  <div className="font-display text-xl" style={{ color: RACE_COLOR[r] }}>{RACE_NAME[r]}</div>
+                  <div className="mt-1 text-xs leading-snug text-muted-foreground">{RACE_BLURB[r]}</div>
                 </button>
               ))}
             </div>
-            <p className="mt-2 text-sm sm:hidden">{RACE_BLURB[race]}</p>
             <p className="mt-3 text-xs text-muted-foreground">Some souls are born carrying two races, or all three. You will find out when you arrive.</p>
-            <Appearance race={race} look={drafts[race]} onChange={(look) => setDrafts(q => ({ ...q, [race]: look }))} />
+            <Customizer look={session.look} onChange={(look) => setSession((q) => (q ? { ...q, look } : q))} />
             {pendingMp && <p className="mt-4 text-sm text-muted-foreground">This character is yours in “{pendingMp.worldName}”.</p>}
             <button onClick={enterRolled} disabled={!dice} data-testid="enter-world" className="mt-6 w-56 rounded-sm border-2 border-primary bg-primary px-6 py-2 text-lg text-primary-foreground hover:brightness-110 disabled:opacity-50">
               {dice ? "Enter the world" : "Reading your soul…"}

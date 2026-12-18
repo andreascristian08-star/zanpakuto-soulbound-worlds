@@ -1,6 +1,5 @@
 // Wire format for shared worlds. Every message that arrives is parsed here before the game sees it:
 // another player's browser is never trusted, so anything malformed, oversized or out of range is dropped.
-import { PIECES } from "../wardrobe";
 import { z } from "zod";
 import { WH, WW, TS } from "../engine";
 
@@ -28,7 +27,7 @@ const num = (lo: number, hi: number) => z.number().finite().min(lo).max(hi);
 const name = z.string().min(1).max(20);
 
 // style can be negative: defaultLook() in look.ts uses a signed shift, and saved characters keep that value
-export const LookSchema = z.object({ hair: color, style: z.number().int().min(-8).max(16), skin: color, robe: color, sash: color, gear: z.array(z.string().max(16).refine(piece => PIECES.some(p => p === piece))).max(4).optional() });
+export const LookSchema = z.object({ hair: color, style: z.number().int().min(-8).max(16), skin: color, robe: color, sash: color });
 
 // ---------------------------------------------------------------- the host's monsters, shots and warnings
 const big = num(-1e7, 1e7), int = z.number().int();
