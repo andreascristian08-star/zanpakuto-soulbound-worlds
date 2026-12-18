@@ -235,11 +235,13 @@ export class MpSession {
     const key = `${s.realm}|${s.held}|${s.form}|${s.mask}|${Math.round(s.hp)}|${s.maxHp}|${s.level}|${s.face}|${s.moving}|${s.ground}|${Math.round(s.x / 160)}|${Math.round(s.y / 160)}`; // a jump in place (respawn, portal) also goes at once
     const company = this.leading && this.g.coop;
     const fx = this.g.fxOut ?? [];
-    const active = s.moving || s.swing > 0 || key !== this.lastSentState || company || fx.length > 0;
+    const exploring = Object.values(this.g.exploreOut).some((m) => m && m.size > 0);
+    const active = s.moving || s.swing > 0 || key !== this.lastSentState || company || fx.length > 0 || exploring;
     const every = 1000 / (active ? SEND_HZ : IDLE_HZ);
     if (now - this.lastSent < every && key === this.lastSentState) return;
     if (now - this.lastSent < 50) return; // never more than 20 a second, even when things change fast
     this.lastSent = now; this.lastSentState = key;
+    const ex = this.g.takeExplored(200);
     const msg: StateMsg = {
       k: "st", v: PROTOCOL, from: this.sid, seq: ++this.seq, t: now, name: this.o.name, role: this.role,
       realm: s.realm, x: s.x, y: s.y, vx: s.vx, vy: s.vy, face: s.face, ground: s.ground, moving: s.moving, swing: s.swing,
@@ -247,6 +249,7 @@ export class MpSession {
       ...(this.leading ? { clock: { time: this.g.time, day: this.g.day }, tseq: this.tileSeq } : {}),
       ...(this.standIn ? { lead: true } : {}),
       ...(fx.length ? { fx: fx.splice(0, 60) } : {}),
+      ...(ex ? { ex } : {}),
       ...(company ? this.combatState() : {}),
       ...(company ? this.bossHitsSince() : {}),
     };
@@ -423,6 +426,7 @@ export class MpSession {
     p.remote = r; p.name = m.name;
     this.g.others.set(p.sid, r);
     if (m.fx && m.realm === this.g.realm) this.g.playFx(m.fx, r);
+    if (m.ex) this.g.addExplored(m.ex.realm, m.ex.c); // the team's map: what they explored shows on mine
     // standing in and the owner is back: give them what changed meanwhile; elect() then hands the world back
     if (this.standIn && this.isOwner(p) && m.tseq !== undefined) this.handOver(m.tseq);
     if (!this.leading && this.fromHost(m.from) && this.sharing && m.realm === this.g.realm && m.foes) this.applyCombat(m);
@@ -664,6 +668,7 @@ export class MpSession {
   }
 
   private onHello(m: MessageOf<"hi">) {
+    if (this.leading) this.g.shareAllExplored(); // a new player gets the whole team map, a little at a time
     if (!this.leading) return;
     this.flushTiles();
     const oldest = this.log[0]?.seq ?? this.tileSeq + 1;

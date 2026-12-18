@@ -15,6 +15,7 @@ import { peekDice, primaryOf, primaryOfSave, useDice } from "./roll";
 import { CharacterPanel, ChestPanel, NewCharacterReveal } from "./CharacterUI";
 import { Banner, DialogLayer, Journal, Tracker } from "./StoryUI";
 import { HandStack, SlotGrid } from "./SlotUI";
+import { WorldMap } from "./MapUI";
 import { BossBar } from "./BossBar";
 import { MpHud, MultiplayerMenu, mpStartSave, useMultiplayer, type MenuAction, type MpPlan } from "./MultiplayerUI";
 import { charOf, mergeSave } from "./net/saves";
@@ -353,6 +354,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
   /** TAB: the inventory panel. E: the crafting panel. They are separate, and can be open together. */
   const [open, setOpen] = useState(false);
   const [craftOpen, setCraftOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const [craftQuery, setCraftQuery] = useState("");
   const refresh = () => { const gg = gameRef.current; if (gg) setSnap(gg.snapshot()); };
   const [saveMsg, setSaveMsg] = useState(userId ? "" : "Not signed in — this world won't be saved");
@@ -435,7 +437,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
     const first = setTimeout(() => { if (!mpPlan) void saveRef.current(); }, 3000);
     const kd = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if (k === "escape") { setOpen(false); setCraftOpen(false); g.returnHand(); setBook(false); setJournal(false); setPlayers(false); setCharOpen(false); g.closeDialog(); return; }
+      if (k === "escape") { setMapOpen(false); setOpen(false); setCraftOpen(false); g.returnHand(); setBook(false); setJournal(false); setPlayers(false); setCharOpen(false); g.closeDialog(); return; }
       if (k === "tab") { e.preventDefault(); if (!g.dialog) { setOpen((o) => !o); g.returnHand(); } return; } // TAB: the inventory, and nothing else
       if (e.target instanceof HTMLInputElement) return;
       if (g.dialog) return; // a conversation is open: the buttons on screen drive it
@@ -446,7 +448,8 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
       if (k === " ") e.preventDefault();
       if (k === "b") { setBook((o) => !o); return; }
       if (k === "e") { setCraftOpen((o) => !o); return; }
-      if (k === "m") { g.sfx.muted = !g.sfx.muted; return; }
+      if (k === "m") { setMapOpen((o) => !o); return; } // the world map
+      if (k === "n") { g.sfx.muted = !g.sfx.muted; return; }
       if (k.length === 1 && k >= "0" && k <= "9") g.sel = k === "0" ? 9 : Number(k) - 1;
       if (k === "q") g.cast("q");
       if (k === "x") g.useAbility("byakurai");
@@ -559,7 +562,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
             <div className="pt-1 text-white/70">Day {snap.day} · {snap.time} {snap.invasion ? "☠ Hollow Invasion" : snap.night ? "☾ Night" : "☀ Day"}</div>
             <div className="text-white/70">{snap.place}{snap.depth > 0 ? ` · depth ${snap.depth}` : ""}</div>
             <div className="font-display text-lg" style={{ color: col }}>{snap.revealed ? z.blade : snap.char.races.map((r) => RACE_NAME[r]).join(" + ")}{snap.bankai ? ` · ${(snap.forms.find((f) => f.id === snap.form)?.name ?? "Released").toUpperCase()}` : ""}{snap.hollow > 0 ? ` · MASK ${Math.ceil(snap.hollow)}s` : ""}</div>
-            <canvas ref={miniRef} width={128} height={80} aria-label="Minimap" className="ml-auto h-[120px] w-[192px] rounded-sm border-2 border-white/25 [image-rendering:pixelated]" />
+            <canvas ref={miniRef} width={128} height={80} aria-label="Minimap: click for the world map" title="World map (M)" onClick={() => setMapOpen(true)} data-testid="minimap" className="ml-auto h-[120px] w-[192px] cursor-pointer rounded-md border-2 border-white/25 transition-colors hover:border-[#a45cff] [image-rendering:pixelated]" />
             <Tracker snap={snap} />
           </div>
           <Banner note={snap.note} />
@@ -605,7 +608,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
               <button onClick={() => setJournal((o) => !o)} className={BTN}>Journal (J)</button>
               {mpPlan && <button onClick={() => setPlayers((o) => !o)} className={BTN}>Players (P)</button>}
               {userId && <button onClick={() => void save()} className={BTN}>Save</button>}
-              <button onClick={() => { if (g) g.sfx.muted = !g.sfx.muted; }} className={BTN}>{snap.muted ? "Sound off" : "Sound on"}</button>
+              <button onClick={() => { if (g) g.sfx.muted = !g.sfx.muted; }} className={BTN}>{snap.muted ? "Sound off (N)" : "Sound on (N)"}</button>
               <button onClick={() => void quit()} className={BTN}>{mpPlan ? "Save & leave world" : userId ? "Save & quit" : "Quit"}</button>
             </div>
           </div>
@@ -688,6 +691,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
               </div>
             </div>
           )}
+          {mapOpen && g && <WorldMap game={g} onClose={() => setMapOpen(false)} />}
           {book && picked && (
             <div className="absolute left-1/2 top-1/2 flex h-[min(40rem,84vh)] w-[min(60rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-sm border-2 border-white/30 bg-[#0b0b10]/[0.97] p-3" role="dialog" aria-label="Recipe book" data-testid="recipe-book">
               <div className="mb-2 flex flex-wrap items-center gap-2">

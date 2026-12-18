@@ -87,6 +87,8 @@ export const StateSchema = z.object({
   fx: z.array(FxSchema).max(60).optional(),
   /** A guest standing in for the owner while the owner is away (host migration): it runs the world until they return. */
   lead: z.boolean().optional(),
+  /** Map cells this player explored since their last message: pairs of [column, row bitmask], for the shared map. */
+  ex: z.object({ realm, c: z.array(z.number().int().min(-1e9).max(1e9)).max(400) }).optional(),
 });
 export type StateMsg = z.infer<typeof StateSchema>;
 

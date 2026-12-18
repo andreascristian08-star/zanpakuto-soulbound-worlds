@@ -18,6 +18,8 @@ import { BOSSES, BOSS_ORDER, KEY_BOSSES, NPCS, REALMS, REALM_ORDER, TABLETS, bos
 export const TS = 16;
 export const WW = 900;
 export const WH = 260;
+/** The world map's cells: MAP_CW × MAP_CH tiles; a whole column of cells fits in one 32-bit mask. */
+export const MAP_CW = 8, MAP_CH = 10, MAP_ROWS = Math.ceil(WH / MAP_CH);
 
 const AIR = 0, DIRT = 1, GRASS = 2, STONE = 3, LOG = 4, LEAF = 5, SHARD = 6, CRYSTAL = 7, SEKKI = 8, PLANK = 9, SHRINE = 10, TORCH = 11,
   SAND = 12, SANDSTONE = 13, SNOW = 14, ICE = 15, HEART = 16, CHEST = 17, QUARTZ = 18, PINE = 19, DARK = 20, SAKURA = 21, LANTERN = 22, BRICK = 23,
@@ -67,6 +69,9 @@ const TILE_COLOR: Record<number, string> = {
   47: "#8d8a7a", 48: "#3b1a5a", 49: "#f1ead8", 50: "#8f8ca8", 51: "#ecebe4", 52: "#d9b44a",
 };
 /** The colour of the dark underground, and how much light a cave holds near the surface, by realm. */
+const MAP_SITE_NAME: Record<SiteKind, string> = { house: "House", sky: "Sky island", cave: "Cave", ruin: "Ruins", deepruin: "Deep ruins", rift: "Rift", camp: "Camp", village: "Village", gate: "Gate", hall: "Hall", barracks: "Barracks", lab: "Laboratory", arrival: "Arrival", senkaimon: "Senkaimon" };
+/** A teammate's colour on the map, the same on every screen. */
+export function teamColor(id: string) { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return `hsl(${h % 360} 85% 62%)`; }
 const GRASS_BLADE = ["#4fa83f", "#7ed560", "#3f9335"];
 const CAVE_TINT: Record<Realm, [number, number, number]> = { living: [6, 4, 10], hueco: [20, 6, 34], soul: [6, 12, 32] };
 const CAVE_AMBIENT: Record<Realm, number> = { living: 0.15, hueco: 0.13, soul: 0.17 };
@@ -263,6 +268,8 @@ export interface SaveData {
   chunks?: Partial<Record<Realm, Record<string, number[]>>>;
   /** Background walls placed by players (the Builder's Hammer), by realm and "x,y": the wall id (PWALL and up). */
   pwalls?: Partial<Record<Realm, Record<string, number>>>;
+  /** Where the map has been explored, per realm: pairs of [map column, bitmask of the rows seen there]. */
+  explored?: Partial<Record<Realm, number[]>>;
   /** The block held in this player's Builder's Hammer slot. */
   hammer?: [Slot, number] | null;
   /** Which version of world shaping made this world (missing: before caves were reshaped). Never changes for a world. */
@@ -891,6 +898,47 @@ export class Game {
   }
   /** Background walls players placed, by realm and "x,y" (so natural walls can always be told apart and stay put). */
   pwalls: Partial<Record<Realm, Record<string, number>>> = {};
+  /** The explored map, per realm: for each column of map cells (MAP_CW tiles wide), a bitmask of the rows of
+   *  cells (MAP_CH tiles tall) anyone in this world has seen. Shared with every player and saved with the world. */
+  explored: Partial<Record<Realm, Map<number, number>>> = {};
+  /** Cells this player revealed that the others have not been told about yet. */
+  exploreOut: Partial<Record<Realm, Map<number, number>>> = {};
+  private exploreT = 0;
+  /** Mark the map around the player as explored (a little wider than the screen). Called from update(). */
+  explore() {
+    const ptx = Math.floor((this.p.x + 6) / TS), pty = Math.floor((this.p.y + 14) / TS);
+    const cx0 = Math.floor((ptx - 34) / MAP_CW), cx1 = Math.floor((ptx + 34) / MAP_CW);
+    const cy0 = Math.max(0, Math.floor((pty - 20) / MAP_CH)), cy1 = Math.min(MAP_ROWS - 1, Math.floor((pty + 20) / MAP_CH));
+    let bits = 0;
+    for (let cy = cy0; cy <= cy1; cy++) bits |= 1 << cy;
+    if (!this.endless) { if (cx0 > Math.floor((WW - 1) / MAP_CW) || cx1 < 0) return; }
+    const mine = (this.explored[this.realm] ??= new Map()), out = (this.exploreOut[this.realm] ??= new Map());
+    for (let cx = cx0; cx <= cx1; cx++) {
+      const had = mine.get(cx) ?? 0, add = (bits & ~had) >>> 0;
+      if (!add) continue;
+      mine.set(cx, (had | add) >>> 0); out.set(cx, ((out.get(cx) ?? 0) | add) >>> 0);
+    }
+  }
+  /** Add cells someone else explored (or from a save). */
+  addExplored(realm: Realm, pairs: number[]) {
+    const mine = (this.explored[realm] ??= new Map());
+    for (let i = 0; i + 1 < pairs.length; i += 2) { const cx = pairs[i]!, b = pairs[i + 1]!; if (Number.isFinite(cx) && Number.isFinite(b)) mine.set(cx, ((mine.get(cx) ?? 0) | b) >>> 0); }
+  }
+  /** Take up to `max` pairs of newly explored cells for one realm, to send to the other players. */
+  takeExplored(max: number): { realm: Realm; c: number[] } | null {
+    for (const realm of Object.keys(this.exploreOut) as Realm[]) {
+      const out = this.exploreOut[realm];
+      if (!out || out.size === 0) continue;
+      const c: number[] = [];
+      for (const [cx, b] of out) { if (c.length >= max) break; c.push(cx, b); out.delete(cx); }
+      return { realm, c };
+    }
+    return null;
+  }
+  /** Everything explored in every realm goes out again (a new player has joined). */
+  shareAllExplored() { for (const [realm, m] of Object.entries(this.explored) as [Realm, Map<number, number>][]) { const out = (this.exploreOut[realm] ??= new Map()); for (const [cx, b] of m) out.set(cx, ((out.get(cx) ?? 0) | b) >>> 0); } }
+  isExplored(x: number, y: number, realm: Realm = this.realm) { if (y < 0 || y >= WH) return false; const b = this.explored[realm]?.get(Math.floor(x / MAP_CW)) ?? 0; return ((b >>> Math.floor(y / MAP_CH)) & 1) === 1; }
+  private exploredSave(): Partial<Record<Realm, number[]>> { const o: Partial<Record<Realm, number[]>> = {}; for (const [realm, m] of Object.entries(this.explored) as [Realm, Map<number, number>][]) { const a: number[] = []; for (const [cx, b] of m) a.push(cx, b); o[realm] = a; } return o; }
   /** The block in the Builder's Hammer's slot: what it places as a background wall. */
   hammerCell: Cell<Slot> = null;
   /** Host: tells the session a background wall changed (it numbers it with the block changes). */
@@ -1016,6 +1064,7 @@ export class Game {
   onSet: ((x: number, y: number, t: number) => void) | null = null;
   set(x: number, y: number, t: number) {
     if (y < 0 || y >= WH) return;
+    if (this.mapCells.size) this.mapCells.delete(`${this.realm}:${Math.floor(x / MAP_CW)},${Math.floor(y / MAP_CH)}`);
     if (x < 0 || x >= WW) { // past the map's edges
       if (!this.endless) return;
       const c = this.chunkAt(x), i = y * CW + (x - c.x0);
@@ -1539,6 +1588,7 @@ export class Game {
   // ---------- update ----------
   update(dt: number) {
     if (this.paused) return;
+    if ((this.exploreT -= dt) <= 0) { this.exploreT = 0.25; this.explore(); }
     this.shake = Math.max(0, this.shake - dt * 28); this.flash = Math.max(0, this.flash - dt);
     for (const q of this.pickups) q.t -= dt;
     this.pickups = this.pickups.filter((q) => q.t > 0);
@@ -3550,7 +3600,7 @@ export class Game {
       realm: this.realm, realms, beds, at: { ...this.at, [this.realm]: [Math.round(this.p.x), Math.round(this.p.y)] },
       story: JSON.parse(JSON.stringify(this.story)) as StoryState,
       tablets: this.tablets, chests: JSON.parse(JSON.stringify(this.chests)) as Record<string, Chest>, rpg: JSON.parse(JSON.stringify(this.rpg)) as Rpg, char: this.char,
-      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(), pwalls: JSON.parse(JSON.stringify(this.pwalls)) as typeof this.pwalls,
+      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(), pwalls: JSON.parse(JSON.stringify(this.pwalls)) as typeof this.pwalls, explored: this.exploredSave(),
       hammer: this.hammerCell ? [this.hammerCell.id, this.hammerCell.n] : null,
     };
   }
@@ -3563,6 +3613,7 @@ export class Game {
     if (this.legacy && !s.deco) { this.endless = false; this.stamp("living", true, true); this.endless = true; } // an older world: add the new buildings around what the player built
     this.chunks.clear(); this.hot = [null, null]; this.chunkDiffs = JSON.parse(JSON.stringify(s.chunks ?? {})) as typeof this.chunkDiffs; // the land past the edges, as the player left it
     this.pwalls = JSON.parse(JSON.stringify(s.pwalls ?? {})) as typeof this.pwalls; this.placeWalls("living");
+    this.explored = {}; for (const [realm, a] of Object.entries(s.explored ?? {}) as [Realm, number[]][]) if (Array.isArray(a) && (realm === "living" || realm === "hueco" || realm === "soul")) this.addExplored(realm, a.slice(0, 200000));
     for (let x = 0; x < WW; x++) this.recalcTop(x);
     this.time = s.time; this.day = s.day;
     if (s.look) this.look = s.look;
@@ -4744,19 +4795,108 @@ export class Game {
     }
   }
 
+  /** The blocks of one map cell, remembered for the world map (forgotten when one of them changes). */
+  private mapCells = new Map<string, Uint8Array>();
+  private mapCell(cx: number, cy: number): Uint8Array {
+    const key = `${this.realm}:${cx},${cy}`, hit = this.mapCells.get(key);
+    if (hit) return hit;
+    const a = new Uint8Array(MAP_CW * MAP_CH);
+    for (let j = 0; j < MAP_CH; j++) for (let i = 0; i < MAP_CW; i++) {
+      const x = cx * MAP_CW + i, y = cy * MAP_CH + j;
+      if (y >= WH || (!this.endless && (x < 0 || x >= WW))) { a[j * MAP_CW + i] = 254; continue; }
+      const t = this.get(x, y);
+      a[j * MAP_CW + i] = t !== AIR ? t : this.wallAt(x, y) ? 255 : y < (this.topAt(x) ?? 0) ? 253 : 0;
+    }
+    if (this.mapCells.size > 6000) this.mapCells.clear();
+    this.mapCells.set(key, a);
+    return a;
+  }
+  private mapBuf: HTMLCanvasElement | null = null;
+  /** The full world map: explored land in its real colours, everything else black; landmarks, people and bosses
+   *  only where someone has been. view: the tile at the centre and pixels per tile. Render side only. */
+  drawWorldMap(cv: HTMLCanvasElement, view: { cx: number; cy: number; s: number }, now = performance.now() / 1000) {
+    const m = cv.getContext("2d");
+    if (!m) return;
+    const W = cv.width, H = cv.height, s = view.s;
+    let x0 = Math.floor(view.cx - W / 2 / s), x1 = Math.ceil(view.cx + W / 2 / s);
+    if (!this.endless) { x0 = Math.max(0, x0); x1 = Math.min(WW - 1, x1); }
+    const y0 = Math.max(0, Math.floor(view.cy - H / 2 / s)), y1 = Math.min(WH - 1, Math.ceil(view.cy + H / 2 / s));
+    m.fillStyle = "#000"; m.fillRect(0, 0, W, H);
+    if (x1 < x0 || y1 < y0) return;
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    const buf = (this.mapBuf ??= document.createElement("canvas"));
+    if (buf.width !== bw || buf.height !== bh) { buf.width = bw; buf.height = bh; }
+    const b = buf.getContext("2d");
+    if (!b) return;
+    const img = b.createImageData(bw, bh), d = img.data;
+    const sky = this.realm === "hueco" ? [26, 20, 40] : this.realm === "soul" ? [70, 110, 160] : [92, 150, 215];
+    for (let cx = Math.floor(x0 / MAP_CW); cx <= Math.floor(x1 / MAP_CW); cx++) for (let cy = Math.floor(y0 / MAP_CH); cy <= Math.floor(y1 / MAP_CH); cy++) {
+      if (!this.isExplored(cx * MAP_CW, cy * MAP_CH)) continue;
+      const cell = this.mapCell(cx, cy);
+      for (let j = 0; j < MAP_CH; j++) for (let i = 0; i < MAP_CW; i++) {
+        const x = cx * MAP_CW + i, y = cy * MAP_CH + j;
+        if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+        const t = cell[j * MAP_CW + i] ?? 0, o = ((y - y0) * bw + (x - x0)) * 4;
+        let r = 0, g = 0, bb = 0;
+        if (t === 254) continue;
+        if (t === 253) { const k = 1 - (y / WH) * 0.35; r = sky[0]! * k; g = sky[1]! * k; bb = sky[2]! * k; }
+        else if (t === 255) { r = 34; g = 28; bb = 36; }
+        else if (t === 0) { r = 52; g = 44; bb = 58; } // cave air
+        else { const mc = MINI[t]; if (mc) { r = mc[0] ?? 0; g = mc[1] ?? 0; bb = mc[2] ?? 0; } else { r = g = bb = 120; } }
+        if (t !== 253 && t !== 0 && t !== 255 && (y + x) % 2 === 0) { r *= 0.92; g *= 0.92; bb *= 0.92; } // a faint pixel grain
+        d[o] = r; d[o + 1] = g; d[o + 2] = bb; d[o + 3] = 255;
+      }
+    }
+    b.putImageData(img, 0, 0);
+    const sx = (x: number) => (x - view.cx) * s + W / 2, sy = (y: number) => (y - view.cy) * s + H / 2;
+    m.imageSmoothingEnabled = false;
+    m.drawImage(buf, sx(x0), sy(y0), bw * s, bh * s);
+    // landmarks the team has found
+    m.font = "bold 11px ui-monospace, monospace"; m.textAlign = "center"; m.textBaseline = "bottom";
+    for (const st of this.sites[this.realm] ?? []) {
+      const lx = st.x + st.w / 2;
+      if (!this.isExplored(lx, st.y)) continue;
+      const X = sx(lx), Y = sy(st.y);
+      if (X < -40 || X > W + 40 || Y < -20 || Y > H + 20) continue;
+      const gate = st.kind === "gate" || st.kind === "senkaimon" || st.kind === "rift" || !!st.portal;
+      m.fillStyle = gate ? "#c084ff" : st.kind === "village" || st.kind === "house" || st.kind === "camp" ? "#ffd27a" : "#e8e2d0";
+      m.beginPath(); m.moveTo(X, Y - 7); m.lineTo(X + 5, Y); m.lineTo(X, Y + 7); m.lineTo(X - 5, Y); m.closePath(); m.fill();
+      m.strokeStyle = "#000"; m.lineWidth = 1.5; m.stroke();
+      if (s >= 1.5) { const label = st.name ?? MAP_SITE_NAME[st.kind]; m.lineWidth = 3; m.strokeText(label, X, Y - 9); m.fillText(label, X, Y - 9); }
+    }
+    for (const n of this.npcs) { const tx = n.x / TS, ty = n.y / TS; if (!this.isExplored(tx, ty)) continue; m.fillStyle = "#7dffa0"; m.fillRect(sx(tx) - 2, sy(ty) - 3, 4, 5); }
+    for (const e of this.enemies) if (isBoss(e)) {
+      const tx = (e.x + e.w / 2) / TS, ty = (e.y + e.h / 2) / TS;
+      if (!this.isExplored(tx, ty)) continue;
+      const X = sx(tx), Y = sy(ty), pulse = 6 + Math.sin(now * 5) * 2;
+      m.fillStyle = "#ff3b5c"; m.beginPath(); m.arc(X, Y, pulse, 0, Math.PI * 2); m.fill(); m.strokeStyle = "#fff"; m.lineWidth = 2; m.stroke();
+    }
+    // teammates, each in their own colour, then you
+    for (const o of this.others.values()) {
+      if (o.realm !== this.realm) continue;
+      const X = sx((o.x + 6) / TS), Y = sy((o.y + 14) / TS);
+      m.fillStyle = teamColor(o.id); m.strokeStyle = "#000"; m.lineWidth = 2;
+      m.beginPath(); m.arc(X, Y, 5, 0, Math.PI * 2); m.fill(); m.stroke();
+      m.lineWidth = 3; m.strokeText(o.name, X, Y - 8); m.fillText(o.name, X, Y - 8);
+    }
+    const X = sx((this.p.x + 6) / TS), Y = sy((this.p.y + 14) / TS);
+    m.fillStyle = "#ffffff"; m.strokeStyle = "#a45cff"; m.lineWidth = 3;
+    m.beginPath(); m.arc(X, Y, 6, 0, Math.PI * 2); m.fill(); m.stroke();
+  }
+  /** Where the map view should start: on the player. */
+  mapHome() { return { cx: (this.p.x + 6) / TS, cy: (this.p.y + 14) / TS }; }
   drawMini(cv: HTMLCanvasElement) {
     const m = cv.getContext("2d");
     if (!m) return;
     const w = cv.width, h = cv.height, p = this.p;
     const ptx = Math.floor((p.x + 6) / TS), pty = Math.floor((p.y + 14) / TS);
-    for (let y = pty - 16; y <= pty + 16; y++) for (let x = ptx - 24; x <= ptx + 24; x++) if (x >= 0 && y >= 0 && x < WW && y < WH) this.seen[y * WW + x] = 1;
     const ox = this.endless ? ptx - (w >> 1) : Math.max(0, Math.min(WW - w, ptx - (w >> 1))), oy = Math.max(0, Math.min(WH - h, pty - (h >> 1)));
     const img = m.createImageData(w, h), d = img.data;
     const sky = this.dayL;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const tx = ox + x, ty = oy + y, i = (y * w + x) * 4, idx = ty * WW + tx, core = tx >= 0 && tx < WW;
       let r = 0, g = 0, b = 0;
-      if (core ? this.seen[idx] : Math.abs(tx - ptx) < 30 && Math.abs(ty - pty) < 20) {
+      if (this.isExplored(tx, ty)) {
         const t = core ? this.tiles[idx] ?? 0 : this.get(tx, ty), mc = MINI[t];
         if (mc) { r = mc[0] ?? 0; g = mc[1] ?? 0; b = mc[2] ?? 0; }
         else if (this.wallAt(tx, ty)) { r = 30; g = 26; b = 30; }

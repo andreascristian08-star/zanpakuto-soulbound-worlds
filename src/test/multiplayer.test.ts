@@ -841,6 +841,29 @@ describe("shared animations: everyone sees what everyone does", () => {
   });
 });
 
+describe("the shared world map", () => {
+  it("what one player explores shows on everyone's map, and a late joiner gets it all", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const y = Math.floor((w.host.g.p.y + 14) / 16);
+    const left = Math.floor((w.host.g.p.x + 6) / 16) - 200, right = Math.floor((bea.g.p.x + 6) / 16) + 200;
+    expect(w.host.g.isExplored(right, y)).toBe(false);
+    w.host.g.p.x = left * 16; bea.g.p.x = right * 16;
+    w.run(1500, () => { w.host.g.explore(); bea.g.explore(); }); // what update() does every quarter second
+    expect(w.host.g.isExplored(right, y)).toBe(true); // Bea's discovery, on the host's map
+    expect(bea.g.isExplored(left, y)).toBe(true); // and the host's on hers
+    const cal = w.guest(2, "Cal");
+    w.run(2500);
+    expect(cal.g.isExplored(left, y)).toBe(true);
+    expect(cal.g.isExplored(right, y)).toBe(true);
+    // the team map is in the world's save
+    const doc = JSON.parse(JSON.stringify(worldOf(w.host.g, w.host.s.seqOfTiles))) as WorldDoc;
+    const back = new Game(fakeCanvas(), zHost, SEED, doc.save);
+    expect(back.isExplored(right, y)).toBe(true);
+  });
+});
+
 describe("boss cinematics are shared", () => {
   it("Kyoru's entrance plays on a guest's screen in step with the host, and ends there when it ends on the host", () => {
     const w = world();
