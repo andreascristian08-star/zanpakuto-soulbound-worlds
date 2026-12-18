@@ -6,7 +6,7 @@ import type { Look } from "./look";
 export type Realm = "living" | "hueco" | "soul";
 export type BossId = "menos" | "kyoru" | "fischer" | "living4" | "vasto";
 export type SiteKind = "house" | "sky" | "cave" | "ruin" | "deepruin" | "rift" | "camp" | "village" | "gate" | "hall" | "barracks" | "lab" | "arrival" | "senkaimon";
-export type Foe = "hollow" | "flyer" | "leaper" | "caster" | "menos" | "adjuchas" | "brute" | "any";
+export type Foe = "hollow" | "flyer" | "leaper" | "caster" | "menos" | "adjuchas" | "brute" | "swordsman" | "fishbone" | "rift" | "any";
 
 /** A condition on story progress. Every field given must hold. */
 export interface Cond { boss?: BossId; quest?: string; realm?: Realm; met?: string }
@@ -194,7 +194,7 @@ export const QUESTS: QuestDef[] = [
   { id: "outpost", npc: "pesche", title: "The Great Desert Survey", desc: "Find a ruin out on the white sands.", goal: "Discover a ruin in Hueco Mundo", obj: { kind: "visit", place: "hueco:ruin" },
     offer: "I, Pesche, am surveying this desert! It is very large and I am very busy. Find me a ruin so I can say I found it.",
     done: "Magnificent work by me! Your share of the glory.", reward: [["moon", 6], ["candy", 3]] },
-  { id: "bigones", npc: "dondo", title: "Too Many Big Ones", desc: "Purify three Menos wandering Hueco Mundo.", goal: "Defeat 3 Menos", obj: { kind: "kill", foe: "menos", n: 3 },
+  { id: "bigones", npc: "dondo", title: "Too Many Big Ones", desc: "Purify three of the huge horned brutes trampling the camp.", goal: "Defeat 3 Fishbone brutes", obj: { kind: "kill", foe: "fishbone", n: 3 },
     offer: "The big ones keep steppin' on our camp, don'tcha know! Three of 'em. Three!",
     done: "No more steppin'! Take these, we got lots, don'tcha know.", reward: [["core", 2], ["crystal", 8]] },
   { id: "greeting", npc: "jidanbo", title: "A Proper Greeting", desc: "City manners: present yourself to the Head Captain in the great hall.", goal: "Speak with the Head Captain", obj: { kind: "talk" }, to: "yamamoto",

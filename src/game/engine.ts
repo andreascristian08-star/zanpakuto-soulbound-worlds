@@ -5,6 +5,7 @@ import { Ambience, type Scene } from "./audio";
 import { FORMS, RACES, RACE_NAME, REVEAL_LEVEL, formById, kindName, legacyCharacter, powerById, traitOf, type Character, type FormDef, type Power, type Race } from "./races";
 import { ARROWS, MAX_LEVEL, skillPointsAt, gainXp, masteryLevel, newRpg, respec, skillBlock, skillById, spend, statsOf, weaponOf, xpNeed, WEAPONS, type Attr, type Rpg, type Stats, type WType, type Weapon } from "./rpg";
 import { Bag, HOTBAR, PACK, cellsFrom, clickCell, quickMove, type Cell } from "./bag";
+import { hollowFrame, FRAMES as HOLLOW_FRAMES, type HollowAnim, type HollowLook } from "./hollows";
 import { TREE, bareKind, paintCrown, paintTrunk, type Pix, type TreeKind } from "./trees";
 import { makeTablets, type Tablet, type TabletSlot } from "./tablets";
 import { BOSSES, BOSS_ORDER, KEY_BOSSES, NPCS, REALMS, REALM_ORDER, TABLETS, bossBlockers, bossById, chapterOf, condText, holds, loreById, newStory, npcById, questById, questReady, questsDue, questsActive, questsOffered, reportTo,
@@ -480,11 +481,12 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
 type Biome = "desert" | "forest" | "snow";
 const biomeOf = (realm: Realm, tx: number): Biome => (realm === "hueco" ? "desert" : realm === "soul" ? "forest" : tx < WW * 0.27 ? "desert" : tx > WW * 0.73 ? "snow" : "forest");
 
-export type Kind = "hollow" | "flyer" | "leaper" | "caster" | "menos" | "boss" | "adjuchas" | "brute" | "grande" | "kyoru" | "fischer";
+export type Kind = "hollow" | "flyer" | "leaper" | "caster" | "menos" | "boss" | "adjuchas" | "brute" | "grande" | "kyoru" | "fischer" | "swordsman" | "fishbone" | "rift";
 const KIND: Record<Kind, { w: number; h: number; hp: number; dmg: number }> = {
   hollow: { w: 22, h: 26, hp: 60, dmg: 16 }, flyer: { w: 22, h: 18, hp: 40, dmg: 12 }, leaper: { w: 28, h: 20, hp: 110, dmg: 22 },
   caster: { w: 18, h: 30, hp: 70, dmg: 12 }, menos: { w: 40, h: 110, hp: 600, dmg: 30 }, boss: { w: 30, h: 46, hp: 3200, dmg: 34 },
-  adjuchas: { w: 36, h: 28, hp: 240, dmg: 28 }, brute: { w: 30, h: 40, hp: 300, dmg: 30 }, grande: { w: 72, h: 232, hp: 300, dmg: 8 }, kyoru: { w: 14, h: 30, hp: 250, dmg: 0 }, fischer: { w: 56, h: 46, hp: 500, dmg: 0 },
+  adjuchas: { w: 36, h: 28, hp: 240, dmg: 28 }, brute: { w: 30, h: 40, hp: 300, dmg: 30 }, grande: { w: 110, h: 440, hp: 300, dmg: 8 }, kyoru: { w: 14, h: 30, hp: 250, dmg: 0 }, fischer: { w: 56, h: 46, hp: 500, dmg: 0 },
+  swordsman: { w: 16, h: 34, hp: 90, dmg: 14 }, fishbone: { w: 34, h: 40, hp: 220, dmg: 22 }, rift: { w: 30, h: 30, hp: 120, dmg: 0 },
 };
 const isBoss = (e: { kind: Kind }) => e.kind === "boss" || e.kind === "grande" || e.kind === "kyoru" || e.kind === "fischer";
 /** A red column that falls from the sky after a warning on the ground. */
@@ -529,7 +531,7 @@ export interface Remote { id: string; name: string; realm: Realm; x: number; y: 
   /** Shared worlds: wearing a Hollow mask, standing on ground, host of the world, lagging or reconnecting, ms round trip. */
   mask?: boolean; ground?: boolean; host?: boolean; status?: "ok" | "lag" | "away"; ping?: number; anim?: number; vx?: number; vy?: number }
 type Target = { x: number; y: number; w: number; h: number } & ({ id: string; realm: Realm } | object);
-interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number; aggro: boolean; lost: number; look: number; wdir: number; wt: number; boss?: BossId; aim?: number; ph?: number; tick?: number; id?: number; n?: number }
+interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number; aggro: boolean; lost: number; look: number; wdir: number; wt: number; boss?: BossId; aim?: number; ph?: number; tick?: number; id?: number; n?: number; ld?: number }
 interface Proj { struck?: Set<string>; x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
 interface Drop { x: number; y: number; vy: number; item: Item; n: number; wait?: number }
@@ -1503,6 +1505,11 @@ export class Game {
     this.drops = this.drops.filter((d) => d.n > 0);
     for (const pa of this.parts) { pa.x += pa.vx * dt; pa.y += pa.vy * dt; pa.vy += pa.g * dt; pa.life -= dt; }
     this.updateTrees(dt);
+    for (const d of this.deathFx) {
+      d.t += dt;
+      if (Math.random() < dt * (d.look === "grande" ? 90 : 30)) { const h = d.look === "grande" ? 440 : 30; this.parts.push({ x: d.x + (Math.random() - 0.5) * (d.look === "grande" ? 110 : 26), y: d.y - Math.random() * h, vx: (Math.random() - 0.5) * 40, vy: -40 - Math.random() * 60, life: 0.8, color: Math.random() < 0.5 ? "#a45cff" : "#e8d8ff", s: 2, g: -20 }); }
+    }
+    this.deathFx = this.deathFx.filter((d) => d.t < (d.look === "grande" ? 1.6 : 0.55));
     this.parts = this.parts.filter((x) => x.life > 0);
     if (this.parts.length > 800) this.parts.splice(0, this.parts.length - 800);
     for (const t of this.texts) { t.y -= 34 * dt; t.life -= dt; }
@@ -1587,10 +1594,10 @@ export class Game {
       const dx = p.x + p.w / 2 - (e.x + e.w / 2), dy = p.y + p.h / 2 - (e.y + e.h / 2), l = Math.hypot(dx, dy) || 1;
       if (e.bind > 0) {
         e.bind -= dt; e.vx = 0;
-        if (e.kind === "flyer" || isBoss(e)) e.vy = 0; else { e.vy = Math.min(e.vy + 1500 * dt, 900); this.move(e, dt); }
+        if (e.kind === "flyer" || e.kind === "rift" || isBoss(e)) e.vy = 0; else { e.vy = Math.min(e.vy + 1500 * dt, 900); this.move(e, dt); }
         continue;
       }
-      if (!isBoss(e)) {
+      if (!isBoss(e) && e.kind !== "rift") {
         e.look -= dt;
         if (e.look <= 0) {
           e.look = 0.2;
@@ -1611,13 +1618,23 @@ export class Game {
         const wall = this.move(e, dt);
         if (e.ground && e.cd <= 0 && (wall || Math.abs(dx) < 170)) { e.vx = Math.sign(dx) * (wall ? 120 : 380) * sm; e.vy = wall ? -480 : -360; e.cd = 1.5; }
         if (e.kind === "adjuchas" && (e.st -= dt) <= 0 && l < 380) { e.st = 2.8; this.shoot({ x: e.x + e.w / 2, y: e.y + 8, vx: dx / l * 420, vy: dy / l * 420, life: 1.6, dmg: 18, friendly: false, color: "#ffe680", r: 5, pierce: false }); }
+      } else if (e.kind === "swordsman" || e.kind === "fishbone") {
+        this.weaponHollow(e, dx, dt, sm);
+      } else if (e.kind === "rift") {
+        e.vx = 0; e.vy = 0; e.st -= dt;
+        if (e.cd <= 0 && e.st > 2) { // every few seconds another small Hollow climbs through, three at most
+          e.cd = 3.5;
+          const kids = this.enemies.filter((q) => q.n === e.id && q.hp > 0).length;
+          if (kids < 3 && this.enemies.length < 22) { const k = this.mkEnemy("hollow", e.x + e.w / 2 - 11, e.y + 4, true); k.n = e.id ?? 0; k.vy = -200; k.vx = (this.r() - 0.5) * 200; this.burst(e.x + e.w / 2, e.y + e.h / 2, 12, "#a45cff", 160, 0.5, 2, 0); }
+        }
+        if (e.st <= 0) { e.hp = 0; e.n = -1; } // it closes by itself: no reward
       } else if (e.kind === "caster") {
         const want = Math.abs(dx) < 130 ? -Math.sign(dx) : Math.abs(dx) > 250 ? Math.sign(dx) : 0;
         e.vx += (want * 80 * sm - e.vx) * Math.min(1, dt * 5);
         e.vy = Math.min(e.vy + 1500 * dt, 900);
         const wall = this.move(e, dt);
         if (wall && e.ground) e.vy = -440;
-        if (e.cd <= 0 && l < 440) { e.cd = 2.3; this.shoot({ x: e.x + e.w / 2, y: e.y + 12, vx: dx / l * 330, vy: dy / l * 330, life: 2, dmg: 14, friendly: false, color: "#ff3b5c", r: 5, pierce: false }); }
+        if (e.cd <= 0 && l < 440) { e.cd = 2.3; this.sfx.play("cero"); this.shoot({ x: e.x + e.w / 2 + e.face * 8, y: e.y + 10, vx: dx / l * 360, vy: dy / l * 360, life: 2, dmg: 14, friendly: false, color: "#c060ff", r: 6, pierce: false }); } // a small Cero
       } else if (e.kind === "flyer") {
         e.vx += (dx / l * 150 * sm - e.vx) * dt * 2;
         e.vy += (dy / l * 150 * sm + Math.sin(e.t * 4) * 60 - e.vy) * dt * 2;
@@ -1639,7 +1656,7 @@ export class Game {
         let gy = WH;
         for (let i = -2; i <= 2; i++) gy = Math.min(gy, this.top[ctx0 + i] ?? WH);
         e.y += (gy * TS - e.h - e.y) * Math.min(1, dt * 3);
-        const mx = e.x + e.w / 2 + e.face * 8, my = e.y + 40, want = Math.atan2(p.y + 14 - my, p.x + 6 - mx);
+        const mx = e.x + e.w / 2 + e.face * 30, my = e.y + 20, want = Math.atan2(p.y + 14 - my, p.x + 6 - mx); // the tip of its beak
         if (e.state === 9) { if (e.st <= 0) { e.state = 0; e.st = 1.2; } } // stepping out of the tear
         else if (e.state === 0) { // lumbering after the player
           if (Math.abs(dx) > 50) e.x += Math.sign(dx) * (A["speed"] ?? 24) * (rage ? 1.6 : 1) * sm * dt;
@@ -1669,7 +1686,7 @@ export class Game {
           if (e.st <= 0) {
             this.shake = 14; this.sfx.play("boom");
             const fy = e.y + e.h - 12;
-            for (const t of this.everyone()) if (Math.abs(t.x + 6 - (e.x + e.w / 2)) < 64 && t.y + t.h > e.y + e.h - 56) this.strike(t, A["stompDmg"] ?? 15, e.x + e.w / 2);
+            for (const t of this.everyone()) if (Math.abs(t.x + 6 - (e.x + e.w / 2 + e.face * 26)) < 64 && t.y + t.h > e.y + e.h - 56) this.strike(t, A["stompDmg"] ?? 15, e.x + e.w / 2);
             for (const sd of [-1, 1]) this.shoot({ x: e.x + e.w / 2 + sd * 30, y: fy, vx: sd * 310, vy: 0, life: 1.7, dmg: A["stompDmg"] ?? 24, friendly: false, color: "#d8d2c0", r: 11, shape: "wave" });
             this.burst(e.x + e.w / 2, e.y + e.h, 30, "#cfc9b8", 260, 0.7, 3, 300);
             e.state = 0; e.st = rest;
@@ -1720,7 +1737,9 @@ export class Game {
     }
     for (const e of this.enemies) if (e.hp <= 0) {
       if (e.kind === "fischer" && (e.ph ?? 1) < 2) { this.startCine(e); continue; }
+      if (e.kind === "rift" && e.n === -1) { this.burst(e.x + e.w / 2, e.y + e.h / 2, 30, "#a45cff", 220, 0.6, 3, 0); continue; } // closed by itself: nobody is rewarded
       this.onDeath?.(e);
+      this.deathFx.push({ look: this.lookOf(e), x: e.x + e.w / 2, y: e.y + e.h, face: e.face, t: 0, frame: 0 });
       if (isBoss(e) && this.bossShare) { const share = this.bossShare(e); if (share !== null) this.reward(e, share); else this.say(`${bossById(e.boss ?? "menos")?.name ?? "The boss"} fell too far away for you to share in it.`); }
       else this.reward(e);
       if (e.id) this.bossDmg.delete(e.id);
@@ -1750,7 +1769,9 @@ export class Game {
       if (b) this.bossDown(b);
     } else if (e.kind === "menos") { drop("core", 1); drop("mask", 6); this.say("A Menos was purified!"); this.shake = 12; }
     else if (e.kind === "adjuchas" || e.kind === "brute") { drop("mask", 3); if (this.r() < 0.4) drop(e.kind === "adjuchas" ? "moon" : "crystal", 1); }
-    else if (e.kind === "leaper" || e.kind === "caster") { drop("mask", 2 + Math.floor(this.r() * 2)); if (this.r() < 0.3) drop("shard", 2); }
+    else if (e.kind === "leaper" || e.kind === "caster" || e.kind === "swordsman") { drop("mask", 2 + Math.floor(this.r() * 2)); if (this.r() < 0.3) drop("shard", 2); }
+    else if (e.kind === "fishbone") { drop("mask", 4); if (this.r() < 0.25) drop("core", 1); }
+    else if (e.kind === "rift") { drop("shard", 3); if (this.r() < 0.5) drop("crystal", 1); this.say("The Garganta seals itself."); }
     else if (this.r() < 0.75) drop("mask", 1 + Math.floor(this.r() * 2));
   }
   /** The pillar of light a boss leaves as it comes apart. */
@@ -1774,7 +1795,137 @@ export class Game {
     e.vy = Math.min(e.vy + 1500 * dt, 900);
     if (this.move(e, dt)) e.wdir = -e.wdir;
   }
+  /** Hollows that carry a weapon: they close in, raise it (a clear warning), then strike. The swordsman lunges
+   *  with a slash; the Fishbone brings its club down on the ground in front of it. */
+  weaponHollow(e: Enemy, dx: number, dt: number, sm: number) {
+    const sword = e.kind === "swordsman", reach = sword ? 62 : 84;
+    e.vy = Math.min(e.vy + 1500 * dt, 900);
+    if (e.state === 0) {
+      e.vx += (Math.sign(dx) * (sword ? 95 : 48) * sm - e.vx) * Math.min(1, dt * (e.ground ? 5 : 1));
+      if (Math.abs(dx) < reach && e.cd <= 0 && e.ground) { e.state = 1; e.st = sword ? 0.45 : 0.75; e.vx = 0; }
+    } else if (e.state === 1) { // the wind-up
+      e.vx *= 0.8; e.st -= dt;
+      if (e.st <= 0) { e.state = 2; e.st = sword ? 0.24 : 0.36; e.tick = 0; this.sfx.play("swing"); if (sword) e.vx = e.face * 300; }
+    } else { // the blow
+      e.st -= dt; if (!sword) e.vx = 0;
+      if (!e.tick) {
+        const hx = e.x + e.w / 2 + e.face * (sword ? 22 : 34), hw = sword ? 30 : 46;
+        for (const t of this.everyone()) if (Math.abs(t.x + 6 - hx) < hw && t.y + t.h > e.y - 6 && t.y < e.y + e.h + 4) { this.strike(t, sword ? 20 : 30, e.x + e.w / 2); e.tick = 1; }
+        if (!sword && (e.st < 0.24)) { // the club lands
+          e.tick = 1; this.shake = Math.min(12, this.shake + 6); this.sfx.play("boom");
+          this.burst(hx, e.y + e.h, 18, "#b8a8e0", 200, 0.5, 3, 400);
+          for (const sd of [-1, 1]) this.shoot({ x: hx, y: e.y + e.h - 6, vx: sd * 240, vy: 0, life: 0.7, dmg: 14, friendly: false, color: "#b8a8e0", r: 7, shape: "wave" });
+        }
+      }
+      if (sword && Math.random() < dt * 40) this.parts.push({ x: e.x + e.w / 2 + e.face * 20, y: e.y + 10 + Math.random() * 16, vx: e.face * 60, vy: 0, life: 0.2, color: "#ffffff", s: 2, g: 0 });
+      if (e.st <= 0) { e.state = 0; e.cd = sword ? 1.2 : 2.2; }
+    }
+    const wall = this.move(e, dt);
+    if (wall && e.ground && e.state === 0 && (e.ld ?? 0) <= 0) { e.vy = -420; e.ld = 0.8; }
+    if (e.ld) e.ld -= dt;
+  }
+  /** Which Hollow drawing an enemy uses (bosses other than the Menos Grande keep their own). */
+  lookOf(e: Enemy): HollowLook | null {
+    switch (e.kind) {
+      case "hollow": return "small"; case "leaper": return "modified"; case "caster": return "pequeno"; case "swordsman": return "swordsman";
+      case "fishbone": return "fishbone"; case "adjuchas": return "adjuchas"; case "brute": return "ayon"; case "rift": return "rift"; case "grande": return "grande";
+      case "flyer": return (e.id ?? 0) % 2 ? "winged" : "bat";
+      default: return null;
+    }
+  }
+  /** What a Hollow is doing right now, as an animation and frame. */
+  private animOf(e: Enemy, look: HollowLook, now: number): [HollowAnim, number] {
+    const F = HOLLOW_FRAMES[look], cyc = (a: HollowAnim, fps: number) => Math.floor(now * fps + (e.id ?? 0)) % (F[a] ?? 1);
+    if (look === "grande") {
+      if (e.state === 1) return ["cero", Math.min(4, Math.floor((1 - clamp01(e.st / (bossById("menos")?.atk["ceroCharge"] ?? 1.5))) * 5))];
+      if (e.state === 2) return ["cero", 5];
+      if (e.state === 3) return ["stomp", Math.min(5, Math.floor((1 - clamp01(e.st / 0.9)) * 6))];
+      return Math.abs(e.vx) > 4 || (e.state === 0 && Math.abs(this.p.x - e.x) > 50) ? ["move", cyc("move", 6)] : ["idle", cyc("idle", 5)];
+    }
+    if (look === "rift") return e.t < 0.9 ? ["move", Math.min(4, Math.floor(e.t / 0.18))] : ["idle", cyc("idle", 6)];
+    if (look === "swordsman" || look === "fishbone") {
+      if (e.state === 1) return ["windup", Math.min(1, Math.floor((1 - e.st / (look === "swordsman" ? 0.45 : 0.75)) * 2))];
+      if (e.state === 2) return ["attack", Math.min(2, Math.floor((1 - e.st / (look === "swordsman" ? 0.24 : 0.36)) * 3))];
+    }
+    if (look === "pequeno") return e.cd < 0.6 && e.aggro ? ["cero", Math.min(4, Math.floor((0.6 - e.cd) / 0.12))] : ["idle", cyc("idle", 5)];
+    if (look === "bat" || look === "winged") return [Math.hypot(this.p.x - e.x, this.p.y - e.y) < 46 ? "attack" : "move", cyc("move", 10)];
+    if (look === "modified" && !e.ground) return ["attack", cyc("attack", 10)];
+    const close = Math.abs(this.p.x + 6 - (e.x + e.w / 2)) < e.w / 2 + 20 && Math.abs(this.p.y - e.y) < 40;
+    if (close && F.attack) return ["attack", cyc("attack", 9)];
+    return Math.abs(e.vx) > 15 ? ["move", cyc("move", 10)] : ["idle", cyc("idle", 4)];
+  }
+  private hollowImgs = new Map<string, { cv: HTMLCanvasElement; p: Pix }>();
+  private hollowImg(look: HollowLook, anim: HollowAnim, f: number) {
+    const key = `${look}:${anim}:${f}`;
+    let im = this.hollowImgs.get(key);
+    if (!im) {
+      const p = hollowFrame(look, anim, f), cv = document.createElement("canvas");
+      cv.width = p.w; cv.height = p.h;
+      cv.getContext("2d")?.putImageData(new ImageData(p.data, p.w, p.h), 0, 0);
+      im = { cv, p }; this.hollowImgs.set(key, im);
+    }
+    return im;
+  }
+  /** Fading remains of fallen Hollows (the Menos Grande plays its own death frames). */
+  deathFx: { look: HollowLook | null; x: number; y: number; face: number; t: number; frame: number }[] = [];
+  /** A fallen Hollow comes apart into spirit particles; the Menos Grande plays its five death frames. */
+  drawDeaths(now: number) {
+    if (typeof document === "undefined") return;
+    const c = this.ctx;
+    for (const d of this.deathFx) {
+      if (!d.look) continue;
+      const grande = d.look === "grande", life = grande ? 1.6 : 0.55;
+      const im = grande ? this.hollowImg("grande", "death", Math.min(4, Math.floor((d.t / life) * 5))) : this.hollowImg(d.look, "idle", 0);
+      c.save(); c.translate(Math.round(d.x), Math.round(d.y)); c.scale(d.face || 1, 1);
+      c.globalAlpha = grande ? Math.max(0, 1 - Math.max(0, d.t - 1.1) / 0.5) : Math.max(0, 1 - d.t / life);
+      if (!grande) { c.filter = "brightness(1.8) hue-rotate(220deg)"; c.translate(0, -d.t * 12); } // a pale flicker rising away
+      c.drawImage(im.cv, -im.p.ox, -im.p.oy);
+      c.filter = "none"; c.restore();
+    }
+    c.globalAlpha = 1; void now;
+  }
+  /** Draw a Hollow from its pixel art. Returns false for enemies that are drawn the old way. */
+  drawHollow(e: Enemy, now: number): boolean {
+    const look = this.lookOf(e);
+    if (!look || typeof document === "undefined") return false;
+    const c = this.ctx, [anim, f] = this.animOf(e, look, now), im = this.hollowImg(look, anim, f);
+    const bx = Math.round(e.x + e.w / 2), by = Math.round(e.y + e.h);
+    if (look === "grande" && e.state === 9) { // the tear in the sky it climbs out of
+      const k = clamp01(1 - e.st / 3.2), cy = e.y + e.h * 0.45;
+      c.fillStyle = "#a45cff"; c.beginPath(); c.ellipse(bx, cy, 24 + 60 * k, e.h * 0.6, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = "#05010a"; c.beginPath(); c.ellipse(bx, cy, 18 + 60 * k, e.h * 0.58, 0, 0, Math.PI * 2); c.fill();
+      c.globalAlpha = k;
+    }
+    c.save(); c.translate(bx, by); c.scale(e.face || 1, 1);
+    if (e.hurt > 0) c.filter = "brightness(2.6) saturate(0.3)";
+    const kick = e.hurt > 0 ? -Math.round(e.hurt * 10) : 0; // a little recoil when hit
+    c.drawImage(im.cv, -im.p.ox + kick, -im.p.oy);
+    c.filter = "none";
+    c.restore(); c.globalAlpha = 1;
+    if (e.hurt > 0 && look === "grande") { // the hurt frames: red slashes across the robe
+      c.strokeStyle = "rgba(255,40,70,0.8)"; c.lineWidth = 2;
+      for (let i = 0; i < 3; i++) { const y0 = e.y + 120 + i * 60; c.beginPath(); c.moveTo(bx - 30, y0 + 30); c.lineTo(bx + 30, y0 - 10); c.stroke(); }
+    }
+    if (look === "grande" && e.state === 2) { // the Cero: one violet beam from its beak
+      const mx = e.x + e.w / 2 + (e.face || 1) * 30, my = e.y + 20, a = e.aim ?? 0, w = 16 + Math.sin(now * 40) * 3;
+      c.save(); c.translate(mx, my); c.rotate(a);
+      c.globalCompositeOperation = "lighter";
+      c.fillStyle = "rgba(155,77,255,0.55)"; c.fillRect(0, -w, 900, w * 2);
+      c.fillStyle = "rgba(214,180,255,0.8)"; c.fillRect(0, -w * 0.5, 900, w);
+      c.fillStyle = "#ffffff"; c.fillRect(0, -w * 0.18, 900, w * 0.36);
+      c.globalCompositeOperation = "source-over"; c.restore();
+    }
+    return true;
+  }
+  /** The spawn rules, enforced for every enemy that is not a called boss: Adjuchas live only in Hueco Mundo, and
+   *  the Menos Grande and the Vasto Lorde never appear as ordinary enemies. */
+  allowedKind(kind: Kind): Kind {
+    if (kind === "adjuchas" && this.realm !== "hueco") return "fishbone";
+    if (kind === "grande" || kind === "boss" || kind === "menos") return "hollow";
+    return kind;
+  }
   mkEnemy(kind: Kind, x: number, y: number, aggro = false): Enemy {
+    if (!this.summoning) kind = this.allowedKind(kind);
     const s = KIND[kind];
     const e: Enemy = { id: ++this.eid, x, y, vx: 0, vy: 0, w: s.w, h: s.h, ground: false, kind, hp: s.hp, max: s.hp, cd: 0, hurt: 0, dot: 0, slow: 0, bind: 0, t: 0, state: 0, st: 0, face: 1, aggro, lost: aggro ? 99 : 0, look: 0, wdir: 0, wt: 2 };
     this.enemies.push(e);
@@ -1788,16 +1939,18 @@ export class Game {
       const tx = Math.floor(p.x / TS) + side * (26 + Math.floor(this.r() * 14));
       if (tx < 2 || tx >= WW - 2) continue;
       if (!under && this.safe && tx > this.safe[0] - 3 && tx < this.safe[1] + 3) continue;
-      const menosOk = this.realm === "hueco" || (this.realm === "living" && this.story.bosses.includes("menos"));
-      const hasMenos = this.enemies.some((e) => e.kind === "menos");
-      const big = menosOk && !boss && !hasMenos && ((!under && (night || desert) && this.r() < 0.08) || (under && depth > 90 && this.r() < 0.05));
+      // the Menos Grande and the Vasto Lorde never wander in: they only come when called, as bosses (spawnBoss)
+      const big = false;
       let kind: Kind = "hollow";
-      const roll = this.r();
-      if (big) kind = "menos";
-      else if (roll < (under ? 0.4 : 0.28)) kind = "flyer";
-      else if (roll < 0.55 && (depth > 60 || desert || this.day >= 3 || this.invasion)) kind = "leaper";
-      else if (roll < 0.75 && !under && (desert || this.day >= 2)) kind = "caster";
-      if (!big && !under && this.realm !== "living" && this.r() < 0.4) kind = this.realm === "hueco" ? "adjuchas" : "brute";
+      const roll = this.r(), late = this.day >= 2 || this.invasion;
+      if (roll < (under ? 0.34 : 0.24)) kind = "flyer";
+      else if (roll < 0.42 && (depth > 60 || desert || this.day >= 3 || this.invasion)) kind = "leaper";
+      else if (roll < 0.54 && !under && night && (desert || late)) kind = "caster"; // Menos Pequeño, at night
+      else if (roll < 0.66 && (late || depth > 40)) kind = "swordsman";
+      else if (roll < 0.74 && (night || depth > 60) && (this.day >= 3 || depth > 90 || this.invasion)) kind = "fishbone";
+      else if (roll < 0.77 && !under && night && this.realm === "living" && !this.enemies.some((q) => q.kind === "rift")) kind = "rift"; // a Garganta that lets small Hollows through
+      if (!under && this.realm !== "living" && this.r() < 0.4) kind = this.realm === "hueco" ? (this.r() < 0.2 ? "fishbone" : "adjuchas") : "brute";
+      kind = this.allowedKind(kind);
       const s = KIND[kind];
       let ty: number;
       if (under) {
@@ -1807,6 +1960,7 @@ export class Game {
       const hp = Math.round(s.hp * (1 + Math.min(8, this.day - 1) * 0.12) * (kind === "adjuchas" || kind === "brute" ? 1 : this.realm === "hueco" ? 1.5 : this.realm === "soul" ? 1.8 : 1));
       const e: Enemy = { id: ++this.eid, x: tx * TS, y: ty * TS - s.h + TS, vx: 0, vy: 0, w: s.w, h: s.h, ground: false, kind, hp, max: hp, cd: 2, hurt: 0, dot: 0, slow: 0, bind: 0, t: this.r() * 10, state: 0, st: 0, face: 1, aggro: false, lost: 0, look: 0, wdir: 1, wt: 0 };
       if (big) { if (under) continue; e.y = (this.top[tx] ?? 60) * TS - s.h - 1; }
+      if (kind === "rift") { e.y -= 28; e.st = 22; e.cd = 1.2; e.aggro = true; }
       else if (this.hits(e)) continue;
       this.enemies.push(e);
       if (big) { this.say("You feel a heavy reiatsu... a Menos is wandering close."); this.sfx.play("cero"); }
@@ -1833,6 +1987,8 @@ export class Game {
   dialog: Dialog | null = null;
   notes: { title: string; sub: string; t: number }[] = [];
   legacy = false;
+  /** Set only while a boss is being called, so bosses get past the ordinary spawn rules. */
+  private summoning = false;
   /** World shaping version (see GEN). Old worlds keep the shape they were made with. */
   gen = 1;
   /** Shaping for worlds made since version 2: far fewer cave mouths on the surface, spread out, and long tunnels
@@ -2273,7 +2429,7 @@ export class Game {
     const e = this.enemies.find(isBoss), c = cv.getContext("2d");
     if (!e || !c) return;
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height);
-    const show = Math.min(e.h, Math.max(28, e.h * 0.55)), k = cv.height / show * 0.95;
+    const show = e.kind === "grande" ? 84 : Math.min(e.h, Math.max(28, e.h * 0.55)), k = cv.height / show * 0.95;
     const was = this.ctx, ghost = { ...e, hurt: 0, state: e.state === 9 ? 0 : e.state, st: 0, x: -e.w / 2, y: 0 } as Enemy;
     c.imageSmoothingEnabled = false;
     c.save(); c.translate(cv.width / 2, cv.height * 0.04); c.scale(k, k);
@@ -2313,7 +2469,9 @@ export class Game {
   /** Bring a boss into the world. Its life grows with the party, so a solo fight is never the hard version. */
   spawnBoss(b: BossDef, at?: { x: number; y: number }, near?: { x: number; y: number; face: number }) {
     this.bossHits.length = 0; // a new fight: its health bar starts clean
+    this.summoning = true;
     const p = near ?? this.p, e = this.mkEnemy(b.kind, p.x - 200, p.y - 260, true);
+    this.summoning = false;
     e.hp = e.max = Math.round(b.hp * (1 + 0.6 * (this.party - 1))); e.boss = b.id; e.st = 2.5;
     const side = p.face > 0 ? 1 : -1, ground = (x: number) => (this.top[Math.max(0, Math.min(WW - 1, Math.floor(x / TS)))] ?? Math.floor(p.y / TS)) * TS;
     if (b.kind === "grande") { e.x = p.x + side * 230 - e.w / 2; e.y = ground(p.x + side * 230) - e.h; e.state = 9; e.st = 3.2; e.face = -side; }
@@ -2903,8 +3061,19 @@ export class Game {
     const dpr = window.devicePixelRatio || 1;
     this.canvas.width = w * dpr; this.canvas.height = h * dpr;
     this.canvas.style.width = w + "px"; this.canvas.style.height = h + "px";
-    this.zoom = w < 900 ? 1.5 : 2;
+    this.baseZoom = w < 900 ? 1.5 : 2; this.sw = w; this.sh = h;
+    this.zoom = this.baseZoom;
     this.vw = w / this.zoom; this.vh = h / this.zoom;
+  }
+  baseZoom = 2; sw = 0; sh = 0; giantNear = false;
+  /** The camera pulls back while the Menos Grande is close, so the whole giant (and its Cero) fits on screen. */
+  private frameZoom() {
+    const giant = this.enemies.some((e) => e.kind === "grande" && Math.abs(e.x + e.w / 2 - this.p.x) < 1100);
+    this.giantNear = giant;
+    const want = this.baseZoom * (giant ? 0.5 : 1);
+    if (Math.abs(want - this.zoom) < 0.002 || !this.sw) return;
+    this.zoom += (want - this.zoom) * 0.06;
+    this.vw = this.sw / this.zoom; this.vh = this.sh / this.zoom;
   }
   glowSprite(color: string) {
     let s = this.glows.get(color);
@@ -2919,8 +3088,9 @@ export class Game {
   glow(x: number, y: number, r: number, color: string, a: number) { const c = this.ctx; c.globalAlpha = Math.max(0, Math.min(1, a)); c.drawImage(this.glowSprite(color), x - r, y - r, r * 2, r * 2); c.globalAlpha = 1; }
 
   render() {
+    this.frameZoom();
     const c = this.ctx, p = this.p, dpr = window.devicePixelRatio || 1, now = performance.now() / 1000;
-    const tcx = Math.max(0, Math.min(WW * TS - this.vw, p.x + 6 - this.vw / 2)), tcy = Math.max(0, Math.min(WH * TS - this.vh, p.y + 10 - this.vh / 2));
+    const tcx = Math.max(0, Math.min(WW * TS - this.vw, p.x + 6 - this.vw / 2)), tcy = Math.max(0, Math.min(WH * TS - this.vh, p.y + 10 - this.vh / 2 - (this.giantNear ? this.vh * 0.3 : 0))); // look up at a giant
     if (this.cam.x < 0 || Math.abs(tcx - this.cam.x) > 400 || Math.abs(tcy - this.cam.y) > 400) { this.cam.x = tcx; this.cam.y = tcy; }
     else { this.cam.x += (tcx - this.cam.x) * 0.18; this.cam.y += (tcy - this.cam.y) * 0.18; }
     const cx = Math.floor(this.cam.x + (Math.random() - 0.5) * this.shake), cy = Math.floor(this.cam.y + (Math.random() - 0.5) * this.shake);
@@ -3062,6 +3232,7 @@ export class Game {
     }
     for (const d of this.drops) this.drawDrop(d, now);
     for (const e of this.enemies) this.drawEnemy(e, now);
+    this.drawDeaths(now);
     for (const n of this.npcs) {
       if (n.x < cx - 40 || n.x > cx + vw + 40) continue;
       if (Math.abs(p.x - n.x) > 8) n.face = p.x > n.x ? 1 : -1;
@@ -3138,7 +3309,7 @@ export class Game {
     c.globalCompositeOperation = "source-over";
     // eyes that shine in the dark: yellow while unaware, red once they have seen you
     for (const e of this.enemies) {
-      if (e.hurt > 0) continue;
+      if (e.hurt > 0 || this.lookOf(e)) continue; // Hollow sprites have their own eyes
       const ec = e.aggro ? "#ff3838" : "#ffd23c", mx = e.x + e.w / 2;
       const eyes = e.kind === "grande" ? (e.state === 9 ? [] : [[-3.5, 22.5], [5.5, 22.5]]) : e.kind === "adjuchas" ? [[15.5, 7.5]] : e.kind === "brute" ? [[11.5, 5.5]] : e.kind === "menos" ? [[-5, 18], [6, 18]] : e.kind === "boss" ? [[-3.5, 5.5], [3.5, 5.5]] : e.kind === "flyer" ? [[3.5, 4.5]] : e.kind === "leaper" ? [[11.5, 5.5]] : e.kind === "caster" ? [[2.5, 3.5]] : [[7.5, 3.5]];
       for (const [ox = 0, oy = 0] of eyes) { this.glow(mx + ox * e.face, e.y + oy, 6, ec, 0.8); c.fillStyle = ec; c.fillRect(mx + ox * e.face - 1, e.y + oy - 1, 2, 2); }
@@ -3536,6 +3707,7 @@ export class Game {
   }
 
   drawEnemy(e: Enemy, now: number) {
+    if (this.drawHollow(e, now)) return;
     const c = this.ctx, flash = e.hurt > 0, f = e.face;
     const dark = flash ? "#fff" : e.kind === "adjuchas" ? "#cfd0dc" : e.kind === "brute" ? "#2a1a1a" : "#17171c", bone = flash ? "#fff" : "#efefef";
     c.save(); c.translate(Math.round(e.x + e.w / 2), Math.round(e.y)); c.scale(f, 1);

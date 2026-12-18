@@ -31,11 +31,11 @@ export const LookSchema = z.object({ hair: color, style: z.number().int().min(-8
 
 // ---------------------------------------------------------------- the host's monsters, shots and warnings
 const big = num(-1e7, 1e7), int = z.number().int();
-export const KINDS = ["hollow", "flyer", "leaper", "caster", "menos", "boss", "adjuchas", "brute", "grande", "kyoru", "fischer"] as const;
+export const KINDS = ["hollow", "flyer", "leaper", "caster", "menos", "boss", "adjuchas", "brute", "grande", "kyoru", "fischer", "swordsman", "fishbone", "rift"] as const;
 export const BOSS_IDS = ["menos", "kyoru", "fischer", "living4", "vasto"] as const;
 /** One enemy as the host's game has it. Guests draw exactly this; they never decide its life. */
 export const FoeSchema = z.object({
-  id: int.min(1), kind: z.enum(KINDS), x: big, y: big, vx: big, vy: big, w: num(1, 400), h: num(1, 400), hp: num(-1e6, 1e6), max: num(1, 1e6),
+  id: int.min(1), kind: z.enum(KINDS), x: big, y: big, vx: big, vy: big, w: num(1, 600), h: num(1, 600), hp: num(-1e6, 1e6), max: num(1, 1e6),
   face: num(-1, 1), state: big, st: big, t: big, hurt: big, aggro: z.boolean(), bind: big, slow: big,
   boss: z.enum(BOSS_IDS).optional(), ph: big.optional(), aim: big.optional(), n: big.optional(), tick: big.optional(),
 });
@@ -93,7 +93,7 @@ export const HitSchema = z.object({ k: z.literal("hit"), v: z.literal(PROTOCOL),
 export const HurtSchema = z.object({ k: z.literal("hurt"), v: z.literal(PROTOCOL), from: id, to: id, dmg: num(0, 1e4), fx: big, tick: z.boolean() });
 /** A monster fell: everyone who hit it gets their own reward, once. */
 export const KillSchema = z.object({
-  k: z.literal("kill"), v: z.literal(PROTOCOL), from: id, id: int.min(1), kind: z.enum(KINDS), max: num(1, 1e6), x: big, y: big, w: num(1, 400), h: num(1, 400),
+  k: z.literal("kill"), v: z.literal(PROTOCOL), from: id, id: int.min(1), kind: z.enum(KINDS), max: num(1, 1e6), x: big, y: big, w: num(1, 600), h: num(1, 600),
   boss: z.enum(BOSS_IDS).optional(), to: z.array(id).max(8),
   /** Bosses: each rewarded player's share of the experience, by damage dealt (0 for none dealt). */
   shares: z.record(id, num(0, 1)).optional(),

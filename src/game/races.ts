@@ -71,7 +71,7 @@ Runuganga|Sand Guardian|earth|Quicksand
 Ayon|Quimera Parca|blood|Bala Monstruosa
 Hooleer|Garganta Maw|dark|Swallowing Gate
 White|Inner Hollow|dark|Black Cero
-Menos Gillian|Borrowed Souls|dark|Gillian Cero
+Jackal Hollow|Pack Hunter|dark|Shadow Cero
 Adjuchas Panther|Hunter's Hide|wind|Pounce
 Lunatic Hollow|Split Mask|lightning|Howling Bolt`;
 const QUINCY = `Yhwach|The Almighty|dark|Sankt Altar|A
@@ -126,7 +126,9 @@ const parse = (race: Race, src: string): Power[] => src.split("\n").map((l) => {
   return { id: `${race}:${wielder}`, race, wielder, name, element: element as Element, technique, canon: true, ...(second ? { second } : {}) };
 });
 export const POWERS: Record<Race, Power[]> = { reaper: ZANPAKUTO.map(zToPower), hollow: parse("hollow", HOLLOWS), quincy: parse("quincy", QUINCY) };
-export const powerById = (id?: string) => (id ? RACES.flatMap((r) => POWERS[r]).find((p) => p.id === id) : undefined);
+/** Powers renamed since: a Menos is never a playable soul, so the one character who rolled it keeps the same place in the roster under its new name. */
+const RENAMED: Record<string, string> = { "hollow:Menos Gillian": "hollow:Jackal Hollow" };
+export const powerById = (id?: string) => { const want = id ? RENAMED[id] ?? id : undefined; return want ? RACES.flatMap((r) => POWERS[r]).find((p) => p.id === want) : undefined; };
 /** The engine still speaks in zanpakuto terms for the primary power. */
 export const asZanpakuto = (p: Power): Zanpakuto => ({ wielder: p.wielder, blade: p.name, element: p.element, technique: p.technique, canon: p.canon });
 

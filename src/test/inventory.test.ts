@@ -300,3 +300,43 @@ describe("light and caves", () => {
     expect(again.tiles.every((t, i) => t === fresh.tiles[i])).toBe(true); // the same world on every load
   });
 });
+
+describe("Hollows", () => {
+  const spawnMany = (g: Game, n: number, under = false, night = true) => { const kinds = new Set<string>(); for (let i = 0; i < n; i++) { g.enemies = []; g.spawnEnemy(night, under, false, under ? 80 : 0, false); for (const e of g.enemies) kinds.add(e.kind); } return kinds; };
+  it("the Living World has many kinds of Hollow, but never Adjuchas, a Menos Grande or a Vasto Lorde", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    g.day = 6;
+    const k = new Set([...spawnMany(g, 400), ...spawnMany(g, 300, true)]);
+    for (const want of ["hollow", "flyer", "leaper", "caster", "swordsman", "fishbone", "rift"]) expect(k).toContain(want);
+    for (const never of ["adjuchas", "grande", "boss", "menos"]) expect(k.has(never)).toBe(false);
+    // even asked for directly, outside a boss summons
+    expect(g.mkEnemy("adjuchas", 0, 0).kind).not.toBe("adjuchas");
+    expect(g.mkEnemy("grande", 0, 0).kind).toBe("hollow");
+    expect(g.mkEnemy("boss", 0, 0).kind).toBe("hollow");
+  });
+  it("Adjuchas roam Hueco Mundo", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    g.swap("hueco");
+    expect(spawnMany(g, 200)).toContain("adjuchas");
+  });
+  it("the Menos Grande comes only when called, and it towers over the player", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    g.time = 0.9; g.story.quests["rift"] = { s: "done", n: 0 };
+    g.give("bait", 1);
+    expect(g.summon("bait")).toBe(true);
+    const m = g.enemies.find((e) => e.kind === "grande")!;
+    expect(m).toBeTruthy();
+    expect(m.h / g.p.h).toBeGreaterThan(14);
+    expect(m.max).toBe(300); // its numbers are the boss's own
+  });
+  it("a sword Hollow raises its blade before it strikes, so the blow can be seen coming", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    const e = g.mkEnemy("swordsman", g.p.x + 40, g.p.y - 6, true);
+    e.lost = 99; e.ground = true;
+    const hp = g.p.hp;
+    let wound = -1, raised = -1;
+    for (let i = 0; i < 120 && wound < 0; i++) { g.updateEnemies(1 / 60); if (e.state === 1 && raised < 0) raised = i; if (g.p.hp < hp) wound = i; }
+    expect(raised).toBeGreaterThanOrEqual(0);
+    expect(wound).toBeGreaterThan(raised + 20); // at least a third of a second of warning
+  });
+});
