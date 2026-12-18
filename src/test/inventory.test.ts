@@ -340,3 +340,41 @@ describe("Hollows", () => {
     expect(wound).toBeGreaterThan(raised + 20); // at least a third of a second of warning
   });
 });
+
+describe("characters and zanpakuto", () => {
+  it("every Soul Reaper's sealed sword looks the same; Shikai, Bankai and True Bankai each change it", async () => {
+    const { bladePix, bladeStyle } = await import("../game/blades");
+    const sealed = (zz: (typeof ZANPAKUTO)[number]) => Array.from(bladePix(bladeStyle(zz).shikai, "sealed", "#ffffff", bladeStyle(zz).bankai).data).join();
+    const a = ZANPAKUTO[0]!, b = ZANPAKUTO[3]!;
+    expect(sealed(a)).toBe(sealed(b));
+    const st = bladeStyle(a), s = (stage: "shikai" | "bankai" | "true") => Array.from(bladePix(st.shikai, stage, "#6b3cff", st.bankai).data).join();
+    expect(new Set([sealed(a), s("shikai"), s("bankai"), s("true")]).size).toBe(4);
+    expect(bladeStyle(ZANPAKUTO.find((q) => q.blade === "Zangetsu")!).shikai).toBe("cleaver");
+    expect(bladeStyle(ZANPAKUTO.find((q) => q.blade === "Senbonzakura")!).bankai).toBe("storm");
+  });
+  it("Bankai changes how the blade fights, not only how hard it hits", () => {
+    const swing = (blade: string) => {
+      const zz = ZANPAKUTO.find((q) => q.blade === blade)!, g = new Game(fakeCanvas(), zz, 77);
+      g.unlocked.add("shikai"); g.unlocked.add("bankai"); g.formId = "bankai"; g.bankai = true; g.p.rei = 999; g.sel = 0;
+      g.mouse = { x: 400, y: 0, down: true }; g.update(1 / 60);
+      return { dur: g.p.swingDur, shots: g.projs.length };
+    };
+    const zangetsu = swing("Zangetsu"), sakura = swing("Senbonzakura"), tenken = swing("Tenken");
+    expect(zangetsu.dur).toBeLessThan(tenken.dur); // Tensa Zangetsu is far faster
+    expect(sakura.shots).toBeGreaterThanOrEqual(5); // a storm of petals with every swing
+  });
+  it("a guard facing the blow takes most of it; the player falls, then reforms", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    g.sel = 0; g.mouse.right = true; g.update(1 / 60);
+    expect(g.p.block).toBe(true);
+    const hp = g.p.hp; g.p.inv = 0;
+    g.hurtPlayer(40, g.p.x + 6 + g.p.face * 30);
+    expect(hp - g.p.hp).toBeLessThanOrEqual(12);
+    g.mouse.right = false; g.p.inv = 0;
+    g.hurtPlayer(1e6, g.p.x + 50);
+    expect(g.deadT).toBeGreaterThan(0);
+    for (let i = 0; i < 80; i++) g.update(1 / 60);
+    expect(g.deadT).toBe(0);
+    expect(g.p.hp).toBe(g.hpMax);
+  });
+});

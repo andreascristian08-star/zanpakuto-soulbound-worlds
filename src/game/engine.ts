@@ -1,5 +1,6 @@
 import { ELEMENT_COLOR, type Element, type Zanpakuto } from "./zanpakuto";
-import { bodyRects, defaultLook, type Look, type Pose } from "./look";
+import { POSE_FRAMES, bodyRects, defaultLook, spritePix, type BodyOpts, type Look, type Pose, type Sprite } from "./look";
+import { bankaiEffect, bladePix, bladeStyle, type Stage } from "./blades";
 import { iconRects } from "./icons";
 import { Ambience, type Scene } from "./audio";
 import { FORMS, RACES, RACE_NAME, REVEAL_LEVEL, formById, kindName, legacyCharacter, powerById, traitOf, type Character, type FormDef, type Power, type Race } from "./races";
@@ -538,7 +539,7 @@ interface Drop { x: number; y: number; vy: number; item: Item; n: number; wait?:
 /** A standing tree: its kind, trunk height, top and lowest trunk block, and whether it still has its crown. */
 interface TreeRef { kind: TreeKind; h: number; top: number; base: number; crown: boolean }
 interface FloatText { x: number; y: number; life: number; text: string; color: string }
-interface Player extends Body { face: number; hp: number; rei: number; inv: number; swing: number; swingDur: number; swingA: number; swingDir: number; swingHit: Set<Enemy>; dash: number; combo: number; comboT: number; jumps: number; anim: number; stam: number; stamT: number; aim: boolean; charge: number }
+interface Player extends Body { block?: boolean; face: number; hp: number; rei: number; inv: number; swing: number; swingDur: number; swingA: number; swingDir: number; swingHit: Set<Enemy>; dash: number; combo: number; comboT: number; jumps: number; anim: number; stam: number; stamT: number; aim: boolean; charge: number }
 
 function rng(seed: number) {
   let a = seed >>> 0;
@@ -1007,13 +1008,25 @@ export class Game {
     let m = this.st.taken * (p.aim ? 1 - this.st.aimGuard : 1);
     m *= this.unlocked.has("royal") ? 0.35 : this.unlocked.has("haori") ? 0.55 : this.unlocked.has("armor") ? 0.75 : 1;
     if (this.hollow > 0) m *= 0.6;
+    if (p.block && Math.sign(fromX - (p.x + 6)) === p.face && p.stam > 0) { // a guard facing the blow takes most of it
+      m *= 0.25; p.stam = Math.max(0, p.stam - 12); p.stamT = 1.2;
+      this.burst(p.x + 6 + p.face * 10, p.y + 12, 10, "#ffe9a8", 220, 0.25, 2, 0); this.sfx.play("hit");
+    }
     const dmg = Math.max(1, Math.round(d * m));
     p.hp -= dmg;
     if (!tick) { p.inv = 0.7; p.vx = Math.sign(p.x - fromX || 1) * 260; p.vy = -220; }
     this.burst(p.x + 6, p.y + 14, 10, "#c0102a", 200, 0.5);
     this.text(p.x + 6, p.y - 6, `-${dmg}`, "#ff5468");
     this.shake = Math.min(12, this.shake + 6); this.sfx.play("hurt");
-    if (p.hp <= 0) {
+    if (p.hp <= 0 && this.deadT <= 0) { // the death animation plays first (see update), then the soul reforms
+      p.hp = 0; this.deadT = 1.1; p.inv = 9; p.block = false; this.bankai = false; this.hollow = 0;
+      this.burst(p.x + 6, p.y + 14, 30, "#c0102a", 240, 0.7, 3, 200);
+    }
+  }
+  /** The soul reforms at the spawn point (or the bed), after the death animation. */
+  respawn() {
+    const p = this.p;
+    {
       this.say("You fell... your soul reforms at the spawn point.");
       p.hp = this.hpMax; p.rei = this.maxRei(); this.hazards = []; p.x = this.spawn.x; p.y = this.spawn.y; p.vx = p.vy = 0; p.inv = 2;
       this.bankai = false; this.hollow = 0;
@@ -1038,6 +1051,7 @@ export class Game {
 
   useAbility(id: AbilityId) {
     if (!this.unlocked.has(id) || (this.cds[id] ?? 0) > 0) return;
+    if (id !== "kaido" && id !== "shunpo" && id !== "hollow" && id !== "pick2") this.castT = 0.35; // the casting pose: a hand thrown out at the target
     const p = this.p, a = this.aim(), el = this.z.element, col = ELEMENT_COLOR[el];
     const sp = this.st.spirit;
     const pay = (c0: number) => { const c = c0 * this.st.cost * (this.unlocked.has("blend") ? 0.8 : 1); if (this.hollow > 0) return true; if (p.rei < c) { this.say("Not enough reiatsu."); return false; } p.rei -= c; return true; };
@@ -1250,7 +1264,17 @@ export class Game {
     const note = this.notes[0];
     if (note && (note.t -= dt) <= 0) this.notes.shift();
     if (this.hitstop > 0) { this.hitstop -= dt; return; }
-    const p = this.p, k = this.keys;
+    const p = this.p, dead = this.deadT > 0, k = dead ? new Set<string>() : this.keys;
+    if (dead) { // falling, kneeling, lying still, fading: no control until the soul reforms
+      this.deadT -= dt; p.vx *= 0.85; this.mouse.down = false; this.mouse.right = false;
+      if (this.deadT > 0.4 && this.deadT < 0.45) for (let i = 0; i < 20; i++) this.parts.push({ x: p.x + Math.random() * 16 - 2, y: p.y + 20 + Math.random() * 8, vx: (Math.random() - 0.5) * 30, vy: -30 - Math.random() * 50, life: 1, color: "#e8f6ff", s: 2, g: -20 });
+      if (this.deadT <= 0) { this.deadT = 0; this.respawn(); }
+    }
+    // guarding: hold the right button with a blade or claws (not a bow)
+    const guardW = weaponOf(this.hotbar[this.sel]);
+    p.block = !dead && !!this.mouse.right && !this.dialog && p.swing <= 0 && p.stam > 0 && (this.hotbar[this.sel] === "sword" || (!!guardW && guardW.type !== "bow"));
+    if (p.block) { p.stam = Math.max(0, p.stam - 8 * dt); p.stamT = 0.8; }
+    this.castT = Math.max(0, this.castT - dt);
     if (this.morph && (this.morph.t -= dt) <= 0) this.morph = null;
     this.swapT = Math.max(0, this.swapT - dt);
     if (this.cine && (this.cine.t -= dt) <= 0) this.endCine();
@@ -1342,13 +1366,19 @@ export class Game {
       if (wpn) {
         if (wpn.type !== "bow" && p.swing <= 0) {
           p.combo = p.comboT > 0 ? (p.combo + 1) % 3 : 0;
-          const dur = (p.combo === 2 ? 1.4 : 1) / (wpn.speed * this.st.atkSpeed) * (this.bankai ? 0.75 : 1);
+          const bk = this.bladeBankai(slot);
+          const dur = (p.combo === 2 ? 1.4 : 1) / (wpn.speed * this.st.atkSpeed) * (this.bankai ? 0.75 : 1) / (bk?.speed ?? 1);
           p.swing = p.swingDur = dur; p.swingA = Math.atan2(a.dy, a.dx); p.swingDir = p.combo === 1 ? -1 : 1;
           p.swingHit = new Set(); p.face = Math.sign(a.dx) || 1; p.comboT = dur + 0.4; this.sfx.play("swing");
           if (p.combo === 2) {
             p.vx += a.dx * 240;
             if (this.imbued(slot)) this.shoot({ x: p.x + 6, y: p.y + 12, vx: a.dx * 430, vy: a.dy * 430, life: 0.35, dmg: 9 * this.mult() * this.st.spirit, color: ELEMENT_COLOR[this.z.element], r: 9, shape: "wave", elemental: true });
           }
+          // each Bankai fights its own way: a storm of blade petals, or a wave of its element with every cut
+          const style = bladeStyle(this.z);
+          if (bk && style.bankai === "storm") for (let i = 0; i < 5; i++) { const ang = Math.atan2(a.dy, a.dx) + (i - 2) * 0.22; this.shoot({ x: p.x + 6, y: p.y + 12, vx: Math.cos(ang) * 380, vy: Math.sin(ang) * 380, life: 0.45, dmg: 5 * this.mult() * this.st.spirit, color: ELEMENT_COLOR[this.z.element], r: 4, shape: "orb", elemental: true }); }
+          if (bk && style.bankai === "aura" && p.combo !== 2 && this.formId !== "true") this.shoot({ x: p.x + 6, y: p.y + 12, vx: a.dx * 460, vy: a.dy * 460, life: 0.4, dmg: 9 * this.mult() * this.st.spirit, color: ELEMENT_COLOR[this.z.element], r: 9, shape: "wave", elemental: true });
+          if (bk && style.bankai === "heavy" && p.combo === 2) { this.shake = Math.min(12, this.shake + 5); this.explode(p.x + 6 + a.dx * 40, p.y + 12 + a.dy * 40, 50, 18 * this.mult(), ELEMENT_COLOR[this.z.element], true); }
           // True Bankai: every swing throws the blade's element
           if (this.bankai && this.formId === "true" && slot === "sword" && p.combo !== 2) this.shoot({ x: p.x + 6, y: p.y + 12, vx: a.dx * 520, vy: a.dy * 520, life: 0.5, dmg: 14 * this.mult() * this.st.spirit, color: ELEMENT_COLOR[this.z.element], r: 11, shape: "wave", elemental: true });
         }
@@ -1416,7 +1446,8 @@ export class Game {
     // sword hits
     if (p.swing > 0 && wpn) {
       const imbued = this.imbued(slot), ml = 1 + masteryLevel(this.rpg.mastery[wpn.type]) * 0.02;
-      const reach = (wpn.range + (slot === "sword" && shikai ? 14 : 0)) * (this.bankai ? 1.3 : 1) * (this.z.element === "light" ? 1.2 : 1) * (p.combo === 2 ? 1.25 : 1);
+      const bk = this.bladeBankai(slot);
+      const reach = (wpn.range + (slot === "sword" && shikai ? 14 : 0)) * (this.bankai ? (bk ? bk.reach * 1.15 : 1.3) : 1) * (this.z.element === "light" ? 1.2 : 1) * (p.combo === 2 ? 1.25 : 1);
       const cx = p.x + p.w / 2, cy = p.y + 12;
       for (const e of this.enemies) {
         if (p.swingHit.has(e)) continue;
@@ -1427,7 +1458,7 @@ export class Game {
         if (d > 16 && Math.abs(Math.atan2(Math.sin(ea), Math.cos(ea))) > 1.5) continue;
         p.swingHit.add(e);
         const crit = Math.random() < this.st.crit + (this.unlocked.has("lurecharm") ? 0.08 : 0) + (this.unlocked.has("ink") ? 0.06 : 0);
-        const dealt = wpn.dmg * this.mult() * this.st.melee * ml * (p.combo === 2 ? 1.8 + this.st.finisher : 1) * (0.85 + Math.random() * 0.3) * (crit ? 2 : 1);
+        const dealt = wpn.dmg * this.mult() * this.st.melee * ml * (bk?.dmg ?? 1) * (p.combo === 2 ? 1.8 + this.st.finisher : 1) * (0.85 + Math.random() * 0.3) * (crit ? 2 : 1);
         this.hurtEnemy(e, dealt, Math.cos(p.swingA), imbued, crit);
         this.rpg.mastery[wpn.type] = (this.rpg.mastery[wpn.type] ?? 0) + 1;
         if (wpn.perk === "leech") p.hp = Math.min(this.hpMax, p.hp + dealt * 0.06);
@@ -2620,6 +2651,7 @@ export class Game {
   }
   /** [Q] and [F]: each race has its own power on these keys. The race whose weapon is in hand goes first. */
   cast(k: "q" | "f") {
+    this.castT = 0.35;
     const map: Record<Race, AbilityId> = k === "q" ? { reaper: "wave", hollow: "cero", quincy: "regen" } : { reaper: "final", hollow: "lanza", quincy: "sstrike" };
     const first = this.heldRace();
     for (const r of [first, ...this.char.races.filter((q) => q !== first)]) if (this.unlocked.has(map[r])) { this.useAbility(map[r]); return; }
@@ -3237,10 +3269,7 @@ export class Game {
       if (n.x < cx - 40 || n.x > cx + vw + 40) continue;
       if (Math.abs(p.x - n.x) > 8) n.face = p.x > n.x ? 1 : -1;
       lights.push([(n.x + 6) / TS, (n.y + 14) / TS, 5, 0.75]);
-      const b = bodyRects(n.def.look, 0, {}, { mode: "idle", phase: 0, t: now + n.x * 0.37 });
-      c.save(); c.translate(Math.round(n.x) + 6, Math.round(n.y) - b.bob + 1); c.scale(n.face, 1);
-      for (const q of [...b.legs, ...b.upper]) { c.fillStyle = q[4]; c.fillRect(q[0], q[1], q[2], q[3]); }
-      c.restore();
+      if (typeof document !== "undefined") this.drawBody(n.def.look, {}, this.framed({ mode: "idle", phase: 0, t: now + n.x * 0.37 }), Math.round(n.x) + 6, Math.round(n.y) + 1, n.face);
     }
     for (const gh of this.ghosts) {
       const b = bodyRects(this.look, 0, {}, { mode: "dash", phase: 0, t: 0 });
@@ -3807,15 +3836,71 @@ export class Game {
     if (e.slow > 0 && !flash) { c.fillStyle = "rgba(159,232,255,0.3)"; c.fillRect(e.x, e.y, e.w, e.h); }
   }
 
+  // ---------- characters: every humanoid is drawn from the same base model (look.ts), as cached outlined frames ----------
+  private charImgs = new Map<string, { cv: HTMLCanvasElement; sp: Sprite }>();
+  private spriteImg(sp: Sprite) { const cv = document.createElement("canvas"); cv.width = sp.w; cv.height = sp.h; cv.getContext("2d")?.putImageData(new ImageData(sp.data, sp.w, sp.h), 0, 0); return cv; }
+  /** Pick the frame of an animation (the reference sheet's frame counts) for a pose. */
+  framed(pose: Pose): Pose {
+    const n = POSE_FRAMES[pose.mode];
+    let f: number;
+    if (pose.mode === "walk" || pose.mode === "run") f = Math.floor((((pose.phase / (Math.PI * 2)) % 1) + 1) % 1 * n);
+    else if (pose.mode === "attack" || pose.mode === "ranged" || pose.mode === "death") f = Math.min(n - 1, Math.floor(pose.phase * n));
+    else if (pose.mode === "jump") f = Math.min(3, Math.floor(pose.phase));
+    else f = Math.floor(pose.t * (pose.mode === "idle" ? 2.5 : 8)) % n;
+    return { ...pose, frame: f };
+  }
+  /** One character frame as an image, made once and kept. */
+  charImg(look: Look, o: BodyOpts, pose: Pose) {
+    const key = `${look.hair}${look.style}${look.skin}${look.robe}${look.sash}${(look.gear ?? []).join()}|${o.armor ? 1 : 0}${o.haori ? 1 : 0}${o.bankai ? 1 : 0}${(o.races ?? []).join()}|${pose.mode}${pose.frame ?? 0}`;
+    let im = this.charImgs.get(key);
+    if (!im) { const sp = spritePix(look, o, pose); im = { cv: this.spriteImg(sp), sp }; if (this.charImgs.size > 600) this.charImgs.clear(); this.charImgs.set(key, im); }
+    return im;
+  }
+  /** Draw a character: feet at (x, y + 28), facing f. */
+  drawBody(look: Look, o: BodyOpts, pose: Pose, x: number, y: number, f: number, sx = 1, sy = 1) {
+    const c = this.ctx, im = this.charImg(look, o, pose);
+    c.save(); c.translate(x, y + 28); c.scale(f * sx, sy); c.translate(0, -28);
+    c.drawImage(im.cv, -im.sp.ox, -im.sp.oy);
+    c.restore();
+  }
+  /** An arm as crisp 2×2 pixels from the shoulder to the hand (no blurry lines). */
+  pixelArm(x0: number, y0: number, ang: number, sleeve: string, skin: string) {
+    const c = this.ctx;
+    for (let i = 0; i <= 6; i++) { const ax = Math.round(x0 + Math.cos(ang) * i), ay = Math.round(y0 + Math.sin(ang) * i); c.fillStyle = "#0e0c14"; c.fillRect(ax - 2, ay - 2, 4, 4); }
+    for (let i = 0; i <= 6; i++) { const ax = Math.round(x0 + Math.cos(ang) * i), ay = Math.round(y0 + Math.sin(ang) * i); c.fillStyle = i > 4 ? skin : sleeve; c.fillRect(ax - 1, ay - 1, 3, 3); }
+  }
+  /** The zanpakuto's stage right now. */
+  stage(): Stage { return this.bankai && this.formId === "true" ? "true" : this.bankai && formById(this.formId)?.race === "reaper" ? "bankai" : this.unlocked.has("shikai") ? "shikai" : "sealed"; }
+  private bladeImgs = new Map<string, { cv: HTMLCanvasElement; sp: Sprite }>();
+  bladeImg(stage: Stage) {
+    const st = bladeStyle(this.z), col = ELEMENT_COLOR[this.z.element], key = `${stage}:${st.shikai}:${col}`;
+    let im = this.bladeImgs.get(key);
+    if (!im) { const sp = bladePix(st.shikai, stage, col, st.bankai); im = { cv: this.spriteImg(sp), sp }; this.bladeImgs.set(key, im); }
+    return im;
+  }
+  /** How this zanpakuto's Bankai changes a swing (only while in a Soul Reaper Bankai, sword in hand). */
+  bladeBankai(slot: Slot | null) {
+    if (slot !== "sword" || !this.bankai || formById(this.formId)?.race !== "reaper") return null;
+    const e = bankaiEffect(bladeStyle(this.z).bankai);
+    return this.formId === "true" ? { speed: e.speed * 1.1, reach: e.reach * 1.1, dmg: e.dmg * 1.1 } : e;
+  }
+  /** Seconds left in a ranged attack pose (a Cero, a kido, a shot). */
+  castT = 0;
+  /** Seconds left of the death animation before the soul reforms. */
+  deadT = 0;
   drawPlayer(now: number) {
     const c = this.ctx, p = this.p, f = p.face;
-    if (p.inv > 0 && Math.floor(p.inv * 20) % 2) return;
+    if (p.inv > 0 && this.deadT <= 0 && Math.floor(p.inv * 20) % 2) return;
     const col = ELEMENT_COLOR[this.z.element], shikai = this.unlocked.has("shikai");
     const x = Math.round(p.x) + 6, y = Math.round(p.y);
     const moving = Math.abs(p.vx) > 25 && p.ground;
-    const pose = this.poseOf(p.ground, p.vx, p.vy, p.dash > 0, p.inv > 0.45, p.anim, now);
-    const cyc = moving ? Math.sin(p.anim * 13) : !p.ground ? 0.8 : 0;
     const slot = this.hotbar[this.sel];
+    const pose = this.deadT > 0 ? { mode: "death" as const, phase: 1 - this.deadT / 1.1, t: now }
+      : p.block ? { mode: "block" as const, phase: 0, t: now }
+      : p.swing > 0 && weaponOf(slot) && weaponOf(slot)?.type !== "bow" ? { mode: "attack" as const, phase: 1 - p.swing / p.swingDur, t: now }
+      : this.castT > 0 || p.aim ? { mode: "ranged" as const, phase: p.aim ? 0.5 : 1 - this.castT / 0.35, t: now }
+      : this.poseOf(p.ground, p.vx, p.vy, p.dash > 0, p.inv > 0.45, p.anim, now);
+    const cyc = moving ? Math.sin(p.anim * 13) : !p.ground ? 0.8 : 0;
     // squash on landing, stretch on take-off, pivoting at the feet
     const sq = this.landT > 0 ? this.landT / 0.16 : 0, st = this.jumpT > 0 ? this.jumpT / 0.16 : 0;
     const sx = 1 + sq * 0.14 - st * 0.08, sy = 1 - sq * 0.16 + st * 0.1;
@@ -3829,11 +3914,11 @@ export class Game {
     } else if (this.unlocked.has("haori")) {
       c.fillStyle = "#f4f1e8"; c.beginPath(); c.moveTo(-6, 9); c.lineTo(-8 - flow * 0.6, 26); c.lineTo(-2, 25); c.lineTo(0, 9); c.fill();
     }
-    const body = bodyRects(this.look, cyc, { armor: this.unlocked.has("armor"), haori: this.unlocked.has("haori"), bankai: this.bankai }, pose);
-    const bob = body.bob;
-    for (const q of body.legs) { c.fillStyle = q[4]; R(q[0], q[1], q[2], q[3]); }
+    const opts: BodyOpts = { armor: this.unlocked.has("armor"), haori: this.unlocked.has("haori"), bankai: this.bankai, races: this.char.races };
+    const fp = this.framed(pose), body = bodyRects(this.look, cyc, opts, fp), bob = body.bob;
+    const im = this.charImg(this.look, opts, fp);
+    c.drawImage(im.cv, -im.sp.ox, -im.sp.oy);
     c.translate(body.lean, -bob);
-    for (const q of body.upper) { c.fillStyle = q[4]; R(q[0], q[1], q[2], q[3]); }
     if (this.hollow > 0) {
       c.fillStyle = "#fafafa"; R(-4, 1, 8, 8); c.fillStyle = "#c00010"; R(-4, 2, 4, 1); R(-4, 4, 3, 1); R(-4, 6, 4, 1);
       c.fillStyle = "#000"; R(0, 3, 4, 3); R(-1, 8, 5, 1); c.fillStyle = "#ffd400"; R(2, 4, 1, 1);
@@ -3844,19 +3929,17 @@ export class Game {
     let ang: number;
     if (p.swing > 0 && slot === "sword") { const t = 1 - p.swing / p.swingDur, e = 1 - (1 - t) ** 3; ang = p.swingA + p.swingDir * f * (-1.4 + 2.8 * e); }
     else if (toolOf(slot) && this.mouse.down) { const a = this.aim(); ang = Math.atan2(a.dy, a.dx) + Math.sin(now * 16) * 0.7; }
+    else if (p.block) ang = f > 0 ? -1.35 : Math.PI + 1.35; // the blade held up across the body
+    else if (this.deadT > 0) ang = f > 0 ? 1.4 : Math.PI - 1.4;
     else ang = this.armAngle(pose, f, slot === "sword" || !!weaponOf(slot));
     const sx2 = ax, sy2 = ay;
-    const hx = sx2 + Math.cos(ang) * 6, hy = sy2 + Math.sin(ang) * 6;
-    c.strokeStyle = this.unlocked.has("haori") && !this.bankai ? "#f4f1e8" : this.look.robe; c.lineWidth = 3.5; c.lineCap = "butt";
-    c.beginPath(); c.moveTo(sx2, sy2); c.lineTo(hx, hy); c.stroke();
-    c.fillStyle = this.look.skin; c.fillRect(hx - 1.5, hy - 1.5, 3, 3);
+    const hx = Math.round(sx2 + Math.cos(ang) * 6), hy = Math.round(sy2 + Math.sin(ang) * 6);
+    if (this.deadT <= 0.55) this.pixelArm(sx2, sy2, ang, this.unlocked.has("haori") && !this.bankai ? "#f4f1e8" : this.look.robe, this.look.skin);
     c.save(); c.translate(hx, hy); c.rotate(ang);
-    if (slot === "sword") {
-      const len = this.bankai ? 32 : shikai ? 27 : 22;
-      c.fillStyle = "#3a1010"; c.fillRect(-4, -1.5, 6, 3); c.fillStyle = "#d9b44a"; c.fillRect(2, -3.5, 2, 7);
-      if (this.bankai) { c.fillStyle = "#050507"; c.fillRect(4, -2, len, 4); c.fillStyle = col; c.fillRect(4, -2, len, 1); c.fillRect(4 + len, -1, 2, 2); }
-      else if (shikai) { c.fillStyle = col; c.fillRect(4, -2.5, len, 5); c.fillRect(4 + len, -1.5, 2, 3); c.fillStyle = "#fff"; c.fillRect(4, -2.5, len, 1.5); c.fillStyle = "rgba(0,0,0,0.25)"; c.fillRect(4, 1, len, 1.5); }
-      else { c.fillStyle = "#b9c0cc"; c.fillRect(4, -1.5, len, 3); c.fillStyle = "#fff"; c.fillRect(4, -1.5, len, 1); c.fillRect(4 + len, -0.5, 1, 1); }
+    if (this.deadT > 0.55) { /* lying down: nothing in hand */ }
+    else if (slot === "sword") { // the same sealed blade for every Soul Reaper; its own shape from Shikai on
+      const bi = this.bladeImg(this.stage());
+      c.drawImage(bi.cv, -2, -bi.sp.oy);
     } else if (slot && toolOf(slot)) {
       c.rotate(Math.PI / 4); this.drawArt(slot, -3, -13, 1);
     } else if (slot === "torch") {
@@ -3941,10 +4024,11 @@ export class Game {
     c.translate(x, y); c.scale(f, 1);
     const R = (ax: number, ay: number, w: number, h: number) => c.fillRect(ax, ay, w, h);
     if (big) { const flow = Math.sin(now * 8) * 2 + (o.moving ? 4 : 0); c.fillStyle = "#08080b"; c.beginPath(); c.moveTo(-5, 11); c.lineTo(-9 - flow, 27); c.lineTo(-13 - flow, 30); c.lineTo(-2, 26); c.lineTo(2, 12); c.fill(); }
-    const body = bodyRects(o.look, cyc, { armor: false, haori: false, bankai: big }, pose), bob = body.bob;
-    for (const q of body.legs) { c.fillStyle = q[4]; R(q[0], q[1], q[2], q[3]); }
+    const rr = ["reaper", "hollow", "quincy"].filter((q) => (o.race ?? "").toLowerCase().includes(q === "reaper" ? "reaper" : q));
+    const fp = this.framed(pose), ro: BodyOpts = { armor: false, haori: false, bankai: big, races: rr }, body = bodyRects(o.look, cyc, ro, fp), bob = body.bob;
+    const im = this.charImg(o.look, ro, fp);
+    c.drawImage(im.cv, -im.sp.ox, -im.sp.oy);
     c.translate(body.lean, -bob);
-    for (const q of body.upper) { c.fillStyle = q[4]; R(q[0], q[1], q[2], q[3]); }
     if (o.mask) { c.fillStyle = "#fafafa"; R(-4, 1, 8, 8); c.fillStyle = "#c00010"; R(-4, 2, 4, 1); R(-4, 4, 3, 1); R(-4, 6, 4, 1); c.fillStyle = "#000"; R(0, 3, 4, 3); R(-1, 8, 5, 1); }
     c.restore();
     c.save();

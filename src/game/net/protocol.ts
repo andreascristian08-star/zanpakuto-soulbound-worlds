@@ -27,7 +27,7 @@ const num = (lo: number, hi: number) => z.number().finite().min(lo).max(hi);
 const name = z.string().min(1).max(20);
 
 // style can be negative: defaultLook() in look.ts uses a signed shift, and saved characters keep that value
-export const LookSchema = z.object({ hair: color, style: z.number().int().min(-8).max(8), skin: color, robe: color, sash: color });
+export const LookSchema = z.object({ hair: color, style: z.number().int().min(-8).max(16), skin: color, robe: color, sash: color });
 
 // ---------------------------------------------------------------- the host's monsters, shots and warnings
 const big = num(-1e7, 1e7), int = z.number().int();
