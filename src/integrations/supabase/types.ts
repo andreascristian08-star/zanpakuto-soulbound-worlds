@@ -14,6 +14,159 @@ export type Database = {
   }
   public: {
     Tables: {
+      char_rolls: {
+        Row: {
+          created_at: string
+          dice: NonNullable<Json>
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          dice: NonNullable<Json>
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          dice?: NonNullable<Json>
+          user_id?: string
+        }
+        Relationships: []
+      }
+      mp_characters: {
+        Row: {
+          data: NonNullable<Json>
+          updated_at: string
+          user_id: string
+          version: number
+          world_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          data: NonNullable<Json>
+          updated_at?: string
+          user_id: string
+          version?: number
+          world_id: string
+        }
+        Update: {
+          data?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+          version?: number
+          world_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mp_characters_world_id_fkey"
+            columns: ["world_id"]
+            isOneToOne: false
+            referencedRelation: "mp_worlds"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      mp_join_attempts: {
+        Row: {
+          at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          at?: string
+          user_id: string
+        }
+        Update: {
+          at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      mp_members: {
+        Row: {
+          display_name: string
+          joined_at: string
+          last_seen: string
+          role: string
+          user_id: string
+          world_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          display_name: string
+          joined_at?: string
+          last_seen?: string
+          role: string
+          user_id: string
+          world_id: string
+        }
+        Update: {
+          display_name?: string
+          joined_at?: string
+          last_seen?: string
+          role?: string
+          user_id?: string
+          world_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mp_members_world_id_fkey"
+            columns: ["world_id"]
+            isOneToOne: false
+            referencedRelation: "mp_worlds"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      mp_worlds: {
+        Row: {
+          created_at: string
+          data: NonNullable<Json>
+          day: number
+          host_seen: string | null
+          host_session: string | null
+          id: string
+          join_code: string
+          max_players: number
+          name: string
+          owner_id: string
+          updated_at: string
+          version: number
+          wielder: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          data: NonNullable<Json>
+          day?: number
+          host_seen?: string | null
+          host_session?: string | null
+          id?: string
+          join_code: string
+          max_players?: number
+          name: string
+          owner_id: string
+          updated_at?: string
+          version?: number
+          wielder: string
+        }
+        Update: {
+          created_at?: string
+          data?: NonNullable<Json>
+          day?: number
+          host_seen?: string | null
+          host_session?: string | null
+          id?: string
+          join_code?: string
+          max_players?: number
+          name?: string
+          owner_id?: string
+          updated_at?: string
+          version?: number
+          wielder?: string
+        }
+        Relationships: []
+      }
       worlds: {
         Row: {
           created_at: string
@@ -50,7 +203,61 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      char_roll_peek: { Args: Record<PropertyKey, never>; Returns: Json }
+      char_roll_use: { Args: Record<PropertyKey, never>; Returns: Json }
+      mp_claim_host: {
+        Args: { p_force?: boolean; p_session: string; p_world: string }
+        Returns: number
+      }
+      mp_clean_name: { Args: { p_name: string }; Returns: string }
+      mp_create_world: {
+        Args: {
+          p_data: Json
+          p_day: number
+          p_display_name: string
+          p_max_players?: number
+          p_name: string
+          p_wielder: string
+        }
+        Returns: {
+          join_code: string
+          world_id: string
+        }[]
+      }
+      mp_host_heartbeat: {
+        Args: { p_session: string; p_world: string }
+        Returns: boolean
+      }
+      mp_is_member: { Args: { p_world: string }; Returns: boolean }
+      mp_join_world: {
+        Args: { p_code: string; p_display_name: string }
+        Returns: string
+      }
+      mp_leave_world: { Args: { p_world: string }; Returns: undefined }
+      mp_new_code: { Args: Record<PropertyKey, never>; Returns: string }
+      mp_release_host: {
+        Args: { p_session: string; p_world: string }
+        Returns: undefined
+      }
+      mp_save_character: {
+        Args: { p_data: Json; p_expected: number; p_world: string }
+        Returns: number
+      }
+      mp_save_world: {
+        Args: {
+          p_data: Json
+          p_day: number
+          p_expected: number
+          p_session: string
+          p_world: string
+        }
+        Returns: number
+      }
+      mp_topic_ok: { Args: { p_topic: string }; Returns: boolean }
+      mp_update_settings: {
+        Args: { p_max_players: number; p_new_code: boolean; p_world: string }
+        Returns: string
+      }
     }
     Enums: {
       [_ in never]: never
