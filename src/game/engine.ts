@@ -537,10 +537,22 @@ export interface HostResult { ok: boolean; why?: string; drops?: [Item, number][
 /** Another player in a shared world, as last heard from. */
 export interface Remote { id: string; name: string; realm: Realm; x: number; y: number; w: number; h: number; tx: number; ty: number; face: number; look: Look; hp: number; maxHp: number; level: number; race: string; held: Slot | null; form: string; swing: number; moving: boolean; seen: number;
   /** Shared worlds: wearing a Hollow mask, standing on ground, host of the world, lagging or reconnecting, ms round trip. */
-  mask?: boolean; ground?: boolean; host?: boolean; status?: "ok" | "lag" | "away"; ping?: number; anim?: number; vx?: number; vy?: number }
+  mask?: boolean; ground?: boolean; host?: boolean; status?: "ok" | "lag" | "away"; ping?: number; anim?: number; vx?: number; vy?: number;
+  /** An action they started (attack, cast, dash, hurt, block), played here for `dur` seconds from `at` (ms). */
+  act?: { mode: Pose["mode"]; at: number; dur: number };
+  /** When their life reached 0 (ms), for the falling-down animation. */
+  downAt?: number }
+/** A visible effect one player made, replayed (look only, no damage) on everyone else's screen. */
+export type Fx =
+  | { k: "s"; x: number; y: number; vx: number; vy: number; r: number; c: string; sh: Proj["shape"]; l: number; pi: boolean; ex: number; b: boolean; tall?: number | undefined; g?: number | undefined }
+  | { k: "b"; x: number; y: number; n: number; c: string; sp: number; l: number; s: number; g: number }
+  | { k: "x"; x: number; y: number; c: string }
+  | { k: "f"; kind: TreeKind; h: number; x: number; y: number; dir: number; cr: boolean }
+  | { k: "c"; x: number; y: number; dir: number }
+  | { k: "p"; m: "attack" | "ranged" | "dash" | "hurt" | "block"; d: number };
 type Target = { x: number; y: number; w: number; h: number } & ({ id: string; realm: Realm } | object);
 interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number; aggro: boolean; lost: number; look: number; wdir: number; wt: number; boss?: BossId; aim?: number; ph?: number; tick?: number; id?: number; n?: number; ld?: number }
-interface Proj { struck?: Set<string>; x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
+interface Proj { ghost?: boolean; struck?: Set<string>; x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
 interface Drop { x: number; y: number; vy: number; item: Item; n: number; wait?: number }
 /** A standing tree: its kind, trunk height, top and lowest trunk block, and whether it still has its crown. */
@@ -1037,13 +1049,59 @@ export class Game {
     return wall;
   }
 
+  // ---------- shared effects ----------
+  /** Shared worlds: the effects this player made since the session last sent them. Null when playing alone. */
+  fxOut: Fx[] | null = null;
+  private fxMute = 0;
+  private fx(e: Fx) { if (this.fxOut && !this.fxMute && this.fxOut.length < 60) this.fxOut.push(e); }
+  /** Play effects another player made, look only: their shots hurt nothing here and nothing is sent back. */
+  playFx(list: readonly Fx[], from: Remote | null) {
+    this.fxMute++;
+    try {
+      for (const e of list) {
+        if (e.k === "s") { if (this.projs.length < 260) this.projs.push({ ghost: true, x: e.x, y: e.y, vx: e.vx, vy: e.vy, r: e.r, color: e.c, shape: e.sh, life: Math.min(8, e.l), pierce: e.pi, explode: e.ex, bomb: e.b, dmg: 0, friendly: true, hit: new Set(), home: false, elemental: false, ...(e.tall !== undefined ? { tall: e.tall } : {}), ...(e.g !== undefined ? { grav: e.g } : {}) }); }
+        else if (e.k === "b") this.burst(e.x, e.y, Math.min(60, e.n), e.c, e.sp, e.l, e.s, e.g);
+        else if (e.k === "x") this.boomFx(e.x, e.y, e.c);
+        else if (e.k === "f") { if (!this.felled.some((f) => f.x === e.x && f.y === e.y)) this.felled.push({ kind: e.kind, h: e.h, v: this.variant(e.x), x: e.x, y: e.y, dir: e.dir, t: 0, crown: e.cr }); }
+        else if (e.k === "c") this.chopFx(e.x, e.y, e.dir);
+        else if (e.k === "p" && from) { from.act = { mode: e.m, at: performance.now(), dur: Math.min(2, e.d) }; if (e.m === "dash") this.remoteGhosts.push({ id: from.id, x: from.x, y: from.y, face: from.face, life: 0.3 }); }
+      }
+    } finally { this.fxMute--; }
+  }
+  /** Dash afterimages of other players. */
+  remoteGhosts: { id: string; x: number; y: number; face: number; life: number }[] = [];
+  /** The look of an explosion, no damage. */
+  boomFx(x: number, y: number, color: string) {
+    this.fxMute++;
+    this.burst(x, y, 26, color, 320, 0.6, 4, 60); this.burst(x, y, 10, "#ffffff", 200, 0.3, 3, 0);
+    this.fxMute--;
+    if (Math.hypot(this.p.x - x, this.p.y - y) < 500) this.shake = Math.min(14, this.shake + 4);
+    this.sfx.play("boom");
+  }
+  /** The player's own actions, noticed once a frame (the session calls this) and sent as poses for the others to play. */
+  private actWas = { swing: 0, cast: 0, dash: 0, inv: 0, block: 0 };
+  noteActs(dt: number) {
+    if (!this.fxOut) return;
+    const p = this.p, w = this.actWas;
+    if (p.swing > 0 && w.swing <= 0) this.fx({ k: "p", m: "attack", d: p.swingDur || 0.3 });
+    if (this.castT > 0.3 && w.cast <= 0) this.fx({ k: "p", m: "ranged", d: 0.35 });
+    if (p.dash > 0 && w.dash <= 0) this.fx({ k: "p", m: "dash", d: 0.25 });
+    if (p.inv > w.inv + 0.3 && p.inv < 1 && p.hp > 0) this.fx({ k: "p", m: "hurt", d: 0.3 });
+    w.block -= dt;
+    if (p.block && w.block <= 0) { this.fx({ k: "p", m: "block", d: 0.35 }); w.block = 0.25; }
+    w.swing = p.swing; w.cast = this.castT; w.dash = p.dash; w.inv = p.inv;
+  }
+
   // ---------- helpers ----------
   burst(x: number, y: number, n: number, color: string, speed: number, life: number, s = 3, g = 200) {
+    this.fx({ k: "b", x, y, n, c: color, sp: speed, l: life, s, g });
     for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random() * 0.7); this.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: life * (0.5 + Math.random() * 0.5), color, s, g }); }
   }
   text(x: number, y: number, text: string, color: string) { this.texts.push({ x: x + (Math.random() - 0.5) * 10, y, life: 0.8, text, color }); if (this.texts.length > 40) this.texts.shift(); }
   shoot(o: Pick<Proj, "x" | "y" | "vx" | "vy" | "dmg"> & Partial<Proj>) {
-    this.projs.push({ life: 1, friendly: true, color: "#fff", r: 6, pierce: true, hit: new Set(), explode: 0, home: false, shape: "orb", elemental: false, bomb: false, ...o });
+    const pr: Proj = { life: 1, friendly: true, color: "#fff", r: 6, pierce: true, hit: new Set(), explode: 0, home: false, shape: "orb", elemental: false, bomb: false, ...o };
+    this.projs.push(pr);
+    if (pr.friendly) this.fx({ k: "s", x: pr.x, y: pr.y, vx: pr.vx, vy: pr.vy, r: pr.r, c: pr.color, sh: pr.shape, l: pr.life, pi: pr.pierce || !!pr.thru, ex: pr.explode, b: pr.bomb, ...(pr.tall !== undefined ? { tall: pr.tall } : {}), ...(pr.grav !== undefined ? { g: pr.grav } : {}) });
   }
   mult() {
     let m = this.st.dmg;
@@ -1129,7 +1187,8 @@ export class Game {
     }
   }
   explode(x: number, y: number, rad: number, dmg: number, color: string, friendly: boolean) {
-    this.burst(x, y, 26, color, 320, 0.6, 4, 60); this.burst(x, y, 10, "#ffffff", 200, 0.3, 3, 0);
+    this.fx({ k: "x", x, y, c: color });
+    this.fxMute++; this.burst(x, y, 26, color, 320, 0.6, 4, 60); this.burst(x, y, 10, "#ffffff", 200, 0.3, 3, 0); this.fxMute--;
     this.shake = Math.min(14, this.shake + 7); this.sfx.play("boom");
     if (friendly) { for (const e of this.enemies) if (Math.hypot(e.x + e.w / 2 - x, e.y + e.h / 2 - y) < rad + e.w / 2) this.hurtEnemy(e, dmg, e.x + e.w / 2 - x, true); }
     else if (Math.hypot(this.p.x + 6 - x, this.p.y + 14 - y) < rad) this.hurtPlayer(dmg, x);
@@ -1430,6 +1489,8 @@ export class Game {
     if ((this.bankai || this.hollow > 0) && Math.random() < dt * 45) this.parts.push({ x: p.x - 2 + Math.random() * 16, y: p.y + 26, vx: (Math.random() - 0.5) * 20, vy: -50 - Math.random() * 90, life: 0.6, color: this.hollow > 0 ? "#ff2347" : ELEMENT_COLOR[this.z.element], s: 3, g: -60 });
     for (const gh of this.ghosts) gh.life -= dt;
     this.ghosts = this.ghosts.filter((gh) => gh.life > 0);
+    for (const gh of this.remoteGhosts) gh.life -= dt;
+    this.remoteGhosts = this.remoteGhosts.filter((gh) => gh.life > 0);
     this.craftT -= dt;
     if (this.craftT <= 0) {
       this.craftT = 1;
@@ -1563,8 +1624,19 @@ export class Game {
       }
     }
 
-    // projectiles
+    // projectiles (each screen plays its own impacts, so nothing from here is sent)
+    this.fxMute++;
     for (const pr of this.projs) {
+      if (pr.ghost) { // another player's shot: flies, bursts on walls and monsters, hurts nothing
+        if (pr.bomb) pr.vy += 700 * dt;
+        if (pr.grav) pr.vy += pr.grav * dt;
+        pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
+        const wall = !pr.pierce && this.solid(Math.floor(pr.x / TS), Math.floor(pr.y / TS));
+        const foe = !pr.pierce && this.enemies.some((e) => pr.x + pr.r > e.x && pr.x - pr.r < e.x + e.w && pr.y + pr.r > e.y && pr.y - pr.r < e.y + e.h);
+        if (wall || foe) { pr.life = 0; if (pr.explode) this.boomFx(pr.x, pr.y, pr.color); else this.burst(pr.x, pr.y, 5, pr.color, 120, 0.3); }
+        else if (Math.random() < 0.8) this.parts.push({ x: pr.x + (Math.random() - 0.5) * pr.r, y: pr.y + (Math.random() - 0.5) * pr.r, vx: (Math.random() - 0.5) * 60, vy: (Math.random() - 0.5) * 60, life: 0.35, color: pr.color, s: 3, g: 0 });
+        continue;
+      }
       if (pr.home && pr.friendly) {
         let best: Enemy | null = null, bd = 280;
         for (const e of this.enemies) { const d = Math.hypot(e.x + e.w / 2 - pr.x, e.y + e.h / 2 - pr.y); if (d < bd && !pr.hit.has(e)) { bd = d; best = e; } }
@@ -1599,6 +1671,7 @@ export class Game {
         }
       }
     }
+    this.fxMute--;
     this.projs = this.projs.filter((x) => x.life > 0);
 
     if (!this.guest) this.updateEnemies(dt); else this.guestEnemies(dt);
@@ -1701,7 +1774,7 @@ export class Game {
       let yy = ty - 1, n = 0;
       while (this.get(tx, yy) === t) { this.set(tx, yy, AIR); n++; yy--; }
       for (let i = 0; i <= n; i++) this.drops.push({ x: px - 4 + dir * i * 10, y: ty * TS - 4, vy: -120 - i * 10, item: i === 0 ? wood : this.r() < 0.12 && tr.kind === "dead" ? "quartz" : wood, n: 1 });
-      if (n > 0) this.felled.push({ kind: tr.kind, h: n + 1, v: this.variant(tx), x: tx, y: ty + 1, dir, t: 0, crown: tr.crown });
+      if (n > 0) { this.felled.push({ kind: tr.kind, h: n + 1, v: this.variant(tx), x: tx, y: ty + 1, dir, t: 0, crown: tr.crown }); this.fx({ k: "f", kind: tr.kind, h: n + 1, x: tx, y: ty + 1, dir, cr: tr.crown }); }
       this.sfxChop(tr.kind, 0.7);
       for (let y2 = yy - 4; y2 <= ty; y2++) for (let x2 = tx - 3; x2 <= tx + 3; x2++) {
         const q = this.get(x2, y2);
@@ -3408,6 +3481,15 @@ export class Game {
       for (const q of [...b.legs, ...b.upper]) c.fillRect(q[0], q[1], q[2], q[3]);
       c.restore(); c.globalAlpha = 1;
     }
+    for (const gh of this.remoteGhosts) { // other players' dash afterimages
+      const o = this.others.get(gh.id);
+      if (!o || o.realm !== this.realm) continue;
+      const b = bodyRects(o.look, 0, {}, { mode: "dash", phase: 0, t: 0 });
+      c.save(); c.translate(Math.round(gh.x) + 6, Math.round(gh.y)); c.scale(gh.face < 0 ? -1 : 1, 1);
+      c.globalAlpha = Math.min(0.5, gh.life * 2); c.fillStyle = "#cfe8ff";
+      for (const q of b.upper) c.fillRect(q[0], q[1], q[2], q[3]);
+      c.restore(); c.globalAlpha = 1;
+    }
     for (const o of this.others.values()) if (o.realm === this.realm) this.drawRemote(o, now);
     this.drawPlayer(now);
     // lighting
@@ -3605,9 +3687,15 @@ export class Game {
   }
   /** One swing of an axe into a trunk: the tree shakes, leaves and chips fly. */
   chop(tx: number, ty: number) {
+    const dir = Math.sign(tx * TS + 8 - (this.p.x + 6)) || 1;
+    if (this.treeOfTile(tx, ty)) this.fx({ k: "c", x: tx, y: ty, dir });
+    this.chopFx(tx, ty, dir);
+  }
+  /** How a chop looks (also for another player's chop). */
+  chopFx(tx: number, ty: number, dir: number) {
     const tr = this.treeOfTile(tx, ty);
     if (!tr) return;
-    const dir = Math.sign(tx * TS + 8 - (this.p.x + 6)) || 1, info = TREE[tr.kind];
+    const info = TREE[tr.kind];
     this.treeShake.set(tx, { t: 0.35, dir });
     this.sfxChop(tr.kind, 1);
     for (let i = 0; i < 5; i++) this.parts.push({ x: tx * TS + 8 - dir * 5, y: ty * TS + 6 + i * 2, vx: -dir * (40 + Math.random() * 90), vy: -60 - Math.random() * 90, life: 0.45, color: info.bark, s: 2, g: 500 });
@@ -4152,7 +4240,11 @@ export class Game {
   /** Another player in a shared world, drawn from the same sprite source as everyone else (bodyRects). */
   drawRemote(o: Remote, now: number) {
     const c = this.ctx, f = o.face < 0 ? -1 : 1, x = Math.round(o.x) + 6, y = Math.round(o.y);
-    const pose = this.poseOf(o.ground !== false, o.vx ?? (o.moving ? 150 * f : 0), o.vy ?? 0, false, false, o.anim ?? 0, now + o.x * 0.01);
+    let pose = this.poseOf(o.ground !== false, o.vx ?? (o.moving ? 150 * f : 0), o.vy ?? 0, false, false, o.anim ?? 0, now + o.x * 0.01);
+    // what they are doing, as they did it: falling when their life is gone, else the action they started
+    const ms = performance.now();
+    if (o.hp <= 0) { o.downAt ??= ms; pose = { mode: "death", phase: Math.min(0.99, (ms - o.downAt) / 1100), t: now }; }
+    else { delete o.downAt; if (o.act && ms - o.act.at < o.act.dur * 1000) pose = { mode: o.act.mode, phase: (ms - o.act.at) / (o.act.dur * 1000), t: now }; }
     const cyc = o.moving && o.ground ? Math.sin((o.anim ?? 0) * 13) : o.ground === false ? 0.8 : 0;
     const big = !!o.form;
     c.save();

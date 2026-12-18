@@ -234,6 +234,8 @@ export function useMultiplayer(opts: {
   const [code, setCode] = useState(plan?.code ?? "");
   const [ready, setReady] = useState(false);
   const st = useRef({ worldId: plan?.worldId ?? null, version: plan?.version ?? 0, charVersion: plan?.charVersion ?? 0, saving: false, stale: false, hosting: false, sid: crypto.randomUUID(),
+    /** The stand-in save function is not on the server yet: stop trying. */
+    noStandinSave: false,
     /** The create-world call, shared so a re-run of the effect can never create the world twice. */
     creating: null as Promise<{ worldId: string; code: string }> | null,
     /** Counts set-ups of the connection, so a closing one can tell whether a newer one replaced it. */
@@ -259,6 +261,15 @@ export function useMultiplayer(opts: {
         const tileSeq = netRef.current?.seqOfTiles ?? plan.doc?.tileSeq ?? 0;
         s.version = await api.saveWorld(s.worldId, s.sid, s.version, worldOf(g, tileSeq), g.day);
         seq = tileSeq;
+      } else if (plan.role === "guest" && netRef.current?.status().standIn && !s.noStandinSave) {
+        // standing in for the away owner: keep the world as it is now
+        const tileSeq = netRef.current.seqOfTiles;
+        try { await api.standinSaveWorld(s.worldId, worldOf(g, tileSeq), g.day); seq = tileSeq; }
+        catch (e) {
+          const f = e as { missing?: boolean; hostBack?: boolean; stale?: boolean };
+          if (f.missing) { s.noStandinSave = true; toast("World changes made now are kept while you stay, and handed to the host when they return (the server update for saving them is not applied yet)."); }
+          else if (!f.hostBack && !f.stale) throw e;
+        }
       }
       s.charVersion = await api.saveCharacter(s.worldId, s.charVersion, charOf(g));
       cb.current.setSaveMsg(`Saved ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
@@ -321,6 +332,9 @@ export function useMultiplayer(opts: {
         case "host-away": setHostNotice("away"); void saveRef.current(); break;
         case "host-left": setHostNotice("left"); void saveRef.current(); break;
         case "host-back": setHostNotice(null); toast("The host is back"); break;
+        case "lead": setHostNotice(null); toast("The host left — you are keeping the world running until they return"); void saveRef.current(); break;
+        case "lead-end": void saveRef.current(); toast("The host is back and runs the world again"); break;
+        case "stand-in": setHostNotice(null); toast(`${e.name} is keeping the world running`); break;
         case "full": setFatal({ text: "This world is full right now. Try again when someone leaves." }); break;
         case "resync": void saveRef.current().then(() => reload()); break;
         case "connection": if (e.status === "reconnecting") toast("Connection lost — reconnecting…"); else if (e.status === "open" && netRef.current) toast("Reconnected"); break;
@@ -408,10 +422,10 @@ export function MpHud({ plan, mp, panel, setPanel }: {
         <div role="alertdialog" aria-label="Host disconnected" className="absolute left-1/2 top-24 w-[min(30rem,90vw)] -translate-x-1/2 rounded-sm border-2 border-[#ff9a3a] bg-black/90 p-4 text-center" data-testid="host-notice">
           <p className="font-display text-xl text-[#ff9a3a]">{mp.hostNotice === "left" ? "The host has left the world" : "The host has disconnected"}</p>
           <p className="mt-2 text-sm text-white/80">
-            Your character has been saved. {mp.hostNotice === "left" ? "The world will be here when they host it again." : "If they come back, play carries on where it was."} You can keep exploring in the meantime.
+            Your character has been saved. Play carries on: one of you keeps the world running until the host is back.
           </p>
           <div className="mt-3 flex justify-center gap-2">
-            <button onClick={() => mp.setHostNotice(null)} className={BTN}>Keep exploring</button>
+            <button onClick={() => mp.setHostNotice(null)} className={BTN}>Keep playing</button>
             <button onClick={() => void mp.leave()} className={BTN}>Leave world</button>
           </div>
         </div>
@@ -448,6 +462,7 @@ export function MpHud({ plan, mp, panel, setPanel }: {
               <li key={p.sid} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-sm border border-white/10 px-2 py-1 text-sm">
                 <div className="min-w-0">
                   <span className={p.role === "host" ? "text-[#ffd23c]" : ""}>{p.role === "host" ? "★ " : ""}{p.name}{p.me ? " (you)" : ""}</span>
+                  {p.lead && <span className="ml-1 text-xs text-[#7dffa0]">· running the world</span>}
                   <span className="ml-2 text-xs text-white/50">Lv {p.level} · {p.race || "—"}{p.realm && p.realm !== "living" ? ` · ${p.realm === "hueco" ? "Hueco Mundo" : "Soul Society"}` : ""}</span>
                 </div>
                 <span className={`text-xs ${p.status === "ok" ? "text-[#7dffa0]" : "text-[#ff9a3a]"}`}>
@@ -456,7 +471,7 @@ export function MpHud({ plan, mp, panel, setPanel }: {
               </li>
             ))}
           </ul>
-          {plan.role === "guest" && !s?.hostOnline && mp.ready && <p className="mt-2 text-xs text-[#ff9a3a]">The host is not connected right now.</p>}
+          {plan.role === "guest" && !s?.hostOnline && mp.ready && <p className="mt-2 text-xs text-[#ff9a3a]">The host is not connected right now.{s?.leadName ? ` ${s.standIn ? "You are" : `${s.leadName} is`} keeping the world running.` : ""}</p>}
           <p className="mt-3 text-xs text-white/50">
             In the host's realm you share everything: the same monsters and bosses (everyone who fights one gets their own reward), building and digging, and chests. In another realm you explore on your own and cannot change the world there.
           </p>

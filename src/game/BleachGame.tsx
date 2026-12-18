@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LovableMark } from "@lovable.dev/cloud-auth-js/react";
 import { supabase } from "@/integrations/supabase/client";
@@ -69,68 +69,76 @@ interface Session { z: Zanpakuto; seed: number; save: SaveData | null; worldId: 
 
 function CharacterPreview({ look }: { look: Look }) {
   return (
-    <div className="rounded-sm border-2 border-border bg-[#2a2440] px-2 pt-1" data-testid="character-preview">
+    <div className="flex w-full justify-center rounded-sm border-2 border-border bg-[#2a2440] pb-1 pt-2" data-testid="character-preview">
       <AnimatedSprite look={look} scale={4} />
+    </div>
+  );
+}
+/** One group of the creator: a small heading over its choices, so every row lines up. */
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
+      {children}
     </div>
   );
 }
 function Swatches({ label, options, value, onPick }: { label: string; options: string[]; value: string; onPick: (v: string) => void }) {
   return (
-    <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2">
-      <span className="text-sm text-muted-foreground">{label}</span>
+    <Field label={label}>
       <div className="flex flex-wrap gap-1">
         {options.map((o, i) => (
           <button key={o} type="button" onClick={() => onPick(o)} aria-label={`${label} colour ${i + 1}`} aria-pressed={value === o}
-            className={`h-7 w-7 rounded-sm border-2 ${value === o ? "border-primary" : "border-border"}`} style={{ background: o }} />
+            className={`h-7 w-7 rounded-sm border-2 ${value === o ? "border-primary ring-1 ring-primary" : "border-border"}`} style={{ background: o }} />
         ))}
       </div>
-    </div>
+    </Field>
   );
 }
+/** A row of equal choice buttons. */
+const CHOICE = "flex-auto whitespace-nowrap rounded-sm border-2 px-2 py-1 text-xs";
+const on = (yes: boolean) => (yes ? "border-primary text-foreground" : "border-border text-muted-foreground hover:border-primary/60");
 function Customizer({ look, onChange }: { look: Look; onChange: (l: Look) => void }) {
   return (
     <div className="mt-5 border-t-2 border-border pt-4 text-left">
       <p className="mb-3 text-center text-muted-foreground">Shape your character</p>
-      <div className="grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
-        <div className="flex flex-col items-center gap-2">
+      <div className="grid gap-4 sm:grid-cols-[11rem_minmax(0,1fr)]">
+        <div className="flex flex-col items-stretch gap-2 sm:sticky sm:top-2 sm:self-start">
           <CharacterPreview look={look} />
           <button type="button" onClick={() => onChange(randomLook())} className="rounded-sm border-2 border-border px-3 py-1 text-sm hover:border-primary">Randomize</button>
         </div>
-        <div className="space-y-2">
-          <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2">
-            <span className="text-sm text-muted-foreground">Style</span>
+        <div className="space-y-3">
+          <Field label="Hair style">
             <div className="flex flex-wrap gap-1">
               {HAIR_STYLES.map((n, i) => (
-                <button key={n} type="button" onClick={() => onChange({ ...look, style: i })} aria-pressed={look.style === i}
-                  className={`rounded-sm border-2 px-2 py-0.5 text-sm ${look.style === i ? "border-primary" : "border-border text-muted-foreground"}`}>{n}</button>
+                <button key={n} type="button" title={n} onClick={() => onChange({ ...look, style: i })} aria-pressed={look.style === i} className={`${CHOICE} ${on(look.style === i)}`}>{n}</button>
               ))}
             </div>
+          </Field>
+          <Swatches label="Hair colour" options={HAIR_COLORS} value={look.hair} onPick={(hair) => onChange({ ...look, hair })} />
+          <div className="grid grid-cols-1 gap-3">
+            <Swatches label="Skin" options={SKINS} value={look.skin} onPick={(skin) => onChange({ ...look, skin })} />
+            <Swatches label="Robe" options={ROBES} value={look.robe} onPick={(robe) => onChange({ ...look, robe })} />
+            <Swatches label="Sash" options={SASHES} value={look.sash} onPick={(sash) => onChange({ ...look, sash })} />
           </div>
-          <Swatches label="Hair" options={HAIR_COLORS} value={look.hair} onPick={(hair) => onChange({ ...look, hair })} />
-          <Swatches label="Skin" options={SKINS} value={look.skin} onPick={(skin) => onChange({ ...look, skin })} />
-          <Swatches label="Robe" options={ROBES} value={look.robe} onPick={(robe) => onChange({ ...look, robe })} />
-          <Swatches label="Sash" options={SASHES} value={look.sash} onPick={(sash) => onChange({ ...look, sash })} />
-          <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2">
-            <span className="text-sm text-muted-foreground">Outfit</span>
+          <Field label="Outfit">
             <div className="flex flex-wrap gap-1">
               {OUTFITS.map((n, i) => (
-                <button key={n} type="button" onClick={() => onChange({ ...look, outfit: i })} aria-pressed={(look.outfit ?? 0) === i}
-                  className={`rounded-sm border-2 px-2 py-0.5 text-sm ${(look.outfit ?? 0) === i ? "border-primary" : "border-border text-muted-foreground"}`}>{n}</button>
+                <button key={n} type="button" title={n} onClick={() => onChange({ ...look, outfit: i })} aria-pressed={(look.outfit ?? 0) === i} className={`${CHOICE} ${on((look.outfit ?? 0) === i)}`}>{n}</button>
               ))}
             </div>
-          </div>
-          <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-start gap-2">
-            <span className="pt-1 text-sm text-muted-foreground">Extras</span>
+          </Field>
+          <Field label="Extras (any number)">
             <div className="flex flex-wrap gap-1">
               {ACCESSORIES.map(([id, n]) => {
-                const on = (look.gear ?? []).includes(id);
+                const yes = (look.gear ?? []).includes(id);
                 return (
-                  <button key={id} type="button" aria-pressed={on} onClick={() => onChange({ ...look, gear: on ? (look.gear ?? []).filter((g) => g !== id) : [...(look.gear ?? []), id].slice(0, 6) })}
-                    className={`rounded-sm border-2 px-2 py-0.5 text-sm ${on ? "border-primary" : "border-border text-muted-foreground"}`}>{n}</button>
+                  <button key={id} type="button" title={n} aria-pressed={yes} className={`${CHOICE} ${on(yes)}`}
+                    onClick={() => onChange({ ...look, gear: yes ? (look.gear ?? []).filter((g) => g !== id) : [...(look.gear ?? []), id].slice(0, 6) })}>{yes ? "✓ " : ""}{n}</button>
                 );
               })}
             </div>
-          </div>
+          </Field>
         </div>
       </div>
     </div>

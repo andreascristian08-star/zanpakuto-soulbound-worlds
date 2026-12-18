@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { WH, WW, TS } from "../engine";
 
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 /** Movement is sent this often while a player moves, and at IDLE_HZ while they stand still. */
 export const SEND_HZ = 6;
 export const IDLE_HZ = 1;
@@ -45,6 +45,18 @@ export const ShotSchema = z.object({
   x: big, y: big, vx: big, vy: big, r: num(0, 400), color: z.string().max(32), shape: z.enum(["wave", "orb", "beam", "slash", "arrow"]),
   life: num(0, 60), tall: num(0, 400).optional(), grav: big.optional(),
 });
+const big2 = z.number().finite().min(-1e8).max(1e8);
+const fxColor = z.string().max(32);
+const TREE_KINDS = ["oak", "birch", "bushy", "pine", "snowpine", "dead", "ancient", "dark", "cherry", "spirit", "hueco"] as const;
+/** A visible effect a player made (a shot, a burst, an explosion, a tree falling or shaking, an action pose). Look only. */
+export const FxSchema = z.discriminatedUnion("k", [
+  z.object({ k: z.literal("s"), x: big2, y: big2, vx: num(-1e4, 1e4), vy: num(-1e4, 1e4), r: num(0, 400), c: fxColor, sh: z.enum(["wave", "orb", "beam", "slash", "arrow"]), l: num(0, 30), pi: z.boolean(), ex: num(0, 600), b: z.boolean(), tall: num(0, 400).optional(), g: num(-5000, 5000).optional() }),
+  z.object({ k: z.literal("b"), x: big2, y: big2, n: z.number().int().min(0).max(80), c: fxColor, sp: num(0, 3000), l: num(0, 10), s: num(0, 20), g: num(-3000, 3000) }),
+  z.object({ k: z.literal("x"), x: big2, y: big2, c: fxColor }),
+  z.object({ k: z.literal("f"), kind: z.enum(TREE_KINDS), h: z.number().int().min(1).max(80), x: z.number().int().min(-2_000_000).max(2_000_000), y: z.number().int().min(0).max(WH), dir: num(-1, 1), cr: z.boolean() }),
+  z.object({ k: z.literal("c"), x: z.number().int().min(-2_000_000).max(2_000_000), y: z.number().int().min(0).max(WH), dir: num(-1, 1) }),
+  z.object({ k: z.literal("p"), m: z.enum(["attack", "ranged", "dash", "hurt", "block"]), d: num(0, 3) }),
+]);
 export const HazSchema = z.object({ x: big, gy: big, warn: num(-10, 30), fire: num(-10, 30), dmg: num(0, 1e4) });
 
 /** One player's visible state: everything another player needs to draw them. */
@@ -68,6 +80,10 @@ export const StateSchema = z.object({
   haz: z.array(HazSchema).max(40).optional(),
   /** Host only: hits on the boss since its last message (damage, critical), so every health bar shows every hit. */
   bh: z.array(z.tuple([num(0, 1e6), z.boolean()])).max(40).optional(),
+  /** What this player made happen since their last message, for everyone to see. */
+  fx: z.array(FxSchema).max(60).optional(),
+  /** A guest standing in for the owner while the owner is away (host migration): it runs the world until they return. */
+  lead: z.boolean().optional(),
 });
 export type StateMsg = z.infer<typeof StateSchema>;
 

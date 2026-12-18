@@ -43,18 +43,28 @@ export interface SessionOptions {
   tileLogMax?: number;
   /** Host only: save the world now, resolving to the tileSeq that was saved (null if the save failed). */
   saveWorld?: () => Promise<number | null>;
+  /** How long a handover of block changes from a stand-in is accepted after the owner starts hosting (ms). */
+  handoverMs?: number;
 }
 
-export interface PlayerView { sid: string; name: string; role: Role; level: number; race: string; ping: number; status: PeerStatus; realm: Realm | null; me: boolean }
+export interface PlayerView { sid: string; name: string; role: Role; level: number; race: string; ping: number; status: PeerStatus; realm: Realm | null; me: boolean; lead?: boolean }
 export type SessionEvent =
   | { kind: "joined"; name: string; role: Role }
   | { kind: "left"; name: string; role: Role }
   | { kind: "host-away" } | { kind: "host-back" } | { kind: "host-left" }
   | { kind: "resync"; seq: number }
   | { kind: "full" }
-  | { kind: "connection"; status: TransportStatus };
+  | { kind: "connection"; status: TransportStatus }
+  /** Host migration: this player now runs the world while the owner is away, or hands it back. */
+  | { kind: "lead" } | { kind: "lead-end" }
+  /** Another player now runs the world while the owner is away. */
+  | { kind: "stand-in"; name: string };
 export interface SessionStatus {
   role: Role; connection: TransportStatus; hostOnline: boolean; ping: number; players: PlayerView[]; tileSeq: number; closed: boolean;
+  /** This player is standing in for the away owner, running the world. */
+  standIn: boolean;
+  /** Who runs the world right now (the owner, a stand-in, or nobody yet). */
+  leadName: string | null;
 }
 
 interface Peer {
@@ -114,6 +124,16 @@ export class MpSession {
   private splits = new Map<number, { to: string[]; shares: Record<string, number>; host: number | null }>();
   /** Host: the last boss hit already sent to guests. */
   private sentHit = 0;
+  // host migration
+  /** Who runs the world now: the owner's hosting session, or, while the owner is away, the guest with the lowest
+   *  session id among those here (every guest works it out the same way from presence). */
+  private leadSid: string | null = null;
+  /** This guest is standing in for the away owner: it runs monsters, answers asks and numbers block changes. */
+  private standIn = false;
+  /** Owner: when hosting started, so a stand-in's handover is accepted only right after the owner comes back. */
+  private hostStart = 0;
+  /** Stand-in: the owner's block-change number has been seen and what it lacked was sent. */
+  private handedOver = false;
 
   constructor(opts: SessionOptions) {
     this.o = opts; this.role = opts.role; this.sid = opts.sid; this.g = opts.game; this.t = opts.transport;
@@ -125,15 +145,23 @@ export class MpSession {
     // until that is known, and in any other realm, the guest cannot change the world.
     g.shared = true; g.coop = false; g.party = 1;
     g.readOnly = this.role === "guest";
-    if (this.role === "host") {
-      g.onSet = (x, y, t) => this.recordTile(g.realm, x, y, t);
-      // the host's monsters hurt guests, and their deaths reward everyone who fought them
-      g.onStrike = (to, dmg, fx, tick) => this.send({ k: "hurt", v: PROTOCOL, from: this.sid, to, dmg: Math.max(0, Math.min(1e4, dmg)), fx, tick });
-      g.onDeath = (e) => this.onDeath(e);
-      g.bossShare = (e) => this.bossSplit(e).host;
-      g.onChest = (key, c) => this.send({ k: "chest", v: PROTOCOL, from: this.sid, key, chest: cleanChest(c) });
-    }
+    g.fxOut = [];
+    if (this.role === "host") { this.hostHooks(true); this.leadSid = this.sid; this.hostStart = this.now(); }
   }
+
+  /** Running the world (the owner, or a stand-in): block changes are numbered and sent, monsters hurt and reward guests. */
+  private hostHooks(on: boolean) {
+    const g = this.g;
+    g.onSet = on ? (x, y, t) => this.recordTile(g.realm, x, y, t) : null;
+    // the host's monsters hurt guests, and their deaths reward everyone who fought them
+    g.onStrike = on ? (to, dmg, fx, tick) => this.send({ k: "hurt", v: PROTOCOL, from: this.sid, to, dmg: Math.max(0, Math.min(1e4, dmg)), fx, tick }) : null;
+    g.onDeath = on ? (e) => this.onDeath(e) : null;
+    g.bossShare = on ? (e) => this.bossSplit(e).host : null;
+    g.onChest = on ? (key, c) => this.send({ k: "chest", v: PROTOCOL, from: this.sid, key, chest: cleanChest(c) }) : null;
+  }
+
+  /** True while this game runs the world: the owner hosting, or a guest standing in for them. */
+  get leading() { return this.role === "host" || this.standIn; }
 
   on(cb: (e: SessionEvent) => void) { this.listeners.add(cb); return () => this.listeners.delete(cb); }
   private emit(e: SessionEvent) { for (const cb of this.listeners) cb(e); }
@@ -155,7 +183,8 @@ export class MpSession {
     if (this.closed) return;
     this.send({ k: "bye", v: PROTOCOL, from: this.sid, host: this.role === "host" });
     this.closed = true;
-    if (this.role === "host" && this.g.onSet) this.g.onSet = null;
+    if (this.leading) this.hostHooks(false);
+    this.g.fxOut = null;
     await this.t.close();
     this.g.others.clear();
   }
@@ -164,12 +193,14 @@ export class MpSession {
   get seqOfTiles() { return this.tileSeq; }
 
   status(): SessionStatus {
-    const me: PlayerView = { sid: this.sid, name: this.o.name, role: this.role, level: this.g.rpg.level, race: this.g.netState().race, ping: this.ping, status: this.connection === "open" ? "ok" : "away", realm: this.g.realm, me: true };
+    const me: PlayerView = { sid: this.sid, name: this.o.name, role: this.role, level: this.g.rpg.level, race: this.g.netState().race, ping: this.ping, status: this.connection === "open" ? "ok" : "away", realm: this.g.realm, me: true, lead: this.standIn };
     const others = [...this.peers.values()].filter((p) => p.present || p.last).map((p): PlayerView => ({
       sid: p.sid, name: p.name, role: p.role, level: p.last?.level ?? 1, race: p.last?.race ?? "", ping: p.last?.ping ?? 0, status: this.statusOf(p), realm: p.last?.realm ?? null, me: false,
+      lead: p.role !== "host" && p.sid === this.leadSid,
     }));
     const players = [me, ...others].sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name) : a.role === "host" ? -1 : 1));
-    return { role: this.role, connection: this.connection, hostOnline: this.role === "host" || this.hostOnline, ping: this.ping, players, tileSeq: this.tileSeq, closed: this.closed };
+    const lead = this.leadSid === this.sid ? this.o.name : this.leadSid ? this.peers.get(this.leadSid)?.name ?? null : null;
+    return { role: this.role, connection: this.connection, hostOnline: this.role === "host" || this.hostOnline, ping: this.ping, players, tileSeq: this.tileSeq, closed: this.closed, standIn: this.standIn, leadName: lead };
   }
 
   // ---------------------------------------------------------------- every frame
@@ -177,14 +208,15 @@ export class MpSession {
     if (this.closed) return;
     const now = this.now(), dt = Math.min(0.1, Math.max(0, (now - this.lastFrame) / 1000));
     this.lastFrame = now;
-    if (this.role === "guest") this.g.readOnly = true;
-    if (this.role === "host") this.flushTiles();
+    if (this.role === "guest") { this.watchHost(now); this.elect(now); }
+    if (!this.leading) this.g.readOnly = true;
+    if (this.leading) this.flushTiles();
+    this.g.noteActs(dt);
     this.sendState(now);
-    if (this.role === "guest" && now - this.lastPing > PING_MS && this.connection === "open") { this.lastPing = now; this.send({ k: "ping", v: PROTOCOL, from: this.sid, t: now }); }
+    if (!this.leading && now - this.lastPing > PING_MS && this.connection === "open") { this.lastPing = now; this.send({ k: "ping", v: PROTOCOL, from: this.sid, t: now }); }
     for (const p of [...this.peers.values()]) this.updatePeer(p, now, dt);
-    if (this.role === "guest") {
-      this.watchHost(now);
-      if (this.hostSeq > this.tileSeq && !this.resyncing && this.connection === "open" && now - this.lastAsk > ASK_MS) this.hello();
+    if (!this.leading) {
+      if (this.hostSeq > this.tileSeq && !this.resyncing && this.connection === "open" && now - this.lastAsk > ASK_MS && this.leadSid) this.hello();
       this.shareSwitch();
       if (this.connection === "open") for (const a of this.asks.values()) if (now - a.sent > RETRY_MS) { a.sent = now; this.send(a.msg); }
     } else {
@@ -200,8 +232,9 @@ export class MpSession {
     // starting or stopping, landing, turning or any visible change goes out at once, not at the idle rate:
     // otherwise others would keep predicting a stopped player forward and then snap them back
     const key = `${s.realm}|${s.held}|${s.form}|${s.mask}|${Math.round(s.hp)}|${s.maxHp}|${s.level}|${s.face}|${s.moving}|${s.ground}|${Math.round(s.x / 160)}|${Math.round(s.y / 160)}`; // a jump in place (respawn, portal) also goes at once
-    const company = this.role === "host" && this.g.coop;
-    const active = s.moving || s.swing > 0 || key !== this.lastSentState || company;
+    const company = this.leading && this.g.coop;
+    const fx = this.g.fxOut ?? [];
+    const active = s.moving || s.swing > 0 || key !== this.lastSentState || company || fx.length > 0;
     const every = 1000 / (active ? SEND_HZ : IDLE_HZ);
     if (now - this.lastSent < every && key === this.lastSentState) return;
     if (now - this.lastSent < 50) return; // never more than 20 a second, even when things change fast
@@ -210,7 +243,9 @@ export class MpSession {
       k: "st", v: PROTOCOL, from: this.sid, seq: ++this.seq, t: now, name: this.o.name, role: this.role,
       realm: s.realm, x: s.x, y: s.y, vx: s.vx, vy: s.vy, face: s.face, ground: s.ground, moving: s.moving, swing: s.swing,
       held: s.held, form: s.form, mask: s.mask, hp: s.hp, maxHp: s.maxHp, level: s.level, race: s.race, look: s.look, ping: Math.round(this.ping),
-      ...(this.role === "host" ? { clock: { time: this.g.time, day: this.g.day }, tseq: this.tileSeq } : {}),
+      ...(this.leading ? { clock: { time: this.g.time, day: this.g.day }, tseq: this.tileSeq } : {}),
+      ...(this.standIn ? { lead: true } : {}),
+      ...(fx.length ? { fx: fx.splice(0, 60) } : {}),
       ...(company ? this.combatState() : {}),
       ...(company ? this.bossHitsSince() : {}),
     };
@@ -289,21 +324,80 @@ export class MpSession {
       case "tiles": return this.onTiles(m);
       case "hi": return this.onHello(m);
       case "welcome": return this.onWelcome(m);
-      case "ping": if (this.role === "host") this.send({ k: "pong", v: PROTOCOL, from: this.sid, to: m.from, t: m.t }); return;
+      case "ping": if (this.leading) this.send({ k: "pong", v: PROTOCOL, from: this.sid, to: m.from, t: m.t }); return;
       case "pong": if (m.to === this.sid) { const rtt = this.now() - m.t; if (rtt >= 0 && rtt < 60000) this.ping = this.ping ? this.ping * 0.7 + rtt * 0.3 : rtt; } return;
       case "bye": return this.onBye(m);
       case "hit": return this.onHitMsg(m);
-      case "hurt": if (this.role === "guest" && m.to === this.sid && this.fromHost(m.from) && this.sharing) this.g.hurtPlayer(m.dmg, m.fx, m.tick); return;
+      case "hurt": if (!this.leading && m.to === this.sid && this.fromHost(m.from) && this.sharing) this.g.hurtPlayer(m.dmg, m.fx, m.tick); return;
       case "kill": return this.onKill(m);
       case "req": return this.onReq(m);
       case "ack": { if (m.to !== this.sid || !this.fromHost(m.from)) return; const a = this.asks.get(m.rid); if (a) { this.asks.delete(m.rid); a.done(m); } return; }
-      case "chest": if (this.role === "guest" && this.fromHost(m.from)) this.g.chests[m.key] = chestFrom(m.chest, 0); return;
+      case "chest": if (!this.leading && this.fromHost(m.from)) this.g.chests[m.key] = chestFrom(m.chest, 0); return;
     }
   }
 
+  /** Messages that change this game's world are taken only from whoever runs the world now. */
   private fromHost(sid: string) {
+    if (!this.leadSid || sid !== this.leadSid) return false;
     const p = this.peers.get(sid);
-    return !!p && p.role === "host" && p.uid === this.o.ownerUid;
+    return !!p && (p.role === "host" ? p.uid === this.o.ownerUid : true);
+  }
+  private isOwner(p: Peer | undefined) { return !!p && p.role === "host" && p.uid === this.o.ownerUid; }
+
+  // ---------------------------------------------------------------- host migration
+  /** Guests: who runs the world. The owner while here; once the owner is gone (left, or silent for HOST_AWAY_MS),
+   *  the guest with the lowest session id among those here. */
+  private elect(now: number) {
+    const owner = [...this.peers.values()].find((p) => this.isOwner(p) && p.present && now - p.heard < HOST_AWAY_MS);
+    let lead: string | null;
+    if (owner) lead = owner.sid;
+    else if (this.hostAnnounced === "away" && this.connection === "open") {
+      const here = [this.sid, ...[...this.peers.values()].filter((p) => p.present && p.role === "guest" && now - p.heard < LAG_MS).map((p) => p.sid)];
+      lead = here.sort()[0] ?? this.sid;
+    } else lead = this.leadSid && this.peers.get(this.leadSid)?.present ? this.leadSid : null;
+    if (lead === this.leadSid) return;
+    const was = this.leadSid;
+    this.leadSid = lead;
+    if (lead === this.sid) this.promote();
+    else if (was === this.sid) { if (owner) this.handOver(owner.last?.tseq ?? 0); this.demote(); }
+    else if (lead) {
+      // follow the new runner of the world: ask for any block changes we lack, from them
+      this.sharing = false; this.shareSwitch(); this.early.clear();
+      const p = this.peers.get(lead);
+      if (p && !this.isOwner(p)) this.emit({ kind: "stand-in", name: p.name });
+      if (this.connection === "open") this.hello();
+    }
+  }
+
+  /** Stand in for the away owner: run the monsters already here, number block changes after the newest one known. */
+  private promote() {
+    const g = this.g;
+    this.standIn = true; this.handedOver = false;
+    this.tileSeq = Math.max(this.tileSeq, this.hostSeq);
+    this.hostSeq = this.tileSeq; this.early.clear(); this.asks.clear();
+    this.sharing = false; g.guest = false; g.net = null; g.onHit = null; g.readOnly = false;
+    this.hostHooks(true);
+    this.lastSent = -Infinity;
+    this.emit({ kind: "lead" });
+  }
+
+  /** The owner is back: hand the world back. What changed while standing in was already sent to them (handOver). */
+  private demote() {
+    const g = this.g;
+    this.standIn = false;
+    this.hostHooks(false);
+    g.readOnly = true; this.sharing = false; this.hitters.clear(); this.splits.clear();
+    this.shareSwitch();
+    this.emit({ kind: "lead-end" });
+    if (this.connection === "open") this.hello();
+  }
+
+  /** Stand-in: send the returning owner every logged change past the one their world is at. */
+  private handOver(ownerSeq: number) {
+    if (this.handedOver) return;
+    this.handedOver = true;
+    this.flushTiles();
+    if (ownerSeq < this.tileSeq) this.resend(ownerSeq + 1);
   }
 
   private onState(m: StateMsg) {
@@ -323,13 +417,16 @@ export class MpSession {
     Object.assign(r, {
       name: m.name, realm: m.realm, tx: m.x, ty: m.y, face: m.face, look: m.look, hp: m.hp, maxHp: m.maxHp, level: m.level, race: m.race,
       held: m.held as Remote["held"], form: m.form, swing: m.swing, moving: m.moving, ground: m.ground, mask: m.mask, seen: now, ping: m.ping, vx: m.vx, vy: m.vy,
-      host: p.role === "host" && p.uid === this.o.ownerUid,
+      host: (p.role === "host" && p.uid === this.o.ownerUid) || p.sid === this.leadSid,
     });
     p.remote = r; p.name = m.name;
     this.g.others.set(p.sid, r);
-    if (this.role === "guest" && this.fromHost(m.from) && this.sharing && m.realm === this.g.realm && m.foes) this.applyCombat(m);
-    if (this.role === "guest" && this.fromHost(m.from) && this.sharing && m.bh) for (const [d, c] of m.bh) this.g.noteBossHit(d, c);
-    if (this.role === "guest" && this.fromHost(m.from)) {
+    if (m.fx && m.realm === this.g.realm) this.g.playFx(m.fx, r);
+    // standing in and the owner is back: give them what changed meanwhile; elect() then hands the world back
+    if (this.standIn && this.isOwner(p) && m.tseq !== undefined) this.handOver(m.tseq);
+    if (!this.leading && this.fromHost(m.from) && this.sharing && m.realm === this.g.realm && m.foes) this.applyCombat(m);
+    if (!this.leading && this.fromHost(m.from) && this.sharing && m.bh) for (const [d, c] of m.bh) this.g.noteBossHit(d, c);
+    if (!this.leading && this.fromHost(m.from)) {
       if (m.clock && (Math.abs(this.g.time - m.clock.time) > 0.004 || this.g.day !== m.clock.day)) { this.g.time = m.clock.time; this.g.day = m.clock.day; }
       // the host has block changes we never got (the last batch was lost): ask for them
       if (m.tseq !== undefined) this.hostSeq = Math.max(this.hostSeq, m.tseq);
@@ -339,9 +436,9 @@ export class MpSession {
   private onBye(m: MessageOf<"bye">) {
     const p = this.peers.get(m.from);
     if (!p) return;
-    const wasHost = this.fromHost(m.from);
+    const wasHost = this.isOwner(p);
     this.drop(p);
-    if (wasHost && this.role === "guest") { this.hostOnline = false; this.hostAnnounced = "away"; this.emit({ kind: "host-left" }); }
+    if (wasHost && this.role === "guest") { this.hostOnline = false; this.hostAnnounced = "away"; this.emit({ kind: "host-left" }); this.elect(this.now()); }
   }
 
   // ---------------------------------------------------------------- shared combat: host side
@@ -376,7 +473,7 @@ export class MpSession {
 
   /** A guest hit a monster. Checked: the guest is here and near it, the hit is not impossibly strong, not too often. */
   private onHitMsg(m: MessageOf<"hit">) {
-    if (this.role !== "host") return;
+    if (!this.leading) return;
     const p = this.peers.get(m.from), g = this.g;
     if (!p?.present || !p.last || p.last.realm !== g.realm) return;
     const e = g.enemies.find((q) => q.id === m.id);
@@ -441,7 +538,7 @@ export class MpSession {
 
   /** A guest asks to change the world. The engine checks it (hostDig, hostPlace, hostChest*, hostSummon). */
   private onReq(m: ReqMsg) {
-    if (this.role !== "host") return;
+    if (!this.leading) return;
     const p = this.peers.get(m.from), g = this.g;
     if (!p?.present || !p.last) return;
     let mine = this.answered.get(m.from);
@@ -473,8 +570,8 @@ export class MpSession {
   // ---------------------------------------------------------------- shared combat: guest side
   /** In the host's realm with the host online, monsters and world changes go through the host; elsewhere, not. */
   private shareSwitch() {
-    const host = [...this.peers.values()].find((p) => p.role === "host" && p.uid === this.o.ownerUid);
-    const should = this.connection === "open" && this.hostOnline && !!host?.last && host.last.realm === this.g.realm;
+    const lead = this.leadSid ? this.peers.get(this.leadSid) : undefined;
+    const should = this.connection === "open" && !!lead?.present && this.now() - lead.heard < HOST_AWAY_MS && !!lead.last && lead.last.realm === this.g.realm;
     const g = this.g;
     g.readOnly = !should;
     if (should === this.sharing) return;
@@ -502,7 +599,7 @@ export class MpSession {
 
   /** A monster this guest fought has fallen: its own drops, experience, quest progress and boss credit, once. */
   private onKill(m: MessageOf<"kill">) {
-    if (this.role !== "guest" || !this.fromHost(m.from) || !m.to.includes(this.sid) || this.rewarded.has(m.id)) return;
+    if (this.leading || !this.fromHost(m.from) || !m.to.includes(this.sid) || this.rewarded.has(m.id)) return;
     this.rewarded.add(m.id);
     if (this.rewarded.size > 2000) this.rewarded.delete(this.rewarded.values().next().value as number);
     const e = { kind: m.kind, max: m.max, x: m.x, y: m.y, w: m.w, h: m.h, ...(m.boss ? { boss: m.boss } : {}) };
@@ -543,9 +640,7 @@ export class MpSession {
   // ---------------------------------------------------------------- blocks: host side
   private recordTile(realm: Realm, x: number, y: number, t: number) {
     const seq = ++this.tileSeq;
-    this.log.push({ seq, realm, x, y, t });
-    const max = this.o.tileLogMax ?? TILE_LOG_MAX;
-    if (this.log.length > max) this.log.splice(0, this.log.length - max);
+    this.keep({ seq, realm, x, y, t });
     const o = this.outTiles;
     if (o && (o.realm !== realm || o.list.length >= TILE_BATCH_MAX * 3)) this.flushTiles();
     if (!this.outTiles) this.outTiles = { realm, first: seq, list: [] };
@@ -560,7 +655,7 @@ export class MpSession {
   }
 
   private onHello(m: MessageOf<"hi">) {
-    if (this.role !== "host") return;
+    if (!this.leading) return;
     this.flushTiles();
     const oldest = this.log[0]?.seq ?? this.tileSeq + 1;
     if (m.since >= this.tileSeq) { this.send({ k: "welcome", v: PROTOCOL, from: this.sid, to: m.from, resync: false, seq: this.tileSeq }); return; }
@@ -593,12 +688,13 @@ export class MpSession {
   private hello() { this.lastAsk = this.now(); this.send({ k: "hi", v: PROTOCOL, from: this.sid, name: this.o.name, since: this.tileSeq }); }
 
   private onWelcome(m: MessageOf<"welcome">) {
-    if (this.role !== "guest" || m.to !== this.sid || !this.fromHost(m.from)) return;
+    if (this.leading || m.to !== this.sid || !this.fromHost(m.from)) return;
     if (m.resync && m.seq > this.tileSeq && !this.resyncing) { this.resyncing = true; this.emit({ kind: "resync", seq: m.seq }); }
   }
 
   private onTiles(m: MessageOf<"tiles">) {
-    if (this.role !== "guest" || !this.fromHost(m.from) || this.resyncing) return;
+    if (this.role === "host") { this.takeHandover(m); return; }
+    if (this.leading || !this.fromHost(m.from) || this.resyncing) return;
     const n = m.list.length / 3, last = m.first + n - 1;
     this.hostSeq = Math.max(this.hostSeq, last);
     if (last <= this.tileSeq) return; // already have all of it
@@ -623,6 +719,27 @@ export class MpSession {
       if (seq <= this.tileSeq) continue;
       this.g.applyTile(m.realm, m.list[i]!, m.list[i + 1]!, m.list[i + 2]!);
       this.tileSeq = seq;
+      this.keep({ seq, realm: m.realm, x: m.list[i]!, y: m.list[i + 1]!, t: m.list[i + 2]! });
+    }
+  }
+  private keep(e: { seq: number; realm: Realm; x: number; y: number; t: number }) {
+    this.log.push(e);
+    const max = this.o.tileLogMax ?? TILE_LOG_MAX;
+    if (this.log.length > max) this.log.splice(0, this.log.length - max);
+  }
+
+  /** Owner, just back: block changes a stand-in made while it was away, continuing its own numbering. Taken only
+   *  from a member who is here, only right after hosting starts, and only when they follow on from this world. */
+  private takeHandover(m: MessageOf<"tiles">) {
+    const p = this.peers.get(m.from);
+    if (!p?.present || this.now() - this.hostStart > (this.o.handoverMs ?? 60000)) return;
+    if (m.first > this.tileSeq + 1) return;
+    this.flushTiles();
+    for (let i = 0, seq = m.first; i < m.list.length; i += 3, seq++) {
+      if (seq <= this.tileSeq) continue;
+      const e = { seq, realm: m.realm, x: m.list[i]!, y: m.list[i + 1]!, t: m.list[i + 2]! };
+      this.g.applyTile(e.realm, e.x, e.y, e.t);
+      this.tileSeq = seq; this.keep(e);
     }
   }
 }

@@ -94,6 +94,12 @@ export async function saveWorld(worldId: string, session: string, expected: numb
   if (error || data === null) throw Object.assign(new Error(friendly(error)), { stale: isStale(error) });
   return Number(data);
 }
+/** A stand-in saves the shared world while the owner is away (docs/update-5-migration.sql). */
+export async function standinSaveWorld(worldId: string, doc: WorldDoc, day: number): Promise<number> {
+  const { data, error } = await db.rpc<number>("mp_standin_save_world", { p_world: worldId, p_data: doc, p_day: day });
+  if (error || data === null) throw Object.assign(new Error(friendly(error)), { stale: isStale(error), missing: /does not exist|schema cache/i.test(error?.message ?? ""), hostBack: /host is online/.test(error?.message ?? "") });
+  return Number(data);
+}
 export async function saveCharacter(worldId: string, expected: number, char: CharSave): Promise<number> {
   const { data, error } = await db.rpc<number>("mp_save_character", { p_world: worldId, p_expected: expected, p_data: char });
   if (error || data === null) throw Object.assign(new Error(friendly(error)), { stale: isStale(error) });

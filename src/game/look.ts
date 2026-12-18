@@ -227,9 +227,16 @@ function bodyPix(l: Look, o: BodyOpts, ps: Pose): { px: Px[]; hand: [number, num
   const arm = (pt: Part, sw: number) => part(pt, (x, y, c) => U(x + Math.round(sw * Math.max(0, y - pt.y) / 5), y - (sw > 1 && y > pt.y + 3 ? 1 : 0), c));
 
   // ---- behind everything: capes, a sword on the back, a scarf's tail
-  if (gear.has("cape") || outfit === 4) for (let y = 14; y <= 24; y++) for (let x = -6; x <= -3 + (y > 20 ? 0 : 0); x++) U(x - (y > 20 ? 1 : 0), y, y === 24 ? whiteD : outfit === 4 ? "#e6e8ee" : "#f4f1e8");
-  if (gear.has("swordback")) { U(-6, 10, "#d9b44a"); for (let i = 0; i < 12; i++) U(-6 + Math.floor(i * 0.7), 11 + i, i < 3 ? "#5a1a1a" : "#1a1a22"); }
-  if (gear.has("scarf")) for (let y = 14; y <= 19; y++) U(-7 - (y > 17 ? 1 : 0), y, y % 2 ? "#e8f0e8" : "#c9d6c9");
+  if (gear.has("cape") || outfit === 4) { // a cape from the shoulders, widening and lifting behind as it falls
+    const cl = outfit === 4 ? "#e6e8ee" : "#f4f1e8", cd = outfit === 4 ? "#c9ccd6" : "#d8d2c0";
+    for (let y = 13; y <= 25; y++) { const left = -5 - Math.floor((y - 13) / 2), right = y < 16 ? 2 : -2; for (let x = left; x <= right; x++) U(x, y, x === left || y === 25 ? cd : cl); }
+  }
+  if (gear.has("swordback")) { // a sheathed sword across the back: the hilt over the far shoulder, the end of the sheath at the hip
+    for (let i = 0; i < 4; i++) { U(-10 + i, 8 + i, i % 2 ? "#3a1010" : "#7a2a2a"); U(-9 + i, 8 + i, "#5a1a1a"); }
+    U(-6, 12, "#d9b44a"); U(-5, 12, "#d9b44a"); U(-6, 13, "#d9b44a");
+    for (let i = 0; i < 13; i++) { U(-5 + i, 13 + i, i === 12 ? "#d9b44a" : "#1a1a22"); U(-4 + i, 13 + i, "#2a2a34"); }
+  }
+  if (gear.has("scarf")) for (let y = 13; y <= 20; y++) { U(-6 - Math.floor((y - 13) / 3), y, y % 2 ? "#e8f0e8" : "#c9d6c9"); U(-5 - Math.floor((y - 13) / 3), y, "#e8f0e8"); } // its tail, flying behind
   if (l.style === 2 || l.style === 7) for (let y = 12; y <= 15; y++) U(-6, y, hrD); // long hair falls behind the shoulders
 
   // ---- legs and hips (drawn before the upper body)
@@ -276,6 +283,7 @@ function bodyPix(l: Look, o: BodyOpts, ps: Pose): { px: Px[]; hand: [number, num
   // ---- the big arm, crossing in front
   part(ARM_BACK, (x, y, c) => U(x + Math.round(armB * Math.max(0, y - 15) / 6), y, c), (ch) => ch);
 
+  if (gear.has("scarf")) { for (let x = -4; x <= 3; x++) { U(x, 13, x % 2 ? "#e8f0e8" : "#d6e2d6"); U(x, 14, x === 3 ? "#c9d6c9" : "#e8f0e8"); } U(-5, 14, "#c9d6c9"); U(1, 15, "#e8f0e8"); U(1, 16, "#c9d6c9"); } // wound round the neck, an end hanging
   // ---- the head, its face, the hair and what is worn on the head
   part(HEAD, U, (ch, x, y) => {
     if (ch !== "E") return ch;
@@ -287,15 +295,52 @@ function bodyPix(l: Look, o: BodyOpts, ps: Pose): { px: Px[]; hand: [number, num
   if (l.style === 4) { U(-2, 8, skD); U(-2, 9, skD); } // an ear shows without hair
   (HAIR[l.style] ?? []).forEach((row, y) => { for (let i = 0; i < row.length; i++) { const ch = row[i]; if (ch === "#" || ch === "H") U(i - 8, y, hr); else if (ch === "h") U(i - 8, y, hrD); else if (ch === "O") U(i - 8, y, line); } });
   if (l.style !== 4) { const hl: [number, number][] = [[-1, 3], [0, 3], [0, 4], [1, 4]]; for (const [x, y] of hl) if ((HAIR[l.style]?.[y]?.[x + 8] ?? ".") === "#" || HAIR[l.style]?.[y]?.[x + 8] === "H") U(x, y, hrL); }
-  if (gear.has("hairpieces")) for (let y = 3; y <= 5; y++) { U(-3, y, white); U(-1, y, white); }
-  if (gear.has("headband")) { for (let x = -5; x <= 5; x++) U(x, 6, white); U(-6, 6, white); U(-7, 7, white); U(-7, 8, "#d6d6d6"); }
-  if (gear.has("hat")) { for (let x = -7; x <= 6; x++) U(x, 4, "#3f6a3a"); for (let y = 0; y <= 3; y++) for (let x = -4; x <= 4; x++) U(x, y, y === 3 ? white : y === 0 ? "#5a8a52" : "#3f6a3a"); }
-  if (gear.has("hornhelm")) { for (let y = 2; y <= 6; y++) for (let x = -5; x <= 4; x++) if (!(y === 2 && (x < -3 || x > 2))) U(x, y, y === 6 ? "#c9c9d2" : "#f4f4f8"); U(-4, 7, "#f4f4f8"); U(-4, 8, "#f4f4f8"); for (let i = 0; i < 4; i++) { U(-3 - i, 1 - i, "#f4f4f8"); U(-2 - i, 1 - i, "#f4f4f8"); } }
-  if (gear.has("tearmarks")) { U(2, 10, "#3aa36a"); U(2, 11, "#3aa36a"); U(4, 10, "#3aa36a"); }
-  if (gear.has("glasses")) { const g = "#c3c9d4"; for (let x = 1; x <= 5; x++) U(x, 6, g); U(1, 7, g); U(1, 8, g); U(3, 7, g); U(3, 8, g); U(5, 7, g); }
-  if (gear.has("beard")) { for (let y = 10; y <= 15; y++) for (let x = -2; x <= 4; x++) if (!(y >= 14 && (x < 0 || x > 2))) U(x, y, white); U(1, 16, white); }
-  if (gear.has("maskside") || gear.has("hollow")) { for (let y = 4; y <= 10; y++) for (let x = -4; x <= -1; x++) U(x, y, y === 7 ? "#c8102e" : "#f4f4f8"); }
-  if (gear.has("jawmask")) { for (let y = 10; y <= 12; y++) for (let x = 0; x <= 4; x++) if (!(y === 12 && x === 4)) U(x, y, y === 12 ? "#b9b9c4" : "#f4f4f8"); U(1, 10, "#7a7a86"); U(3, 10, "#7a7a86"); }
+  const W1 = "#f4f4f8", W2 = "#c9c9d2", W3 = "#9a9aa8";
+  if (gear.has("hairpieces")) { // white clips holding the hair at the side of the head
+    for (const [x, y0] of [[-5, 2], [-3, 1]] as [number, number][]) for (let y = y0; y < y0 + 4; y++) U(x, y, y === y0 + 3 ? W3 : y % 2 ? W1 : W2);
+  }
+  if (gear.has("headband")) { // a band round the forehead under the fringe, knotted at the back with two tails
+    for (let x = -4; x <= 4; x++) U(x, 5, white); for (let x = -4; x <= 4; x++) U(x, 6, x === 4 ? "#d6d6d6" : "#e9e9ee");
+    U(-5, 5, white); U(-6, 6, white); U(-7, 7, white); U(-6, 7, "#d6d6d6"); U(-7, 8, "#d6d6d6"); U(-8, 8, white);
+  }
+  if (gear.has("hat")) { // a striped bucket hat over the hair, its brim shading the eyes
+    for (let y = 1; y <= 4; y++) for (let x = -5 + (y === 1 ? 1 : 0); x <= 4 - (y === 1 ? 1 : 0); x++) U(x, y, y === 3 ? white : x === -5 || x === -4 && y === 1 ? "#2f5a2b" : "#3f6a3a");
+    for (let x = -7; x <= 6; x++) U(x, 5, x === -7 || x === 6 ? "#2f5a2b" : "#4f7a48");
+    for (let x = -3; x <= 4; x++) U(x, 6, "#1e3a1c");
+  }
+  if (gear.has("hornhelm")) { // a Hollow's horned skull helmet: a rounded cap to the brow, one horn sweeping back
+    const rows: [number, number, number][] = [[2, -2, 2], [3, -4, 3], [4, -5, 4], [5, -5, 4], [6, -5, 4]];
+    for (const [y, a, b] of rows) for (let x = a; x <= b; x++) U(x, y, y === 6 ? W2 : x <= a + 1 ? W2 : W1);
+    for (let x = 0; x <= 4; x += 2) U(x, 6, W3);
+    U(-5, 7, W1); U(-5, 8, W2); U(-4, 7, W2);
+    const horn: [number, number][] = [[-3, 1], [-4, 0], [-5, -1], [-6, -2], [-6, -3], [-7, -4]];
+    horn.forEach(([x, y], i) => { U(x, y, W1); if (i < 4) U(x + 1, y, W2); });
+  }
+  if (gear.has("tearmarks")) { for (const x of [2, 4]) { U(x, 10, "#3aa36a"); U(x, 11, "#3aa36a"); } U(4, 12, "#2c8a56"); }
+  if (gear.has("glasses")) { // two glinting lenses over the eyes, a bridge and an arm back to the ear
+    const fr = "#5a6170", ln = "#d8e6f4", gl = "#ffffff";
+    for (const x0 of [1, 4]) { U(x0, 7, gl); U(x0 + 1, 7, ln); U(x0, 8, ln); U(x0 + 1, 8, ln); U(x0, 9, fr); U(x0 + 1, 9, fr); }
+    U(3, 8, fr); for (let x = -1; x <= 0; x++) U(x, 8, fr);
+  }
+  if (gear.has("beard")) { // a long white beard from the jaw, a moustache above it, tied at the end
+    const rows: [number, number, number][] = [[10, 0, 4], [11, -1, 4], [12, -1, 4], [13, -1, 3], [14, 0, 3], [15, 0, 3], [16, 1, 2], [17, 1, 2], [19, 1, 2]];
+    for (const [y, a, b] of rows) for (let x = a; x <= b; x++) U(x, y, x === a ? whiteD : white);
+    U(1, 18, "#8a6a3a"); U(2, 18, "#8a6a3a"); // the tie
+    U(2, 10, whiteD); U(3, 10, whiteD);
+  }
+  if (gear.has("maskside") || gear.has("hollow")) { // a fragment of a Hollow mask over the near side of the face, a red stripe down it
+    const rows: [number, number, number][] = [[5, 1, 4], [6, 0, 4], [7, 0, 4], [8, 0, 4], [9, 1, 4], [10, 2, 4]];
+    for (const [y, a, b] of rows) for (let x = a; x <= b; x++) U(x, y, x === a ? W2 : W1);
+    for (let y = 5; y <= 10; y++) U(3, y, "#c8102e");
+    U(4, 7, eye); U(4, 8, eye); // the eye looks through
+    U(2, 9, W3);
+  }
+  if (gear.has("jawmask")) { // the jawbone of a Hollow mask over the chin, teeth along its edge
+    const rows: [number, number, number][] = [[10, -1, 5], [11, -1, 5], [12, 0, 4]];
+    for (const [y, a, b] of rows) for (let x = a; x <= b; x++) U(x, y, y === 12 || x === a ? W2 : W1);
+    for (let x = 0; x <= 5; x += 2) U(x, 10, W3);
+    U(5, 9, W1); U(-1, 9, W2);
+  }
 
   // the haori recolours the big arm's sleeve
   if (haori) for (const q of px) if (q[1] >= 15 + down && q[1] <= 17 + down && q[0] <= -3 + lean && q[0] >= -8 + lean && (q[2] === top || q[2] === topD)) q[2] = q[2] === top ? "#f4f1e8" : "#d8d2c0";

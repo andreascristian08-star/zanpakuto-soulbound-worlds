@@ -27,7 +27,7 @@ export function AnimatedSprite({ look, scale = 4, testid }: { look: Look; scale?
   const per = 12, m = SHOW[Math.floor(tick / per) % SHOW.length]!, f = tick % POSE_FRAMES[m];
   return (
     <div className="flex flex-col items-center">
-      <CharSprite look={look} pose={{ mode: m, phase: 0, t: 0, frame: f }} scale={scale} label="Your character" testid={testid} />
+      <CharSprite look={look} pose={{ mode: m, phase: 0, t: 0, frame: f }} scale={scale} crop={[-5, 30]} label="Your character" testid={testid} />
       <span className="text-xs capitalize text-muted-foreground">{m}</span>
     </div>
   );

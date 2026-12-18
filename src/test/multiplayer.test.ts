@@ -51,7 +51,7 @@ function world(opts: { tileLogMax?: number; maxPlayers?: number; seed?: number }
     const frames = Math.round(ms / (1000 / 60));
     for (let i = 0; i < frames; i++) { each?.(i); hub.advance(1000 / 60); for (const c of clients) c.s.frame(); }
   };
-  return { hub, host, guest, run, clients, saves };
+  return { hub, host, guest, run, clients, saves, connect };
 }
 
 const remoteOf = (viewer: Client, of: Client) => viewer.g.others.get(of.s.sid);
@@ -690,5 +690,123 @@ describe("shared storage", () => {
     // and the pack is saved with her character, separately from the host's
     const back = asCharSave(JSON.parse(JSON.stringify(charOf(bea.g))));
     expect(back?.player.pack?.some((c) => c?.[0] === "stone")).toBe(true);
+  });
+});
+
+describe("host migration: the world keeps going when the host leaves", () => {
+  it("a guest stands in when the host leaves: the others follow it, and the world still changes for everyone", async () => {
+    const w = world();
+    const bea = w.guest(1, "Bea"), cal = w.guest(2, "Cal");
+    w.run(1200);
+    await w.host.s.stop();
+    w.run(600);
+    // the guest with the lowest session id runs the world now; the other follows it
+    expect(bea.s.status().standIn).toBe(true);
+    expect(bea.events).toContainEqual({ kind: "lead" });
+    expect(cal.s.status().standIn).toBe(false);
+    expect(cal.events).toContainEqual({ kind: "stand-in", name: "Bea" });
+    expect(cal.s.status().leadName).toBe("Bea");
+    expect(bea.g.readOnly).toBe(false);
+    // the stand-in changes the world: the follower sees it
+    const x = Math.floor((bea.g.p.x + 6) / 16) + 3, y = bea.g.top[x]!;
+    bea.g.set(x, y, 0);
+    w.run(500);
+    expect(cal.g.get(x, y)).toBe(0);
+    // the follower changes the world through the stand-in
+    const x2 = Math.floor((cal.g.p.x + 6) / 16) + 1, y2 = cal.g.top[x2]!, t2 = cal.g.get(x2, y2);
+    w.run(300);
+    expect(cal.g.net).not.toBeNull();
+    cal.g.net!.dig(x2, y2, t2);
+    w.run(600);
+    expect(bea.g.get(x2, y2)).not.toBe(t2);
+    expect(cal.g.get(x2, y2)).toBe(bea.g.get(x2, y2));
+    expect(sameTiles(bea.g, cal.g)).toBe(true);
+  });
+
+  it("when the stand-in leaves too, the next player takes over", async () => {
+    const w = world();
+    const bea = w.guest(1, "Bea"), cal = w.guest(2, "Cal");
+    w.run(1200);
+    await w.host.s.stop();
+    w.run(600);
+    expect(bea.s.status().standIn).toBe(true);
+    await bea.s.stop();
+    w.run(600);
+    expect(cal.s.status().standIn).toBe(true);
+    expect(cal.g.readOnly).toBe(false);
+  });
+
+  it("the owner comes back: the stand-in hands over what changed, and the owner runs the world again", async () => {
+    const w = world();
+    const start = JSON.parse(JSON.stringify(worldOf(w.host.g, w.host.s.seqOfTiles))) as WorldDoc;
+    const bea = w.guest(1, "Bea"), cal = w.guest(2, "Cal");
+    w.run(1200);
+    await w.host.s.stop();
+    w.run(600);
+    // changes while the owner is away
+    const xs: number[] = [];
+    for (let i = 0; i < 5; i++) { const x = Math.floor((bea.g.p.x + 6) / 16) + 2 + i, y = bea.g.top[x]!; bea.g.set(x, y, 0); xs.push(x); }
+    w.run(600);
+    // the owner hosts again, from the world as it was last saved
+    const back = w.connect(new Game(fakeCanvas(), zHost, SEED, start.save), "host", 9, "Alex", start.tileSeq);
+    w.run(2000);
+    expect(bea.s.status().standIn).toBe(false);
+    expect(bea.events).toContainEqual({ kind: "lead-end" });
+    expect(sameTiles(back.g, bea.g)).toBe(true);
+    expect(sameTiles(back.g, cal.g)).toBe(true);
+    expect(back.s.seqOfTiles).toBe(bea.s.seqOfTiles);
+    // and the owner's next change reaches everyone again
+    const x = xs[0]! + 10, y = back.g.top[x]!;
+    back.g.set(x, y, 0);
+    w.run(600);
+    expect(bea.g.get(x, y)).toBe(0);
+    expect(cal.g.get(x, y)).toBe(0);
+  });
+
+  it("a lone guest keeps playing when the host leaves: the world is theirs to change", async () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(1000);
+    await w.host.s.stop();
+    w.run(300);
+    expect(bea.events).toContainEqual({ kind: "host-left" });
+    expect(bea.s.status().standIn).toBe(true);
+    expect(bea.g.readOnly).toBe(false);
+  });
+});
+
+describe("shared animations: everyone sees what everyone does", () => {
+  it("shots, bursts, falling trees and chops made by one player play for the others, and hurt nothing there", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(1000);
+    const hb = w.host.g, bg = bea.g;
+    const foe = hb.mkEnemy("hollow", hb.p.x + 400, hb.p.y - 4);
+    const hp0 = foe.hp;
+    bg.shoot({ x: bg.p.x, y: bg.p.y, vx: 300, vy: 0, dmg: 50, color: "#5ad1ff", shape: "wave", r: 8 });
+    bg.burst(bg.p.x, bg.p.y, 12, "#ffffff", 100, 0.5);
+    bg.playFx([], null); // nothing happens for an empty list
+    w.run(250);
+    expect(hb.projs.some((p) => p.ghost && p.color === "#5ad1ff")).toBe(true);
+    expect(hb.parts.length).toBeGreaterThan(0);
+    w.run(2000);
+    expect(foe.hp).toBe(hp0); // another player's shot is only seen here, it never hurts
+    // a tree falling on the host's screen falls on the guest's too
+    hb.fxOut?.push({ k: "f", kind: "oak", h: 6, x: 310, y: hb.top[310]!, dir: 1, cr: true });
+    w.run(250);
+    expect(bg.felled.some((f) => f.x === 310)).toBe(true);
+  });
+
+  it("attacks, casts, dashes and hurts are played on the other players' screens", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(1000);
+    bea.g.p.swing = bea.g.p.swingDur = 0.3;
+    w.run(120);
+    expect(remoteOf(w.host, bea)?.act?.mode).toBe("attack");
+    bea.g.p.dash = 0.15;
+    w.run(200);
+    expect(remoteOf(w.host, bea)?.act?.mode).toBe("dash");
+    expect(w.host.g.remoteGhosts.length).toBeGreaterThan(0);
   });
 });
