@@ -227,3 +227,52 @@ describe("race crafting", () => {
     expect(g.unlocked.has("edge1")).toBe(false);
   });
 });
+
+describe("trees", () => {
+  const findTree = (g: Game, want?: (k: string) => boolean) => {
+    for (let x = 5; x < WW - 5; x++) for (const t of g.treesIn(x)) if (t.crown && (!want || want(t.kind))) return { x, t };
+    return null;
+  };
+  it("many kinds of tree, each giving its own wood, the same on every visit", () => {
+    const kinds = new Set<string>();
+    for (const seed of [77, 78, 79]) { const g = new Game(fakeCanvas(), z, seed); for (let x = 5; x < WW - 5; x++) for (const t of g.treesIn(x)) kinds.add(t.kind); }
+    for (const k of ["oak", "birch", "bushy", "pine", "snowpine", "dead", "dark"]) expect(kinds).toContain(k);
+    const a = new Game(fakeCanvas(), z, 77), b = new Game(fakeCanvas(), z, 77);
+    const list = (g: Game) => Array.from({ length: WW }, (_, x) => g.treesIn(x).map((t) => t.kind).join()).join("|");
+    expect(list(a)).toBe(list(b));
+  });
+  it("chopping shakes the tree, felling drops its own wood and the tree falls", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    const f = findTree(g, (k) => k === "birch")!;
+    expect(f).toBeTruthy();
+    g.chop(f.x, f.t.base);
+    expect(g.treeShake.has(f.x)).toBe(true);
+    g.breakTile(f.x, f.t.base, g.get(f.x, f.t.base));
+    expect(g.felled).toHaveLength(1);
+    expect(g.felled[0]!.crown).toBe(true);
+    expect(g.drops.filter((d) => d.item === "birch_wood").length).toBe(f.t.h);
+    expect(g.treesIn(f.x).some((t) => t.top === f.t.top)).toBe(false);
+  });
+  it("logs can be placed as blocks, and come back as the same wood", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    g.give("dark_wood", 2);
+    const tx = Math.floor((g.p.x + 6) / 16) + 2, ty = g.top[tx]! - 1;
+    g.sel = g.hotbar.indexOf("dark_wood"); g.zoom = 1;
+    g.mouse = { x: tx * 16 + 8 - g.cam.x, y: ty * 16 + 8 - g.cam.y, down: true };
+    for (let i = 0; i < 3; i++) g.update(1 / 60);
+    expect(g.get(tx, ty)).toBe(62);
+    expect(g.inv.dark_wood).toBe(1);
+    g.mouse.down = false; g.update(1 / 60);
+    g.breakTile(tx, ty, 62);
+    expect(g.drops.some((d) => d.item === "dark_wood")).toBe(true);
+  });
+  it("leaves fall and drift with the wind, and never pile up past their cap", () => {
+    const g = new Game(fakeCanvas(), z, 77);
+    for (let i = 0; i < 200; i++) g.addLeaf(g.p.x, g.p.y - 200, ["#3f9c45"]);
+    expect(g.leaves.length).toBeLessThanOrEqual(90);
+    g.wind = 1;
+    const x0 = g.leaves[0]!.x;
+    for (let i = 0; i < 60; i++) g.updateTrees(1 / 60);
+    expect(g.leaves[0]!.x).toBeGreaterThan(x0);
+  });
+});

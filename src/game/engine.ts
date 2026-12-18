@@ -5,6 +5,7 @@ import { Ambience, type Scene } from "./audio";
 import { FORMS, RACES, RACE_NAME, REVEAL_LEVEL, formById, kindName, legacyCharacter, powerById, traitOf, type Character, type FormDef, type Power, type Race } from "./races";
 import { ARROWS, MAX_LEVEL, skillPointsAt, gainXp, masteryLevel, newRpg, respec, skillBlock, skillById, spend, statsOf, weaponOf, xpNeed, WEAPONS, type Attr, type Rpg, type Stats, type WType, type Weapon } from "./rpg";
 import { Bag, HOTBAR, PACK, cellsFrom, clickCell, quickMove, type Cell } from "./bag";
+import { TREE, bareKind, paintCrown, paintTrunk, type Pix, type TreeKind } from "./trees";
 import { makeTablets, type Tablet, type TabletSlot } from "./tablets";
 import { BOSSES, BOSS_ORDER, KEY_BOSSES, NPCS, REALMS, REALM_ORDER, TABLETS, bossBlockers, bossById, chapterOf, condText, holds, loreById, newStory, npcById, questById, questReady, questsDue, questsActive, questsOffered, reportTo,
   type BossDef, type BossId, type Cond, type NpcDef, type Realm, type SiteKind, type StoryState } from "./story";
@@ -18,13 +19,26 @@ const AIR = 0, DIRT = 1, GRASS = 2, STONE = 3, LOG = 4, LEAF = 5, SHARD = 6, CRY
   BENCH = 24, FURNACE = 25, GLASS = 26, SANDBRICK = 27, SNOWBRICK = 28, ICEBRICK = 29, CLAYBRICK = 30, DEEPBRICK = 31, IRONBLOCK = 32, SHARDBLOCK = 33, CRYSTALBLOCK = 34,
   ROOFTILE = 35, SHOJI = 36, QUARTZBLOCK = 37, PLATFORM = 38, FENCE = 39, DOOR = 40, IRONDOOR = 41, SHOJIDOOR = 42, BED = 43, CAMPFIRE = 44, BOOKSHELF = 45, PAPERLAMP = 46,
   TABLET = 47, GARGANTA = 48, SENKAIMON = 49, MOON = 50, WHITEWALL = 51, RELIC = 52, CHESTBOX = 53, RIFTALTAR = 54,
-  CHEST2 = 55, CHEST3 = 56, CHEST4 = 57, CHEST5 = 58;
+  CHEST2 = 55, CHEST3 = 56, CHEST4 = 57, CHEST5 = 58,
+  // placed logs (solid building blocks) and the planks of each wood
+  LOGB_OAK = 59, LOGB_PINE = 60, LOGB_BIRCH = 61, LOGB_DARK = 62, LOGB_ANCIENT = 63, LOGB_DEAD = 64, LOGB_SAKURA = 65,
+  PLANK_PINE = 66, PLANK_BIRCH = 67, PLANK_DARK = 68, PLANK_ANCIENT = 69, PLANK_SAKURA = 70;
+/** Each wood: its log block, its planks item, colours [bark, cut end, planks]. */
+const WOODS = [
+  ["wood", LOGB_OAK, "planks", "#6f4a2c", "#c79a63", "#a8743f"], ["pine_wood", LOGB_PINE, "pine_planks", "#4a3222", "#d8b07a", "#c08a52"],
+  ["birch_wood", LOGB_BIRCH, "birch_planks", "#dfe3ea", "#e8d6b0", "#e0c896"], ["dark_wood", LOGB_DARK, "dark_planks", "#2e2430", "#7a5a6a", "#4a3448"],
+  ["ancient_wood", LOGB_ANCIENT, "ancient_planks", "#5a4030", "#b89a6a", "#7f6248"], ["dead_wood", LOGB_DEAD, "", "#6e4a32", "#a8885e", ""],
+  ["sakura_wood", LOGB_SAKURA, "sakura_planks", "#5a3036", "#f3c6d8", "#d98aa8"],
+] as const;
+const WOOD_PLANK: Record<string, number> = { pine_planks: PLANK_PINE, birch_planks: PLANK_BIRCH, dark_planks: PLANK_DARK, ancient_planks: PLANK_ANCIENT, sakura_planks: PLANK_SAKURA };
 /** Storage chests by tile, and how many cells each holds. */
 const CHEST_SIZE: Record<number, number> = { [CHESTBOX]: 20, [CHEST2]: 30, [CHEST3]: 40, [CHEST4]: 50, [CHEST5]: 60 };
 const isChest = (t: number) => CHEST_SIZE[t] !== undefined;
+const WOOD_TILES = [LOGB_OAK, LOGB_PINE, LOGB_BIRCH, LOGB_DARK, LOGB_ANCIENT, LOGB_DEAD, LOGB_SAKURA, PLANK_PINE, PLANK_BIRCH, PLANK_DARK, PLANK_ANCIENT, PLANK_SAKURA];
 const SOLID = new Set([DIRT, GRASS, STONE, SHARD, CRYSTAL, SEKKI, PLANK, SAND, SANDSTONE, SNOW, ICE, DARK, BRICK,
   GLASS, SANDBRICK, SNOWBRICK, ICEBRICK, CLAYBRICK, DEEPBRICK, IRONBLOCK, SHARDBLOCK, CRYSTALBLOCK, ROOFTILE, SHOJI, QUARTZBLOCK, DOOR, IRONDOOR, SHOJIDOOR, MOON, WHITEWALL]);
 const DOORS = new Set([DOOR, IRONDOOR, SHOJIDOOR]);
+for (const t of WOOD_TILES) SOLID.add(t);
 type ToolKind = "pick" | "axe" | "shovel";
 /** Which tool suits a block; anything not listed is pickaxe work. */
 const TOOL_CLASS: Record<number, ToolKind> = {};
@@ -49,6 +63,10 @@ function tint(hex: string, f: number) {
 const SHADES: Record<number, string[]> = {};
 for (const k of Object.keys(TILE_COLOR)) { const col = TILE_COLOR[Number(k)] ?? "#f0f"; SHADES[Number(k)] = [tint(col, 0.9), col, tint(col, 1.07)]; }
 HARD[CHESTBOX] = 0.6; TILE_COLOR[CHESTBOX] = "#a8743f"; TOOL_CLASS[CHESTBOX] = "axe";
+for (const [, logT, pk, bark, , plank] of WOODS) {
+  HARD[logT] = 0.55; TILE_COLOR[logT] = bark; TOOL_CLASS[logT] = "axe"; SHADES[logT] = [tint(bark, 0.9), bark, tint(bark, 1.07)];
+  const t = WOOD_PLANK[pk]; if (t !== undefined) { HARD[t] = 0.35; TILE_COLOR[t] = plank; TOOL_CLASS[t] = "axe"; SHADES[t] = [tint(plank, 0.9), plank, tint(plank, 1.07)]; }
+}
 for (const [t, h, c] of [[CHEST2, 0.8, "#7a5230"], [CHEST3, 1.1, "#8a929e"], [CHEST4, 1.3, "#3a6f8f"], [CHEST5, 1.6, "#d9b44a"]] as const) {
   HARD[t] = h; TILE_COLOR[t] = c; TOOL_CLASS[t] = t === CHEST2 ? "axe" : "pick"; SHADES[t] = [tint(c, 0.9), c, tint(c, 1.07)];
 }
@@ -68,10 +86,11 @@ export const ITEMS = ["dirt", "stone", "wood", "planks", "torch", "shrine", "sha
   "claws", "boneclaws", "adjuclaws", "vastoclaws", "kojaku", "ginrei", "heilig", "kingbow", "seele", "knife", "dagger", "fangblade", "ironsword", "reishiblade", "shortbow", "longbow", "arrow",
   "chest", "beacon", "fang", "lure", "respec",
   "frag_menos", "frag_kyoru", "frag_fischer", "frag_living4", "gkey", "altar",
-  "chest2", "chest3", "chest4", "chest5", "essence", "ginto"] as const;
+  "chest2", "chest3", "chest4", "chest5", "essence", "ginto",
+  "pine_wood", "birch_wood", "dark_wood", "ancient_wood", "dead_wood", "sakura_wood", "pine_planks", "birch_planks", "dark_planks", "ancient_planks", "sakura_planks", "ancientbow"] as const;
 export type Item = (typeof ITEMS)[number];
 export const ITEM_NAME: Record<Item, string> = {
-  dirt: "Dirt", stone: "Stone", wood: "Wood", planks: "Planks", torch: "Torch", shrine: "Zanpakuto Shrine",
+  dirt: "Dirt", stone: "Stone", wood: "Oak Wood", planks: "Planks", torch: "Torch", shrine: "Zanpakuto Shrine",
   shard: "Reishi Shard", crystal: "Spirit Crystal", mask: "Hollow Mask Fragment", core: "Menos Core", sekki: "Sekkiseki",
   sand: "White Sand", snow: "Snow", bait: "Hollow Bait", hogyoku: "Hogyoku Fragment",
   lantern: "Reishi Lantern", brick: "Stone Brick", elixir: "Healing Elixir", candy: "Soul Candy",
@@ -90,6 +109,8 @@ export const ITEM_NAME: Record<Item, string> = {
   frag_menos: "Menos Grande Fragment", frag_kyoru: "Kyoru Fragment", frag_fischer: "Grand Fischer Fragment", frag_living4: "Fourth Shadow Fragment", gkey: "Garganta Key", altar: "Rift Altar",
   chest2: "Reinforced Chest", chest3: "Iron Chest", chest4: "Advanced Chest", chest5: "Legendary Chest",
   essence: "Hollow Essence", ginto: "Gintō Tube",
+  pine_wood: "Pine Wood", birch_wood: "Birch Wood", dark_wood: "Dark Wood", ancient_wood: "Ancient Wood", dead_wood: "Dead Wood", sakura_wood: "Sakura Wood",
+  pine_planks: "Pine Planks", birch_planks: "Birch Planks", dark_planks: "Dark Planks", ancient_planks: "Ancient Planks", sakura_planks: "Sakura Planks", ancientbow: "Ancient Bow",
 };
 export const ITEM_COLOR: Record<Item, string> = {
   dirt: "#6b4428", stone: "#6c6f78", wood: "#5a3a22", planks: "#a8743f", torch: "#ffb02b", shrine: "#c8102e",
@@ -111,6 +132,8 @@ export const ITEM_COLOR: Record<Item, string> = {
   frag_menos: "#e8e8e8", frag_kyoru: "#bfe9ff", frag_fischer: "#ff5d8f", frag_living4: "#8d7bd8", gkey: "#a45cff", altar: "#6b4fa0",
   chest2: "#7a5230", chest3: "#8a929e", chest4: "#3a6f8f", chest5: "#d9b44a",
   essence: "#c8102e", ginto: "#9fd8ff",
+  pine_wood: "#4a3222", birch_wood: "#dfe3ea", dark_wood: "#3a2a42", ancient_wood: "#5a4030", dead_wood: "#6e4a32", sakura_wood: "#d98aa8",
+  pine_planks: "#c08a52", birch_planks: "#e0c896", dark_planks: "#4a3448", ancient_planks: "#7f6248", sakura_planks: "#d98aa8", ancientbow: "#7f6248",
 };
 export interface Tool { kind: ToolKind; power: number; tier: number; all?: boolean }
 /** Tools dig their own kind of block `power` times faster than the starting Soul Pick, and other blocks at half speed. */
@@ -136,11 +159,12 @@ const PLACE: Partial<Record<Item, number>> = { dirt: DIRT, stone: STONE, planks:
   shardblock: SHARDBLOCK, crystalblock: CRYSTALBLOCK, rooftile: ROOFTILE, shoji: SHOJI, quartzblock: QUARTZBLOCK, platform: PLATFORM, fence: FENCE, bench: BENCH, furnace: FURNACE,
   bed: BED, campfire: CAMPFIRE, bookshelf: BOOKSHELF, paperlamp: PAPERLAMP, door: DOOR, irondoor: IRONDOOR, shojidoor: SHOJIDOOR, garganta: GARGANTA, senkaimon: SENKAIMON, whitewall: WHITEWALL, chest: CHESTBOX, altar: RIFTALTAR,
   chest2: CHEST2, chest3: CHEST3, chest4: CHEST4, chest5: CHEST5 };
+for (const [w, logT, pk] of WOODS) { PLACE[w] = logT; DROP[logT] = w; TILE_ART[logT] = w; const t = WOOD_PLANK[pk]; if (t !== undefined) { PLACE[pk as Item] = t; DROP[t] = pk as Item; TILE_ART[t] = pk as Item; } }
 
 export type Slot = "sword" | "pick" | Item;
 export const ITEM_DESC: Record<Slot, string> = {
   sword: "Your zanpakuto. Click to slash; three hits make a combo.", pick: "Digs anything at a steady pace. Crafted pickaxes, axes and shovels are faster at their own job.",
-  dirt: "A block you can place.", stone: "A sturdy block you can place.", wood: "Turn it into planks and torches.", planks: "A building block.",
+  dirt: "A block you can place.", stone: "A sturdy block you can place.", wood: "Place it as a log, or turn it into planks and torches.", planks: "A building block.",
   torch: "Place it to light up the dark.", shrine: "Place it, then stand near it to forge abilities.",
   shard: "Blue ore from caves. Used for most abilities.", crystal: "Purple ore from deep below. Used for strong abilities.",
   mask: "Dropped by Hollows.", core: "Dropped by Menos.", sekki: "Almost unbreakable stone.",
@@ -187,6 +211,15 @@ export const ITEM_DESC: Record<Slot, string> = {
   chest5: "Gold and spirit crystal, with a Hogyoku shard set in its lock. Place it and right click it: 60 slots.",
   essence: "What is left when a Hollow devours enough of its kind. The stuff a Hollow evolves from.",
   ginto: "A silver tube of stored reishi. Use it to refill your reiatsu.",
+  pine_wood: "Resinous wood from evergreens. Place it as a log, make pine planks, or torches that burn long.",
+  birch_wood: "Pale, papery wood. Place it as a log, make birch planks, or shoji paper walls.",
+  dark_wood: "Near-black wood from the dark groves. Place it as a log, or make dark planks and sturdy chests.",
+  ancient_wood: "Wood from a tree older than the town. Place it as a log, make ancient planks, or a bow.",
+  dead_wood: "Dry, grey and brittle. Place it as a log, or burn it into charcoal and torches.",
+  sakura_wood: "Pink-hearted cherry wood. Place it as a log, or make sakura planks and Soul Reaper gear.",
+  pine_planks: "A warm golden building block.", birch_planks: "A pale, clean building block.", dark_planks: "A dark, elegant building block.",
+  ancient_planks: "A deep brown building block, heavy with age.", sakura_planks: "A soft pink building block.",
+  ancientbow: "A bow carved from ancient wood. Right click to aim, left click to shoot. Uses arrows.",
 };
 export interface SaveData {
   v: 1 | 2; seed: number; wielder: string; diff: number[]; x: number; y: number; hp: number; rei: number; maxHp: number;
@@ -296,6 +329,27 @@ export interface Recipe {
 export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder)): Recipe[] {
   const all: Recipe[] = [
     { id: "planks", cat: "basics", name: "Planks ×4", desc: "Building material", cost: { wood: 1 }, item: { item: "planks", n: 4 } },
+    // ---- every wood has its own uses
+    { id: "pine_planks", cat: "blocks", name: "Pine Planks ×4", desc: "A warm golden building block", cost: { pine_wood: 1 }, item: { item: "pine_planks", n: 4 } },
+    { id: "birch_planks", cat: "blocks", name: "Birch Planks ×4", desc: "A pale, clean building block", cost: { birch_wood: 1 }, item: { item: "birch_planks", n: 4 } },
+    { id: "dark_planks", cat: "blocks", name: "Dark Planks ×4", desc: "A dark, elegant building block", cost: { dark_wood: 1 }, item: { item: "dark_planks", n: 4 } },
+    { id: "ancient_planks", cat: "blocks", name: "Ancient Planks ×4", desc: "A deep brown block, heavy with age", cost: { ancient_wood: 1 }, item: { item: "ancient_planks", n: 4 } },
+    { id: "sakura_planks", cat: "blocks", name: "Sakura Planks ×4", desc: "A soft pink building block", cost: { sakura_wood: 1 }, item: { item: "sakura_planks", n: 4 } },
+    { id: "planks_pine", cat: "basics", name: "Planks ×3 (pine)", desc: "Plain planks, for recipes that ask for planks", cost: { pine_wood: 1 }, item: { item: "planks", n: 3 } },
+    { id: "planks_birch", cat: "basics", name: "Planks ×3 (birch)", desc: "Plain planks, for recipes that ask for planks", cost: { birch_wood: 1 }, item: { item: "planks", n: 3 } },
+    { id: "planks_dark", cat: "basics", name: "Planks ×3 (dark)", desc: "Plain planks, for recipes that ask for planks", cost: { dark_wood: 1 }, item: { item: "planks", n: 3 } },
+    { id: "planks_ancient", cat: "basics", name: "Planks ×3 (ancient)", desc: "Plain planks, for recipes that ask for planks", cost: { ancient_wood: 1 }, item: { item: "planks", n: 3 } },
+    { id: "planks_sakura", cat: "basics", name: "Planks ×3 (sakura)", desc: "Plain planks, for recipes that ask for planks", cost: { sakura_wood: 1 }, item: { item: "planks", n: 3 } },
+    { id: "pinetorch", cat: "basics", name: "Resin Torch ×6", desc: "Pine resin burns long and bright", cost: { pine_wood: 1 }, item: { item: "torch", n: 6 } },
+    { id: "deadtorch", cat: "basics", name: "Torch ×4 (dead wood)", desc: "Dry dead wood catches at once", cost: { dead_wood: 1 }, item: { item: "torch", n: 4 } },
+    { id: "charcoal", cat: "basics", name: "Charcoal", desc: "Burn dead wood down into coal", cost: { dead_wood: 2 }, station: "furnace", item: { item: "coal", n: 1 } },
+    { id: "birchshoji", cat: "blocks", name: "Shoji Wall ×6 (birch)", desc: "Birch bark makes the best paper", cost: { birch_wood: 1, birch_planks: 1 }, station: "bench", item: { item: "shoji", n: 6 } },
+    { id: "pineplatform", cat: "blocks", name: "Wood Platform ×4 (pine)", desc: "Jump up through it, hold S to drop down", cost: { pine_planks: 1 }, station: "bench", item: { item: "platform", n: 4 } },
+    { id: "darkchest", cat: "furniture", name: "Reinforced Chest (dark wood)", desc: "30 slots. Dark wood needs less iron", cost: { chest: 1, dark_planks: 10, ironbar: 2 }, station: "bench", item: { item: "chest2", n: 1 } },
+    { id: "darkdoor", cat: "furniture", name: "Wooden Door (dark wood)", desc: "Opens for you, keeps Hollows out", cost: { dark_planks: 6 }, station: "bench", item: { item: "door", n: 1 } },
+    { id: "sakurashelf", cat: "furniture", name: "Bookshelf (sakura)", desc: "Makes a room feel lived in", cost: { sakura_planks: 6 }, station: "bench", item: { item: "bookshelf", n: 1 } },
+    { id: "ancientbench", cat: "furniture", name: "Workbench (ancient wood)", desc: "Place it to craft tools, doors and blocks", cost: { ancient_planks: 4 }, item: { item: "bench", n: 1 } },
+    { id: "ancientbow", cat: "weapons", name: "Ancient Bow", desc: "Upgrade of the long bow, strung on ancient wood", cost: { longbow: 1, ancient_wood: 4, crystal: 2 }, station: "bench", item: { item: "ancientbow", n: 1 } },
     { id: "torch", cat: "basics", name: "Torch ×3", desc: "Lights up caves", cost: { wood: 1 }, item: { item: "torch", n: 3 } },
     { id: "brick", cat: "basics", name: "Stone Brick ×4", desc: "A tough, tidy building block", cost: { stone: 2 }, item: { item: "brick", n: 4 } },
     { id: "lantern", cat: "basics", name: "Reishi Lantern ×2", desc: "Much brighter than a torch", cost: { shard: 2, planks: 1 }, item: { item: "lantern", n: 2 } },
@@ -374,7 +428,7 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "arrow3", cat: "arrows", races: ["quincy"], name: "Arrow: Durchbohren", desc: "[Y] to switch arrows. A heavy arrow that passes through everything", cost: { crystal: 12, core: 1 }, station: "shrine", requires: "arrow2", ability: "arrow3" },
     // ---- Soul Reaper gear
     { id: "zanjutsu", cat: "zanpakuto", races: ["reaper"], name: "Zanjutsu Scroll", desc: "Passive: +10% damage with your zanpakuto's swings. The first of the four arts", cost: { shard: 10, planks: 6, mask: 4 }, station: "shrine", requires: "shikai", ability: "zanjutsu" },
-    { id: "badge", cat: "reaper_gear", races: ["reaper"], name: "Lieutenant's Badge", desc: "Passive: +15% maximum reiatsu. Worn on the arm, with the division's flower", cost: { ironbar: 4, crystal: 6, shard: 8 }, station: "shrine", ability: "badge" },
+    { id: "badge", cat: "reaper_gear", races: ["reaper"], name: "Lieutenant's Badge", desc: "Passive: +15% maximum reiatsu. Worn on the arm, with the division's flower", cost: { ironbar: 4, crystal: 6, shard: 8, sakura_wood: 2 }, station: "shrine", ability: "badge" },
     { id: "tenshintai", cat: "bankai", races: ["reaper"], name: "Tenshintai", desc: "Passive: +15% damage while in Bankai. The doll that forces a spirit into the world", cost: { crystal: 18, core: 2, mask: 10 }, station: "shrine", requires: "bankai", ability: "tenshintai" },
     // ---- Hollow gear
     { id: "essence", cat: "res", races: ["hollow"], name: "Hollow Essence", desc: "Devour what is left of other Hollows. The material a Hollow evolves from", cost: { mask: 8, core: 1 }, station: "shrine", item: { item: "essence", n: 1 } },
@@ -473,6 +527,8 @@ interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; 
 interface Proj { struck?: Set<string>; x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
 interface Drop { x: number; y: number; vy: number; item: Item; n: number; wait?: number }
+/** A standing tree: its kind, trunk height, top and lowest trunk block, and whether it still has its crown. */
+interface TreeRef { kind: TreeKind; h: number; top: number; base: number; crown: boolean }
 interface FloatText { x: number; y: number; life: number; text: string; color: string }
 interface Player extends Body { face: number; hp: number; rei: number; inv: number; swing: number; swingDur: number; swingA: number; swingDir: number; swingHit: Set<Enemy>; dash: number; combo: number; comboT: number; jumps: number; anim: number; stam: number; stamT: number; aim: boolean; charge: number }
 
@@ -693,6 +749,7 @@ export class Game {
     if (x < 0 || y < 0 || x >= WW || y >= WH) return;
     this.tiles[y * WW + x] = t;
     this.recalcTop(x);
+    if (this.treeCols.size) for (let k = x - 4; k <= x + 4; k++) this.treeCols.delete(k);
   }
   recalcTop(x: number) { let y = this.skyFloor[x] ?? 0; while (y < WH && !SOLID.has(this.get(x, y))) y++; this.top[x] = y; }
   solid(x: number, y: number) { return SOLID.has(this.get(x, y)); }
@@ -1275,6 +1332,7 @@ export class Game {
             if (this.mine.x !== tx || this.mine.y !== ty) this.mine = { x: tx, y: ty, p: 0 };
             const power = tool.all || tool.kind === (TOOL_CLASS[t] ?? "pick") ? tool.power : 0.5;
             this.mine.p += dt * power * (this.bankai ? 2 : 1) * (this.unlocked.has("pick2") ? 2 : 1) / (HARD[t] ?? 0.5);
+            if ((t === LOG || t === QUARTZ) && (this.cds["chop"] ?? 0) <= 0) { this.cds["chop"] = 0.2; this.chop(tx, ty); }
             if (Math.random() < 0.35) { this.parts.push({ x: tx * TS + 8, y: ty * TS + 8, vx: (Math.random() - 0.5) * 120, vy: -Math.random() * 120, life: 0.3, color: TILE_COLOR[t] ?? "#fff", s: 2, g: 300 }); this.sfx.play("mine"); }
             if (this.mine.p >= 1) {
               if (this.net) { const k = `${tx},${ty}`; this.mine = { x: -1, y: -1, p: 0 }; if (!this.asked.has(k)) { this.asked.add(k); this.net.dig(tx, ty, t); } }
@@ -1392,6 +1450,7 @@ export class Game {
     }
     this.drops = this.drops.filter((d) => d.n > 0);
     for (const pa of this.parts) { pa.x += pa.vx * dt; pa.y += pa.vy * dt; pa.vy += pa.g * dt; pa.life -= dt; }
+    this.updateTrees(dt);
     this.parts = this.parts.filter((x) => x.life > 0);
     if (this.parts.length > 800) this.parts.splice(0, this.parts.length - 800);
     for (const t of this.texts) { t.y -= 34 * dt; t.life -= dt; }
@@ -1418,6 +1477,7 @@ export class Game {
   guest = false;
 
   breakTile(tx: number, ty: number, t: number) {
+    const fell = t === LOG || t === QUARTZ ? this.treeOfTile(tx, ty) : null; // what the tree was, before it comes down
     if (isChest(t)) { // a chest with something in it stays where it is, so nothing is lost or copied
       const key = `${this.realm}:${ty * WW + tx}`, ch = this.chests[key];
       if (ch && ch.cells.some((c) => c && c.n > 0)) { this.mine = { x: -1, y: -1, p: 0 }; if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 2; this.say("Empty the chest before breaking it."); } return; }
@@ -1438,7 +1498,7 @@ export class Game {
       this.say("You opened a lost chest."); this.sfx.play("heal");
       return;
     }
-    const d = DROP[t];
+    const d = t === LOG || t === QUARTZ ? undefined : DROP[t];
     if (d) this.drops.push({ x: px - 4, y: py - 4, vy: 0, item: d, n: 1 });
     const luck = Math.random();
     const extra: Item | null = t === STONE ? (luck < 0.1 ? "coal" : luck < 0.16 ? "iron" : null) : t === DARK ? (luck < 0.14 ? "iron" : luck < 0.24 ? "coal" : null) : (t === DIRT || t === GRASS) && luck < 0.08 ? "clay" : null;
@@ -1450,8 +1510,13 @@ export class Game {
       if (this.get(tx, other) === t) this.set(tx, other, AIR);
     }
     if (t === LOG || t === QUARTZ) { // fell the tree above
-      let yy = ty - 1;
-      while (this.get(tx, yy) === t) { this.set(tx, yy, AIR); this.drops.push({ x: px - 4, y: yy * TS, vy: 0, item: t === QUARTZ ? "quartz" : "wood", n: 1 }); yy--; }
+      const tr = fell ?? { kind: this.kindAt(tx, ty, t, 0, ty), h: 1, top: ty, base: ty, crown: false };
+      const wood = this.woodOf(tr.kind), dir = Math.sign(tx * TS + 8 - (this.p.x + 6)) || 1;
+      let yy = ty - 1, n = 0;
+      while (this.get(tx, yy) === t) { this.set(tx, yy, AIR); n++; yy--; }
+      for (let i = 0; i <= n; i++) this.drops.push({ x: px - 4 + dir * i * 10, y: ty * TS - 4, vy: -120 - i * 10, item: i === 0 ? wood : this.r() < 0.12 && tr.kind === "dead" ? "quartz" : wood, n: 1 });
+      if (n > 0) this.felled.push({ kind: tr.kind, h: n + 1, v: this.variant(tx), x: tx, y: ty + 1, dir, t: 0, crown: tr.crown });
+      this.sfxChop(tr.kind, 0.7);
       for (let y2 = yy - 4; y2 <= ty; y2++) for (let x2 = tx - 3; x2 <= tx + 3; x2++) {
         const q = this.get(x2, y2);
         if (FOLIAGE.has(q) || (t === QUARTZ && q === QUARTZ && x2 !== tx)) { this.set(x2, y2, AIR); if (Math.random() < 0.3) this.burst(x2 * TS + 8, y2 * TS + 8, 2, TILE_COLOR[q] ?? "#fff", 60, 0.8, 2, 120); }
@@ -2859,6 +2924,7 @@ export class Game {
     const y0 = Math.max(0, Math.floor(cy / TS)), y1 = Math.min(WH - 1, Math.ceil((cy + vh) / TS));
     const lights: number[][] = [[ptx, pty, this.bankai ? 10 : 6, this.bankai || this.hollow > 0 ? 0.9 : 0.55]];
     const glowTiles: number[][] = [];
+    this.drawTrees(x0, x1, y0, y1, now);
     // tiles
     for (let y = y0 - 9; y <= y1 + 9; y++) for (let x = x0 - 9; x <= x1 + 9; x++) {
       const t = this.get(x, y);
@@ -2995,6 +3061,7 @@ export class Game {
       c.restore(); c.globalAlpha = 1;
     }
     for (const pa of this.parts) { c.globalAlpha = Math.min(1, pa.life * 2.5); c.fillStyle = pa.color; c.fillRect(pa.x - pa.s / 2, pa.y - pa.s / 2, pa.s, pa.s); }
+    this.drawLeaves();
     c.globalAlpha = 1;
     // enemy bars and binds
     for (const e of this.enemies) {
@@ -3030,6 +3097,169 @@ export class Game {
     if (this.flash > 0) { c.fillStyle = `rgba(255,255,255,${Math.min(0.7, this.flash)})`; c.fillRect(0, 0, W, H); }
   }
 
+  // ---------- trees ----------
+  /** Trees found in each column (cleared when blocks near it change). */
+  treeCols = new Map<number, TreeRef[]>();
+  private treeImgs = new Map<string, { trunk: HTMLCanvasElement; tp: Pix; crown: HTMLCanvasElement | null; cp: Pix | null }>();
+  /** Crowns shaking from an axe: by trunk column. */
+  treeShake = new Map<number, { t: number; dir: number }>();
+  felled: { kind: TreeKind; h: number; v: number; x: number; y: number; dir: number; t: number; crown: boolean }[] = [];
+  leaves: { x: number; y: number; vx: number; vy: number; life: number; max: number; c: string; ph: number }[] = [];
+  /** Wind: -1 (west) to 1 (east), always changing; gusts now and then. */
+  wind = 0.3; windT = 0; gust = 0;
+  variant(x: number) { return (Math.imul(x + 1, 2654435761) ^ this.seed) >>> 0 & 3; }
+  private h01(x: number, k: number) { const n = Math.imul(x * 7919 + k * 104729, 2246822519) ^ Math.imul(this.seed + k, 3266489917); return ((n ^ (n >>> 15)) >>> 0) / 4294967295; }
+  /** What kind of tree stands at column x (trunk tile t, crown tile leaf). The world was generated with three
+   *  kinds of tree; their kinds now come from the place, the leaves and the column, the same on every visit. */
+  kindAt(x: number, y: number, t: number, leaf: number, base: number): TreeKind {
+    if (this.realm === "hueco") return "hueco";
+    if (t === QUARTZ) return "dead"; // the bleached trees of the Living World's dunes
+    if (leaf === PINE) return this.biome(x) === "snow" ? "snowpine" : "pine";
+    if (leaf === SAKURA) return this.realm === "soul" ? "spirit" : "cherry";
+    if (this.realm === "soul") return "spirit";
+    if (this.biome(x) === "snow") return "snowpine";
+    if (this.h01(Math.floor(x / 64), 3) < 0.2) return "dark"; // dark groves, a few dozen blocks wide
+    const u = this.h01(x, 7), tall = base - y + 1;
+    return u < 0.42 ? "oak" : u < 0.62 ? "birch" : u < 0.78 ? "bushy" : u < 0.86 ? "pine" : u < 0.92 ? "dead" : tall >= 8 ? "ancient" : "oak";
+  }
+  woodOf(k: TreeKind): Item { return TREE[k].wood as Item; }
+  /** The tree whose trunk has its lowest block at (x, base), if there is one. */
+  private treeAtBase(x: number, base: number): TreeRef | null {
+    const t = this.get(x, base);
+    if (t !== LOG && t !== QUARTZ) return null;
+    let top = base;
+    while (this.get(x, top - 1) === t) top--;
+    let leaf = 0, side = false;
+    for (let yy = top - 4; yy <= top + 2 && !leaf; yy++) for (let xx = x - 3; xx <= x + 3; xx++) { const q = this.get(xx, yy); if (FOLIAGE.has(q)) { leaf = q; break; } if (q === QUARTZ && xx !== x) side = true; }
+    const kind = this.kindAt(x, top, t, leaf, base);
+    return { kind, h: base - top + 1, top, base, crown: !!leaf || side || (kind === "hueco" && base - top >= 2) };
+  }
+  /** The tree a trunk block belongs to. */
+  treeOfTile(x: number, y: number): TreeRef | null {
+    const t = this.get(x, y);
+    if (t !== LOG && t !== QUARTZ) return null;
+    let base = y;
+    while (this.get(x, base + 1) === t) base++;
+    return this.treeAtBase(x, base);
+  }
+  /** Every tree with its trunk in column x. */
+  treesIn(x: number): TreeRef[] {
+    let list = this.treeCols.get(x);
+    if (list) return list;
+    list = [];
+    for (let y = 1; y < WH - 1; y++) {
+      const t = this.tiles[y * WW + x];
+      if ((t === LOG || t === QUARTZ) && this.get(x, y + 1) !== t && this.solid(x, y + 1)) { const tr = this.treeAtBase(x, y); if (tr) list.push(tr); }
+    }
+    this.treeCols.set(x, list);
+    return list;
+  }
+  /** One swing of an axe into a trunk: the tree shakes, leaves and chips fly. */
+  chop(tx: number, ty: number) {
+    const tr = this.treeOfTile(tx, ty);
+    if (!tr) return;
+    const dir = Math.sign(tx * TS + 8 - (this.p.x + 6)) || 1, info = TREE[tr.kind];
+    this.treeShake.set(tx, { t: 0.35, dir });
+    this.sfxChop(tr.kind, 1);
+    for (let i = 0; i < 5; i++) this.parts.push({ x: tx * TS + 8 - dir * 5, y: ty * TS + 6 + i * 2, vx: -dir * (40 + Math.random() * 90), vy: -60 - Math.random() * 90, life: 0.45, color: info.bark, s: 2, g: 500 });
+    if (tr.crown && info.leaves.length) for (let i = 0; i < 4; i++) this.addLeaf(tx * TS + 8 + (Math.random() - 0.5) * 40, (tr.top - 1) * TS + Math.random() * 30, info.leaves);
+  }
+  sfxChop(k: TreeKind, v: number) {
+    if (this.sfx.muted) return;
+    const f = TREE[k].chop;
+    this.sfx.tone("square", f, f * 0.45, 0.07, 0.035 * v); this.sfx.tone("triangle", f * 2.2, f, 0.04, 0.02 * v);
+  }
+  addLeaf(x: number, y: number, cols: string[]) {
+    if (this.leaves.length >= 90) return; // a cap keeps it cheap
+    const life = 4 + Math.random() * 3;
+    this.leaves.push({ x, y, vx: this.wind * 30, vy: 8 + Math.random() * 10, life, max: life, c: cols[Math.floor(Math.random() * cols.length)] ?? "#3f9c45", ph: Math.random() * 6.28 });
+  }
+  updateTrees(dt: number) {
+    // wind: slow swells, gusts now and then, stronger on the peaks and dunes, calm in Hueco Mundo's dead air
+    this.windT += dt;
+    if (this.gust <= 0 && Math.random() < dt * 0.04) this.gust = 3 + Math.random() * 3;
+    this.gust = Math.max(0, this.gust - dt);
+    const b = this.biome(Math.floor(this.p.x / TS)), place = this.realm === "hueco" ? 0.35 : b === "snow" ? 1.4 : b === "desert" ? 1.1 : this.realm === "soul" ? 0.7 : 0.9;
+    const target = (Math.sin(this.windT * 0.07) * 0.55 + Math.sin(this.windT * 0.23 + 2) * 0.3 + (this.gust > 0 ? Math.sign(Math.sin(this.windT * 0.07) || 1) * 0.8 : 0)) * place;
+    this.wind += (target - this.wind) * Math.min(1, dt * 1.5);
+    for (const [k, s] of this.treeShake) { s.t -= dt; if (s.t <= 0) this.treeShake.delete(k); }
+    for (const f of this.felled) {
+      f.t += dt;
+      if (f.t > 1.05 && f.t - dt <= 1.05) { // it lands: a thud and a burst of leaves
+        this.shake = Math.min(10, this.shake + 3); this.sfxChop(f.kind, 1.4);
+        const info = TREE[f.kind], len = f.h * TS;
+        for (let i = 0; i < 18 && info.leaves.length && f.crown; i++) this.addLeaf(f.x * TS + 8 + f.dir * (len * 0.6 + Math.random() * len * 0.6), f.y * TS - 10 - Math.random() * 20, info.leaves);
+        for (let i = 0; i < 10; i++) this.parts.push({ x: f.x * TS + 8 + f.dir * Math.random() * len, y: f.y * TS - 4, vx: (Math.random() - 0.5) * 120, vy: -Math.random() * 140, life: 0.6, color: info.bark, s: 2, g: 500 });
+      }
+    }
+    this.felled = this.felled.filter((f) => f.t < 1.6);
+    // falling leaves from trees on screen
+    if (this.vw > 0) {
+      const x0 = Math.floor(this.cam.x / TS) - 2, x1 = Math.ceil((this.cam.x + this.vw) / TS) + 2, ytop = this.cam.y / TS - 12, ybot = (this.cam.y + this.vh) / TS + 14;
+      const shedMul = 1 + Math.abs(this.wind) * 2.5;
+      for (let x = Math.max(0, x0); x <= Math.min(WW - 1, x1); x++) for (const tr of this.treesIn(x)) {
+        if (!tr.crown || tr.base < ytop || tr.top > ybot) continue;
+        const info = TREE[tr.kind];
+        if (info.leaves.length && Math.random() < info.shed * shedMul * dt) this.addLeaf(x * TS + 8 + (Math.random() - 0.5) * 50, (tr.top + 1) * TS + Math.random() * tr.h * 6, info.leaves);
+      }
+    }
+    for (const l of this.leaves) {
+      l.ph += dt * 3;
+      l.vx += (this.wind * 45 - l.vx) * dt * 1.2;
+      l.x += (l.vx + Math.sin(l.ph) * 14) * dt; l.y += (l.vy + Math.cos(l.ph * 0.7) * 6) * dt;
+      l.life -= dt;
+      if (this.solid(Math.floor(l.x / TS), Math.floor((l.y + 1) / TS))) { l.vy = 0; l.vx *= 0.9; l.life = Math.min(l.life, 1.2); } // settles, then fades
+    }
+    this.leaves = this.leaves.filter((l) => l.life > 0);
+  }
+  /** A tree's pixel art as images (made once per kind, height and variant). */
+  private treeImg(kind: TreeKind, h: number, v: number) {
+    const key = `${kind}:${h}:${v}`;
+    let im = this.treeImgs.get(key);
+    if (im) return im;
+    const toCanvas = (p: Pix) => {
+      const cv = document.createElement("canvas"); cv.width = p.w; cv.height = p.h;
+      const g = cv.getContext("2d"); if (g) g.putImageData(new ImageData(p.data, p.w, p.h), 0, 0);
+      return cv;
+    };
+    const tp = paintTrunk(kind, h, v), cp = paintCrown(kind, h, v);
+    im = { trunk: toCanvas(tp), tp, crown: toCanvas(cp), cp };
+    this.treeImgs.set(key, im);
+    return im;
+  }
+  drawTrees(x0: number, x1: number, y0: number, y1: number, now: number) {
+    if (typeof document === "undefined") return;
+    const c = this.ctx, t = now;
+    for (let x = Math.max(0, x0 - 5); x <= Math.min(WW - 1, x1 + 5); x++) for (const tr of this.treesIn(x)) {
+      if (tr.base < y0 - 1 || tr.top > y1 + 14) continue;
+      const v = this.variant(x), im = this.treeImg(tr.kind, tr.h, v), bx = x * TS + 8, gy = (tr.base + 1) * TS;
+      c.drawImage(im.trunk, bx - im.tp.ox, gy - im.tp.oy);
+      if (!tr.crown) { c.fillStyle = TREE[tr.kind].bark; c.fillRect(bx - 4, gy - tr.h * TS, 8, 2); continue; } // a stump
+      const sh = this.treeShake.get(x), info = TREE[tr.kind];
+      const sway = info.sway * this.wind * (0.65 + 0.35 * Math.sin(t * 1.6 + x * 0.9)) + (sh ? sh.dir * Math.sin(sh.t * 60) * 3 * (sh.t / 0.35) : 0);
+      if (im.crown && im.cp) c.drawImage(im.crown, Math.round(bx - im.cp.ox + sway), gy - tr.h * TS - im.cp.oy);
+    }
+    // trees on their way down: the whole tree tips over its cut, faster and faster
+    for (const f of this.felled) {
+      const im = this.treeImg(f.kind, f.h, f.v), a = Math.min(Math.PI / 2, (f.t * f.t) * 1.45) * f.dir;
+      c.save(); c.globalAlpha = f.t > 1.05 ? Math.max(0, 1 - (f.t - 1.05) / 0.5) : 1;
+      c.translate(f.x * TS + 8, f.y * TS); c.rotate(a);
+      c.drawImage(im.trunk, -im.tp.ox, -im.tp.oy);
+      if (f.crown && im.crown && im.cp) c.drawImage(im.crown, -im.cp.ox, -f.h * TS - im.cp.oy);
+      c.restore();
+    }
+  }
+  drawLeaves() {
+    const c = this.ctx;
+    for (const l of this.leaves) {
+      c.globalAlpha = Math.min(1, l.life / 1.2, (l.max - l.life) * 4);
+      c.fillStyle = l.c;
+      const flip = Math.sin(l.ph) > 0;
+      c.fillRect(Math.round(l.x), Math.round(l.y), flip ? 2 : 3, flip ? 2 : 1);
+      if (flip) c.fillRect(Math.round(l.x) + 1, Math.round(l.y) - 1, 1, 1);
+    }
+    c.globalAlpha = 1;
+  }
   drawTile(t: number, x: number, y: number, px: number, py: number, h: number, now: number) {
     const c = this.ctx, artItem = TILE_ART[t];
     if (DOORS.has(t)) return this.drawDoor(t, x, y, px, py);
@@ -3098,6 +3328,7 @@ export class Game {
       c.fillStyle = "#8a5a2f"; c.fillRect(px + 2, py + 9, 12, 6); c.fillStyle = "#a8743f"; c.fillRect(px + 2, py + 5, 12, 4);
       c.fillStyle = "#e6be50"; c.fillRect(px + 7, py + 8, 2, 4); c.fillRect(px + 2, py + 8, 12, 1); return;
     }
+    if (t === LOG || t === QUARTZ || FOLIAGE.has(t)) return; // trees are drawn whole, by drawTrees()
     if (t === LOG || t === QUARTZ) {
       const q = t === QUARTZ, inset = q ? 5 : 2, w = TS - inset * 2;
       c.fillStyle = q ? "#cfd3da" : "#5a3a22"; c.fillRect(px + inset, py, w, TS + 0.5);

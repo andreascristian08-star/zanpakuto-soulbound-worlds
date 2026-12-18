@@ -153,6 +153,7 @@ export const WEAPONS: Partial<Record<Slot, Weapon>> = {
   reishiblade: { type: "sword", dmg: 19, speed: 3.9, range: 46, rarity: "rare", perk: "chill", from: "ironsword" },
   shortbow: { type: "bow", dmg: 9, speed: 2.2, range: 520, rarity: "common", ammo: "arrow" },
   longbow: { type: "bow", dmg: 14, speed: 2, range: 680, rarity: "uncommon", ammo: "arrow", from: "shortbow" },
+  ancientbow: { type: "bow", dmg: 20, speed: 2.1, range: 760, rarity: "rare", ammo: "arrow", from: "longbow" },
 };
 export const weaponOf = (s: Slot | null | undefined): Weapon | undefined => (s ? WEAPONS[s] : undefined);
 /** The rarity of a race's own weapon rises with its transformations. */

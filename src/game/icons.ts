@@ -67,6 +67,15 @@ const gem = (c: string) => art(GEM, shade(c), 2);
 const lump = (c: string) => art(LUMP, shade(c), 3);
 
 type Pattern = "plain" | "brick" | "plank" | "metal" | "gem" | "tile" | "paper" | "pillar" | "bark" | "glass" | "smooth";
+/** A log seen from the side: bark with grooves, the cut end showing its rings on top. */
+function logIcon(bark: string, end: string, mark?: string): Rect[] {
+  const d = tint(bark, 0.7), l = tint(bark, 1.2), out: Rect[] = [[0, 0, 16, 16, bark]];
+  const R = (x: number, y: number, w: number, h: number, c: string) => out.push([x, y, w, h, c]);
+  R(0, 0, 16, 3, end); R(2, 0, 12, 1, tint(end, 1.12)); R(6, 1, 4, 1, tint(end, 0.85)); R(0, 3, 16, 1, d);
+  for (const [x, y, h] of [[2, 5, 5], [6, 4, 8], [10, 7, 6], [13, 4, 4], [4, 12, 3]] as const) R(x, y, 1, h, mark ?? d);
+  R(8, 5, 1, 3, l); R(0, 4, 1, 12, l); R(15, 4, 1, 12, d);
+  return out;
+}
 function block(col: string, p: Pattern): Rect[] {
   const d = tint(col, 0.7), l = tint(col, 1.18), out: Rect[] = [[0, 0, 16, 16, col]];
   const R = (x: number, y: number, w: number, h: number, c: string) => out.push([x, y, w, h, c]);
@@ -148,7 +157,11 @@ const BUILD: Record<IconId, () => Rect[]> = {
   shovel_stone: tool(SHOVEL, HEAD.stone), shovel_iron: tool(SHOVEL, HEAD.iron), shovel_reishi: tool(SHOVEL, HEAD.reishi),
   claws: claw("#f0ece0"), boneclaws: claw("#d9cfae"), adjuclaws: claw("#b9bccc"), vastoclaws: claw("#ff4b5c"),
   kojaku: bow("#5fb8ff", "#bfe9ff"), ginrei: bow("#c3d9ea", "#dff6ff"), heilig: bow("#f2fbff", "#8fd8ff"), kingbow: bow("#ffd23c", "#fff2b0"),
-  shortbow: bow("#a8743f", "#c9b48a"), longbow: bow("#7d5129", "#c9b48a"),
+  shortbow: bow("#a8743f", "#c9b48a"), longbow: bow("#7d5129", "#c9b48a"), ancientbow: bow("#5a4030", "#b8d86a"),
+  pine_wood: () => logIcon("#4a3222", "#d8b07a"), birch_wood: () => logIcon("#dfe3ea", "#e8d6b0", "#2a2a30"), dark_wood: () => logIcon("#2e2430", "#7a5a6a"),
+  ancient_wood: () => logIcon("#5a4030", "#b89a6a", "#8fb04a"), dead_wood: () => logIcon("#6e4a32", "#a8885e"), sakura_wood: () => logIcon("#5a3036", "#f3c6d8"),
+  pine_planks: () => block("#c08a52", "plank"), birch_planks: () => block("#e0c896", "plank"), dark_planks: () => block("#4a3448", "plank"),
+  ancient_planks: () => block("#7f6248", "plank"), sakura_planks: () => block("#d98aa8", "plank"),
   seele: blade("#8fd8ff", BLADE, "#e8e8ee"), ironsword: blade("#c3c9d4"), reishiblade: blade("#5fd4ff"),
   knife: blade("#c3c9d4", KNIFE), dagger: blade("#5fd4ff", KNIFE), fangblade: blade("#f5f5f5", KNIFE, "#ff4b5c"), fang: blade("#f5f5f5", KNIFE, "#8a8a94"),
   arrow: () => art([
@@ -180,7 +193,7 @@ const BUILD: Record<IconId, () => Rect[]> = {
     "......oo........", ".....oSSo.......", ".....oLSo.......", ".....oLSo.......", ".....oLSo.......", ".....oLSo.......", ".....oLSo.......", ".....oLSo.......", ".....oBBo.......", ".....oBBo.......", "......oo........",
   ], { S: "#c3c9d4", L: "#e6fbff", B: "#5fd4ff" }, 2),
   beacon: () => [...gem("#ff7ad9"), [7, 14, 2, 2, "#3a1010"]], lure: () => lump("#ff5d8f"), respec: () => gem("#9fe8ff"),
-  dirt: () => block("#6b4428", "plain"), stone: () => block("#6c6f78", "plain"), wood: () => block("#6f4a2c", "bark"), planks: () => block("#a8743f", "plank"),
+  dirt: () => block("#6b4428", "plain"), stone: () => block("#6c6f78", "plain"), wood: () => logIcon("#6f4a2c", "#c79a63"), planks: () => block("#a8743f", "plank"),
   sand: () => block("#e6e2d6", "smooth"), snow: () => block("#eef4fa", "smooth"), sekki: () => block("#24222c", "metal"), brick: () => block("#8b8f9a", "brick"),
   sandstone: () => block("#b3ac9b", "plain"), ice: () => block("#9fd3ee", "smooth"), deepstone: () => block("#2c2838", "plain"),
   glass: () => block("#bfe9f5", "glass"), sandbrick: () => block("#d8cfae", "brick"), snowbrick: () => block("#e6eef6", "brick"), icebrick: () => block("#9fd3ee", "brick"),
