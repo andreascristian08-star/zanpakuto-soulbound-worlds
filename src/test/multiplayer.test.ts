@@ -629,3 +629,36 @@ describe("multiplayer: shared combat and world changes", () => {
     expect(bea.g.net).toBeNull();
   });
 });
+
+describe("the endless world", () => {
+  it("land goes on past both edges, joins the map without a cliff, and is the same for every player", () => {
+    const a = new Game(fakeCanvas(), zHost, SEED), b = new Game(fakeCanvas(), zGuest, SEED);
+    for (const x of [-1, -5000, WW, WW + 4000]) expect(a.topAt(x)).toBeGreaterThan(20);
+    expect(Math.abs(a.topAt(WW)! - a.topAt(WW - 1)!)).toBeLessThanOrEqual(3);
+    expect(Math.abs(a.topAt(-1)! - a.topAt(0)!)).toBeLessThanOrEqual(3);
+    for (const x of [-3000, -70, WW + 10, WW + 2000]) for (let y = 0; y < 260; y += 7) expect(a.get(x, y)).toBe(b.get(x, y));
+    // the player can walk out there
+    a.p.x = (WW + 300) * 16; a.p.y = (a.topAt(WW + 300)! - 2) * 16;
+    for (let i = 0; i < 60; i++) a.update(1 / 60);
+    expect(a.p.y).toBeLessThan(a.topAt(WW + 300)! * 16 + 2);
+  });
+  it("blocks changed out there are kept: when the chunk is dropped from memory, and in the save", () => {
+    const g = new Game(fakeCanvas(), zHost, SEED);
+    const x = -777, y = g.topAt(x)! - 1;
+    g.set(x, y, 23); g.set(x + 1, g.topAt(x + 1)!, 0);
+    g.p.x = 400 * 16; g.clock = 999; g.unloadChunks();
+    expect(g.chunks.size).toBe(0);
+    expect(g.get(x, y)).toBe(23);
+    const h = new Game(fakeCanvas(), zHost, SEED, JSON.parse(JSON.stringify(g.serialize())));
+    expect(h.get(x, y)).toBe(23);
+  });
+  it("in a shared world, the host's changes past the edge reach the guest", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const x = WW + 123, y = w.host.g.topAt(x)!;
+    w.host.g.set(x, y, 0);
+    w.run(600);
+    expect(bea.g.get(x, y)).toBe(0);
+  });
+});

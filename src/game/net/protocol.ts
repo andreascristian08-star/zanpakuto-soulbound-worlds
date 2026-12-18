@@ -50,7 +50,8 @@ export const HazSchema = z.object({ x: big, gy: big, warn: num(-10, 30), fire: n
 export const StateSchema = z.object({
   k: z.literal("st"), v: z.literal(PROTOCOL), from: id, seq: z.number().int().min(0), t: num(0, 1e15),
   name, role: z.enum(["host", "guest"]), realm,
-  x: num(-TS * 4, WW * TS + TS * 4), y: num(-TS * 40, WH * TS + TS * 4), vx: num(-5000, 5000), vy: num(-5000, 5000),
+  // x: the land goes on past the map's edges
+  x: num(-TS * 2_000_000, TS * 2_000_000), y: num(-TS * 40, WH * TS + TS * 4), vx: num(-5000, 5000), vy: num(-5000, 5000),
   face: z.union([z.literal(1), z.literal(-1)]), ground: z.boolean(), moving: z.boolean(),
   /** 0 when not swinging, otherwise how far through the swing (0..1). */
   swing: num(0, 1), held: z.string().max(24).nullable(), form: z.string().max(16), mask: z.boolean(),
@@ -72,8 +73,8 @@ export type StateMsg = z.infer<typeof StateSchema>;
 /** Block changes made in the host's world, numbered so a guest can tell which it already has. */
 export const TilesSchema = z.object({
   k: z.literal("tiles"), v: z.literal(PROTOCOL), from: id, realm,
-  first: z.number().int().min(1), list: z.array(z.number().int().min(0)).max(TILE_BATCH_MAX * 3),
-}).refine((m) => m.list.length % 3 === 0 && m.list.every((n, i) => (i % 3 === 0 ? n < WW : i % 3 === 1 ? n < WH : n < 256)), "bad tile list");
+  first: z.number().int().min(1), list: z.array(z.number().int()).max(TILE_BATCH_MAX * 3),
+}).refine((m) => m.list.length % 3 === 0 && m.list.every((n, i) => (i % 3 === 0 ? Math.abs(n) < 2_000_000 : i % 3 === 1 ? n >= 0 && n < WH : n >= 0 && n < 256)), "bad tile list"); // x runs past the map's edges
 export type TilesMsg = z.infer<typeof TilesSchema>;
 
 /** A guest arrives (or comes back) and says which block change it last has. */
@@ -101,7 +102,7 @@ export const KillSchema = z.object({
 /** A guest asks the host to change the world. `rid` numbers the ask, so a repeat is answered, not done twice. */
 export const ReqSchema = z.object({
   k: z.literal("req"), v: z.literal(PROTOCOL), from: id, rid: int.min(1), op: z.enum(["dig", "place", "open", "put", "take", "name", "summon"]),
-  x: int.min(0).max(100000).optional(), y: int.min(0).max(100000).optional(), t: int.min(0).max(255).optional(), item: z.string().max(24).optional(), n: int.min(1).max(9999).optional(),
+  x: int.min(-2_000_000).max(2_000_000).optional(), y: int.min(0).max(100000).optional(), t: int.min(0).max(255).optional(), item: z.string().max(24).optional(), n: int.min(1).max(9999).optional(),
   key: z.string().max(32).optional(), name: z.string().max(24).optional(), boss: z.enum(BOSS_IDS).optional(), at: z.object({ x: big, y: big }).nullable().optional(),
   /** Chests: the slot the items go into or come from. */
   cell: int.min(0).max(99).optional(),

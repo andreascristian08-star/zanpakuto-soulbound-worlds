@@ -7,6 +7,7 @@ import { FORMS, RACES, RACE_NAME, REVEAL_LEVEL, formById, kindName, legacyCharac
 import { ARROWS, MAX_LEVEL, skillPointsAt, gainXp, masteryLevel, newRpg, respec, skillBlock, skillById, spend, statsOf, weaponOf, xpNeed, WEAPONS, type Attr, type Rpg, type Stats, type WType, type Weapon } from "./rpg";
 import { Bag, HOTBAR, PACK, cellsFrom, clickCell, quickMove, type Cell } from "./bag";
 import { hollowFrame, FRAMES as HOLLOW_FRAMES, type HollowAnim, type HollowLook } from "./hollows";
+import { CW, chunkIndex, makeChunk, outerBiome, type Chunk } from "./chunks";
 import { TREE, bareKind, paintCrown, paintTrunk, type Pix, type TreeKind } from "./trees";
 import { makeTablets, type Tablet, type TabletSlot } from "./tablets";
 import { BOSSES, BOSS_ORDER, KEY_BOSSES, NPCS, REALMS, REALM_ORDER, TABLETS, bossBlockers, bossById, chapterOf, condText, holds, loreById, newStory, npcById, questById, questReady, questsDue, questsActive, questsOffered, reportTo,
@@ -238,6 +239,8 @@ export interface SaveData {
   /** Every carved tablet written for this world, by its place. Saved so a tablet never changes or repeats. */
   tablets?: Record<string, Tablet>;
   chests?: Record<string, Chest>; rpg?: Rpg; char?: Character; stam?: number; arrow?: number;
+  /** Changes to the land past the map's edges: by realm and chunk, [index, tile, ...] against the generated chunk. */
+  chunks?: Partial<Record<Realm, Record<string, number[]>>>;
   /** Which version of world shaping made this world (missing: before caves were reshaped). Never changes for a world. */
   gen?: number;
   /** The player already knows their power's name (always true for worlds older than races). */
@@ -774,6 +777,7 @@ export class Game {
     this.sites.living = this.plan("living");
     this.stamp("living", !this.legacy);
     this.orig = this.tiles.slice();
+    this.endless = true;
     const sr = rng(seed + 7);
     for (let i = 0; i < 110; i++) this.stars.push([sr(), sr() * 0.7, sr() < 0.15 ? 2 : 1, sr() * 6]);
     this.look = look ?? defaultLook(z.wielder);
@@ -789,24 +793,104 @@ export class Game {
     this.inscribe();
     this.npcs = this.people();
   }
-  biome(tx: number) { return biomeOf(this.realm, tx); }
+  biome(tx: number) { return tx >= 0 && tx < WW ? biomeOf(this.realm, tx) : outerBiome(this.seed, this.realm, tx, WW); }
 
   destroy() { void this.sfx.ac?.close().catch(() => undefined); }
   say(s: string) { this.log.unshift(s); if (this.log.length > 5) this.log.pop(); }
   maxRei() { return Math.round((this.st.rei + 100 + (this.unlocked.has("bankai") ? 50 : 0) + (this.unlocked.has("final") ? 50 : 0)) * (this.unlocked.has("badge") || this.unlocked.has("cross") ? 1.15 : 1)); }
 
-  get(x: number, y: number) { if (x < 0 || y < 0 || x >= WW || y >= WH) return SEKKI; return this.tiles[y * WW + x] ?? AIR; }
+  get(x: number, y: number) {
+    if (y < 0 || y >= WH) return SEKKI;
+    if (x < 0 || x >= WW) { if (!this.endless) return SEKKI; const c = this.chunkAt(x); return c.tiles[y * CW + (x - c.x0)] ?? AIR; }
+    return this.tiles[y * WW + x] ?? AIR;
+  }
+  // ---------- the endless world: land past the map's edges, in chunks (chunks.ts) ----------
+  /** On once the original map is built: from then on, the land goes on past its edges. */
+  endless = false;
+  chunks = new Map<string, Chunk>();
+  /** Changes to chunks not in memory (or from the save), by realm and chunk: [index, tile, ...] against the generated chunk. */
+  chunkDiffs: Partial<Record<Realm, Record<string, number[]>>> = {};
+  inCore(x: number) { return x >= 0 && x < WW; }
+  /** The chunk holding column x of this realm (made, with its saved changes, on first need). */
+  private hot: [Chunk | null, Chunk | null] = [null, null];
+  private hotRealm: Realm = "living";
+  chunkAt(x: number, realm: Realm = this.realm): Chunk {
+    // the two chunks used last (west and east of the map) answer at once: get() is called thousands of times a frame
+    if (realm === this.hotRealm) { const h = this.hot[x < 0 ? 0 : 1]; if (h && x >= h.x0 && x < h.x0 + CW) { h.used = this.clock; return h; } }
+    const c = this.chunkFor(x, realm);
+    if (realm !== this.hotRealm) { this.hot = [null, null]; this.hotRealm = realm; }
+    this.hot[x < 0 ? 0 : 1] = c;
+    return c;
+  }
+  private chunkFor(x: number, realm: Realm): Chunk {
+    const ci = chunkIndex(x, WW), key = `${realm}:${ci}`;
+    let c = this.chunks.get(key);
+    if (!c) {
+      const edge = (side: -1 | 1) => { const m = realm === this.realm ? this.top : this.maps[realm]?.top; return (m?.[side < 0 ? 0 : WW - 1] ?? 66); };
+      c = makeChunk(this.seed, realm, ci, WW, WH, edge);
+      const d = this.chunkDiffs[realm]?.[ci];
+      if (d) { for (let i = 0; i + 1 < d.length; i += 2) c.tiles[d[i] ?? 0] = d[i + 1] ?? 0; for (let lx = 0; lx < CW; lx++) this.chunkTop(c, lx); }
+      this.chunks.set(key, c);
+    }
+    c.used = this.clock;
+    return c;
+  }
+  private chunkTop(c: Chunk, lx: number) { let y = 0; while (y < WH && !SOLID.has(c.tiles[y * CW + lx] ?? AIR)) y++; c.top[lx] = y; }
+  /** The surface row of column x (the first solid block from the top). */
+  topAt(x: number): number | undefined {
+    if (x >= 0 && x < WW) return this.top[x];
+    if (!this.endless || !Number.isFinite(x)) return undefined;
+    const c = this.chunkAt(x); return c.top[x - c.x0];
+  }
+  wallAt(x: number, y: number) { if (y < 0 || y >= WH) return 0; if (x >= 0 && x < WW) return this.walls[y * WW + x] ?? 0; if (!this.endless) return 0; const c = this.chunkAt(x); return c.walls[y * CW + (x - c.x0)] ?? 0; }
+  /** A key for one block (chests, tablets): the map's own blocks by index, blocks past its edges by x,y. */
+  tkey(x: number, y: number, realm: Realm = this.realm) { return this.inCore(x) ? `${realm}:${y * WW + x}` : `${realm}:${x},${y}`; }
+  /** Seconds since the game started (chunks remember when they were last needed). */
+  clock = 0;
+  /** Every chunk change, loaded or not, for a save. */
+  chunkSave(): Partial<Record<Realm, Record<string, number[]>>> {
+    for (const [key, c] of this.chunks) this.keepChunk(key.split(":")[0] as Realm, c);
+    return JSON.parse(JSON.stringify(this.chunkDiffs)) as Partial<Record<Realm, Record<string, number[]>>>;
+  }
+  /** Drop chunks nobody is near, keeping their changes. */
+  unloadChunks() {
+    const near = [this.p, ...[...this.others.values()].filter((o) => o.realm === this.realm)].map((o) => Math.floor(o.x / TS));
+    for (const [key, c] of this.chunks) {
+      const [realm] = key.split(":");
+      if (realm === this.realm && near.some((x) => Math.abs(x - (c.x0 + CW / 2)) < CW * 6)) continue;
+      if (this.clock - c.used < 20) continue;
+      this.keepChunk(realm as Realm, c);
+      this.chunks.delete(key);
+      if (this.hot[0] === c) this.hot[0] = null;
+      if (this.hot[1] === c) this.hot[1] = null;
+    }
+  }
+  private keepChunk(realm: Realm, c: Chunk) {
+    const d: number[] = [];
+    for (let i = 0; i < c.tiles.length; i++) if (c.tiles[i] !== c.orig[i]) d.push(i, c.tiles[i] ?? 0);
+    const all = (this.chunkDiffs[realm] ??= {});
+    if (d.length) all[c.ci] = d; else delete all[c.ci];
+  }
   get hpMax() { return Math.round((this.maxHp + this.st.hp) * (this.unlocked.has("bonemask") ? 1.1 : 1)); }
   /** Called for every block change, so a shared world can pass it on. */
   onSet: ((x: number, y: number, t: number) => void) | null = null;
   set(x: number, y: number, t: number) {
-    if (this.onSet && x >= 0 && y >= 0 && x < WW && y < WH && this.tiles[y * WW + x] !== t) this.onSet(x, y, t);
-    if (x < 0 || y < 0 || x >= WW || y >= WH) return;
+    if (y < 0 || y >= WH) return;
+    if (x < 0 || x >= WW) { // past the map's edges
+      if (!this.endless) return;
+      const c = this.chunkAt(x), i = y * CW + (x - c.x0);
+      if (c.tiles[i] === t) return;
+      this.onSet?.(x, y, t);
+      c.tiles[i] = t; this.chunkTop(c, x - c.x0);
+      if (this.treeCols.size) for (let k = x - 4; k <= x + 4; k++) this.treeCols.delete(k);
+      return;
+    }
+    if (this.onSet && this.tiles[y * WW + x] !== t) this.onSet(x, y, t);
     this.tiles[y * WW + x] = t;
     this.recalcTop(x);
     if (this.treeCols.size) for (let k = x - 4; k <= x + 4; k++) this.treeCols.delete(k);
   }
-  recalcTop(x: number) { let y = this.skyFloor[x] ?? 0; while (y < WH && !SOLID.has(this.get(x, y))) y++; this.top[x] = y; }
+  recalcTop(x: number) { if (x < 0 || x >= WW) { if (this.endless) { const c = this.chunkAt(x); this.chunkTop(c, x - c.x0); } return; } let y = this.skyFloor[x] ?? 0; while (y < WH && !SOLID.has(this.get(x, y))) y++; this.top[x] = y; }
   solid(x: number, y: number) { return SOLID.has(this.get(x, y)); }
 
   generate() {
@@ -886,7 +970,7 @@ export class Game {
     let last = -10;
     const sx = Math.floor(WW / 2);
     for (let x = 3; x < WW - 3; x++) {
-      const y = this.top[x] ?? 0, g = this.get(x, y), b = this.biome(x);
+      const y = this.topAt(x) ?? 0, g = this.get(x, y), b = this.biome(x);
       if ((g !== GRASS && g !== SAND && g !== SNOW) || x - last < 5 || Math.abs(x - sx) < 3 || r() > (b === "desert" ? 0.07 : 0.18)) continue;
       last = x;
       const put = (xx: number, yy: number, t: number) => { if (this.get(xx, yy) === AIR) this.tiles[yy * WW + xx] = t; };
@@ -906,7 +990,7 @@ export class Game {
         for (let yy = -3; yy <= 3; yy++) for (let xx = -3; xx <= 3; xx++) if (xx * xx + yy * yy <= rad * rad) put(x + xx, cy + yy, leaf);
       }
     }
-    this.spawn = { x: sx * TS + 2, y: ((this.top[sx] ?? 60) - 3) * TS };
+    this.spawn = { x: sx * TS + 2, y: ((this.topAt(sx) ?? 60) - 3) * TS };
   }
 
   // ---------- physics ----------
@@ -1157,7 +1241,7 @@ export class Game {
     if (this.readOnly) return;
     const cx = Math.floor(x / TS), cy = Math.floor(y / TS);
     for (let ty = cy - 2; ty <= cy + 2; ty++) for (let tx = cx - 2; tx <= cx + 2; tx++) {
-      if (Math.hypot(tx - cx, ty - cy) > 2.3 || tx < 0 || ty < 0 || tx >= WW || ty >= WH - 2) continue;
+      if (Math.hypot(tx - cx, ty - cy) > 2.3 || ty < 0 || ty >= WH - 2) continue;
       const t = this.get(tx, ty);
       if (t !== AIR && t !== SEKKI && t !== SHRINE && t !== HEART && t !== CHEST && t !== TABLET && t !== GARGANTA && t !== SENKAIMON && t !== RELIC && t !== CHESTBOX) this.breakTile(tx, ty, t);
     }
@@ -1419,7 +1503,7 @@ export class Game {
           const t = this.get(tx, ty);
           if (t === SEKKI && tool.tier < 3) {
             if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 4; this.say("Sekkiseki only yields to a Reishi Pickaxe or better."); }
-          } else if (t !== AIR && t !== TABLET && tx >= 0 && ty >= 0 && tx < WW && ty < WH - 2) {
+          } else if (t !== AIR && t !== TABLET && ty >= 0 && ty < WH - 2) {
             if (this.mine.x !== tx || this.mine.y !== ty) this.mine = { x: tx, y: ty, p: 0 };
             const power = tool.all || tool.kind === (TOOL_CLASS[t] ?? "pick") ? tool.power : 0.5;
             this.mine.p += dt * power * (this.bankai ? 2 : 1) * (this.unlocked.has("pick2") ? 2 : 1) / (HARD[t] ?? 0.5);
@@ -1434,7 +1518,7 @@ export class Game {
           const item = slot, tile = PLACE[item], cur = this.get(tx, ty);
           const door = tile !== undefined && DOORS.has(tile), above = this.get(tx, ty - 1);
           if (tile !== undefined && this.inv[item] > 0 && (cur === AIR || FOLIAGE.has(cur)) && (!door || above === AIR || FOLIAGE.has(above))) {
-            const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => this.get(tx + dx, ty + dy) !== AIR) || (this.walls[ty * WW + tx] ?? 0) > 0;
+            const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => this.get(tx + dx, ty + dy) !== AIR) || this.wallAt(tx, ty) > 0;
             const over = (b: Body) => tx * TS < b.x + b.w && tx * TS + TS > b.x && ty * TS < b.y + b.h && ty * TS + TS > b.y;
             if (near && !(SOLID.has(tile) && ((!door && over(p)) || this.enemies.some(over))) && this.net) {
               const k = `${tx},${ty}`;
@@ -1522,7 +1606,7 @@ export class Game {
     if (this.spawnT <= 0) {
       this.spawnT = 1;
       const crowd = this.everyone(), anchor = crowd[Math.floor(this.r() * crowd.length)] ?? p;
-      const ptx = Math.floor(anchor.x / TS), depth = Math.floor(anchor.y / TS) - (this.top[ptx] ?? 60);
+      const ptx = Math.floor(anchor.x / TS), depth = Math.floor(anchor.y / TS) - (this.topAt(ptx) ?? 60);
       const under = depth > 12, night = this.isNight(), desert = this.biome(ptx) === "desert";
       const boss = this.enemies.some(isBoss);
       const safe = !under && !!this.safe && ptx > this.safe[0] && ptx < this.safe[1];
@@ -1543,6 +1627,8 @@ export class Game {
     this.drops = this.drops.filter((d) => d.n > 0);
     for (const pa of this.parts) { pa.x += pa.vx * dt; pa.y += pa.vy * dt; pa.vy += pa.g * dt; pa.life -= dt; }
     this.updateTrees(dt);
+    this.clock += dt;
+    if (this.endless && Math.floor(this.clock / 3) !== Math.floor((this.clock - dt) / 3)) this.unloadChunks();
     for (const d of this.deathFx) {
       d.t += dt;
       if (Math.random() < dt * (d.look === "grande" ? 90 : 30)) { const h = d.look === "grande" ? 440 : 30; this.parts.push({ x: d.x + (Math.random() - 0.5) * (d.look === "grande" ? 110 : 26), y: d.y - Math.random() * h, vx: (Math.random() - 0.5) * 40, vy: -40 - Math.random() * 60, life: 0.8, color: Math.random() < 0.5 ? "#a45cff" : "#e8d8ff", s: 2, g: -20 }); }
@@ -1555,13 +1641,13 @@ export class Game {
 
     // ambient weather
     const ptx = Math.floor(p.x / TS);
-    if (Math.floor(p.y / TS) - (this.top[ptx] ?? 60) < 10 && Math.random() < dt * 14) {
+    if (Math.floor(p.y / TS) - (this.topAt(ptx) ?? 60) < 10 && Math.random() < dt * 14) {
       const b = this.biome(ptx), x = this.cam.x + Math.random() * (this.vw + 200);
       if (b === "snow") this.parts.push({ x, y: this.cam.y - 4, vx: -25 - Math.random() * 20, vy: 45 + Math.random() * 25, life: 9, color: "#ffffff", s: 2, g: 0 });
       else if (b === "desert") this.parts.push({ x, y: this.cam.y + Math.random() * this.vh, vx: 30 + Math.random() * 30, vy: -6, life: 4, color: "rgba(230,230,245,0.55)", s: 1.5, g: 0 });
       else if (Math.random() < 0.5) this.parts.push({ x, y: this.cam.y - 4, vx: -30 - Math.random() * 25, vy: 28 + Math.random() * 16, life: 10, color: "#f7b4d2", s: 2, g: 0 });
     }
-    const dep = Math.floor(p.y / TS) - (this.top[ptx] ?? 60);
+    const dep = Math.floor(p.y / TS) - (this.topAt(ptx) ?? 60);
     if (dep < 10 && this.isNight() && this.biome(ptx) === "forest" && Math.random() < dt * 5) this.parts.push({ x: this.cam.x + Math.random() * this.vw, y: this.cam.y + this.vh * (0.3 + Math.random() * 0.6), vx: (Math.random() - 0.5) * 24, vy: (Math.random() - 0.5) * 16, life: 3, color: "#d8ff7a", s: 2, g: 0 });
     if (dep > 14 && Math.random() < dt * 6) this.parts.push({ x: p.x + (Math.random() - 0.5) * 500, y: p.y + (Math.random() - 0.5) * 320, vx: 0, vy: -8 - Math.random() * 10, life: 3, color: "rgba(140,220,255,0.5)", s: 1.5, g: 0 });
     this.storyT -= dt;
@@ -1576,7 +1662,7 @@ export class Game {
   breakTile(tx: number, ty: number, t: number) {
     const fell = t === LOG || t === QUARTZ ? this.treeOfTile(tx, ty) : null; // what the tree was, before it comes down
     if (isChest(t)) { // a chest with something in it stays where it is, so nothing is lost or copied
-      const key = `${this.realm}:${ty * WW + tx}`, ch = this.chests[key];
+      const key = this.tkey(tx, ty), ch = this.chests[key];
       if (ch && ch.cells.some((c) => c && c.n > 0)) { this.mine = { x: -1, y: -1, p: 0 }; if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 2; this.say("Empty the chest before breaking it."); } return; }
       delete this.chests[key];
     }
@@ -1692,7 +1778,7 @@ export class Game {
         e.st -= dt;
         const ctx0 = Math.floor((e.x + e.w / 2) / TS);
         let gy = WH;
-        for (let i = -2; i <= 2; i++) gy = Math.min(gy, this.top[ctx0 + i] ?? WH);
+        for (let i = -2; i <= 2; i++) gy = Math.min(gy, this.topAt(ctx0 + i) ?? WH);
         e.y += (gy * TS - e.h - e.y) * Math.min(1, dt * 3);
         const mx = e.x + e.w / 2 + e.face * 30, my = e.y + 20, want = Math.atan2(p.y + 14 - my, p.x + 6 - mx); // the tip of its beak
         if (e.state === 9) { if (e.st <= 0) { e.state = 0; e.st = 1.2; } } // stepping out of the tear
@@ -1975,7 +2061,7 @@ export class Game {
     for (let tries = 0; tries < 12; tries++) {
       const side = this.r() < 0.5 ? -1 : 1;
       const tx = Math.floor(p.x / TS) + side * (26 + Math.floor(this.r() * 14));
-      if (tx < 2 || tx >= WW - 2) continue;
+      if (!this.endless && (tx < 2 || tx >= WW - 2)) continue;
       if (!under && this.safe && tx > this.safe[0] - 3 && tx < this.safe[1] + 3) continue;
       // the Menos Grande and the Vasto Lorde never wander in: they only come when called, as bosses (spawnBoss)
       const big = false;
@@ -1994,10 +2080,10 @@ export class Game {
       if (under) {
         ty = Math.floor(p.y / TS) + Math.floor((this.r() - 0.5) * 20);
         if (this.solid(tx, ty) || this.solid(tx, ty - 1)) continue;
-      } else ty = (this.top[tx] ?? 60) - 1;
+      } else ty = (this.topAt(tx) ?? 60) - 1;
       const hp = Math.round(s.hp * (1 + Math.min(8, this.day - 1) * 0.12) * (kind === "adjuchas" || kind === "brute" ? 1 : this.realm === "hueco" ? 1.5 : this.realm === "soul" ? 1.8 : 1));
       const e: Enemy = { id: ++this.eid, x: tx * TS, y: ty * TS - s.h + TS, vx: 0, vy: 0, w: s.w, h: s.h, ground: false, kind, hp, max: hp, cd: 2, hurt: 0, dot: 0, slow: 0, bind: 0, t: this.r() * 10, state: 0, st: 0, face: 1, aggro: false, lost: 0, look: 0, wdir: 1, wt: 0 };
-      if (big) { if (under) continue; e.y = (this.top[tx] ?? 60) * TS - s.h - 1; }
+      if (big) { if (under) continue; e.y = (this.topAt(tx) ?? 60) * TS - s.h - 1; }
       if (kind === "rift") { e.y -= 28; e.st = 22; e.cd = 1.2; e.aggro = true; }
       else if (this.hits(e)) continue;
       this.enemies.push(e);
@@ -2037,11 +2123,11 @@ export class Game {
     const r = rng(this.seed + 5151 + REALM_ORDER.indexOf(realm) * 389);
     for (let x = 0; x < WW; x++) this.recalcTop(x);
     // 1. find the mouths: places where the ground drops far below the land around it
-    const ground = (x: number) => { const a: number[] = []; for (let k = -8; k <= 8; k++) a.push(this.top[Math.max(0, Math.min(WW - 1, x + k))] ?? 0); a.sort((p, q) => p - q); return a[8] ?? 0; };
+    const ground = (x: number) => { const a: number[] = []; for (let k = -8; k <= 8; k++) a.push(this.topAt(Math.max(0, Math.min(WW - 1, x + k))) ?? 0); a.sort((p, q) => p - q); return a[8] ?? 0; };
     const mouths: [number, number, number][] = [];
     for (let x = 4; x < WW - 4; x++) {
       const g = ground(x);
-      if ((this.top[x] ?? 0) - g < 7) continue;
+      if ((this.topAt(x) ?? 0) - g < 7) continue;
       const last = mouths[mouths.length - 1];
       if (last && x - last[1] <= 2) { last[1] = x; continue; }
       mouths.push([x, x, g]);
@@ -2088,7 +2174,7 @@ export class Game {
     const r = rng(this.seed + 101 + REALM_ORDER.indexOf(realm) * 977), mid = Math.floor(WW / 2), out: Site[] = [];
     const taken: [number, number][] = [], caves: [number, number][] = [];
     const free = (x: number, w: number) => x > 8 && x + w < WW - 8 && !taken.some(([a, b]) => x < b + 8 && x + w > a - 8);
-    const span = (x: number, w: number) => { let lo = 0, hi = WH; for (let i = -1; i <= w; i++) { const t = this.top[x + i] ?? 0; lo = Math.max(lo, t); hi = Math.min(hi, t); } return { lo, hi }; };
+    const span = (x: number, w: number) => { let lo = 0, hi = WH; for (let i = -1; i <= w; i++) { const t = this.topAt(x + i) ?? 0; lo = Math.max(lo, t); hi = Math.min(hi, t); } return { lo, hi }; };
     const surface = (w: number, ok: (x: number) => boolean = () => true) => {
       let x = 10;
       for (let i = 0; i < 500; i++) { x = 10 + Math.floor(r() * (WW - 20 - w)); const g = span(x, w); if (free(x, w) && ok(x + w / 2) && g.lo - g.hi <= 3 + Math.floor(i / 60)) break; }
@@ -2098,7 +2184,7 @@ export class Game {
     const cavern = () => { // a spot that is already open cave, so the room joins the tunnels
       let x = 20, y = 120;
       for (let i = 0; i < 2000; i++) {
-        x = 16 + Math.floor(r() * (WW - 32)); y = (this.top[x] ?? 66) + 24 + Math.floor(r() * 70);
+        x = 16 + Math.floor(r() * (WW - 32)); y = (this.topAt(x) ?? 66) + 24 + Math.floor(r() * 70);
         if (y < WH - 44 && this.get(x, y) === AIR && (this.walls[y * WW + x] ?? 0) !== 3 && !caves.some(([a, b]) => Math.abs(a - x) < 30 && Math.abs(b - y) < 14)) break;
       }
       y = Math.min(y, WH - 44); caves.push([x, y]);
@@ -2114,12 +2200,12 @@ export class Game {
     const tablets = TABLETS[realm];
     let ti = 0;
     const nextLore = () => tablets[ti++ % tablets.length] ?? "balance";
-    if (realm === "hueco") { taken.push([mid - 8, mid + 8]); add("arrival", { x: mid - 2, y: this.top[mid] ?? 66 }, 5, { portal: GARGANTA }); }
+    if (realm === "hueco") { taken.push([mid - 8, mid + 8]); add("arrival", { x: mid - 2, y: this.topAt(mid) ?? 66 }, 5, { portal: GARGANTA }); }
     if (realm === "soul") { // the Seireitei sits in the middle; the gate of souls opens outside its west wall
-      const C = mid, L = this.top[C] ?? 66;
+      const C = mid, L = this.topAt(C) ?? 66;
       this.court = { C, L };
       taken.push([C - 130, C + 100]);
-      add("arrival", { x: C - 114, y: this.top[C - 112] ?? L }, 5, { portal: SENKAIMON });
+      add("arrival", { x: C - 114, y: this.topAt(C - 112) ?? L }, 5, { portal: SENKAIMON });
       add("gate", { x: C - 92, y: L }, 8, { npc: "jidanbo", nx: C - 88 });
       add("barracks", { x: C - 66, y: L }, 15, { npc: "unohana" });
       add("barracks", { x: C - 42, y: L }, 15, { npc: "byakuya" });
@@ -2202,7 +2288,7 @@ export class Game {
   }
   build(s: Site, put: Put, wl: Put, realm: Realm) {
     const r = rng(this.seed + s.x * 131 + s.y * 7), k = s.kind, y = s.y;
-    const tab = (x: number, ty: number, lore?: string) => { const key = `${realm}:${ty * WW + x}`; put(x, ty, TABLET); this.loreAt.set(key, lore ?? "balance"); this.tabCtx.set(key, { key, realm, kind: s.kind, biome: biomeOf(realm, x), deep: ty > (this.top[x] ?? 0) + 12 }); };
+    const tab = (x: number, ty: number, lore?: string) => { const key = `${realm}:${ty * WW + x}`; put(x, ty, TABLET); this.loreAt.set(key, lore ?? "balance"); this.tabCtx.set(key, { key, realm, kind: s.kind, biome: biomeOf(realm, x), deep: ty > (this.topAt(x) ?? 0) + 12 }); };
     const ground = (x: number) => { let gy = y - 8; while (gy < WH - 5 && !this.solid(x, gy)) gy++; return gy; };
     const mat = realm === "hueco" ? { wall: SANDBRICK, floor: SANDBRICK, roof: SANDBRICK, door: AIR } : { wall: PLANK, floor: PLANK, roof: ROOFTILE, door: DOOR };
     if (k === "house") { this.box(put, wl, s.x, y, s.w, 4, mat); put(s.x + 2, y - 4, PAPERLAMP); put(s.x + s.w - 2, y - 1, BOOKSHELF); }
@@ -2228,7 +2314,7 @@ export class Game {
       const side = r() < 0.5 ? -1 : 1, gap = ruin ? 6 : 4;
       for (let j = 0, row = y + 1; j < 40; j++, row += gap) {
         const sx = cx + side * (10 + (j % 2) * 5);
-        if (row >= (this.top[sx] ?? WH) - 2) break;
+        if (row >= (this.topAt(sx) ?? WH) - 2) break;
         for (let i = 0; i < 3; i++) put(sx + i * side, row, PLATFORM);
       }
     } else if (k === "cave" || k === "deepruin") {
@@ -2286,7 +2372,7 @@ export class Game {
     const { C, L } = this.court, X0 = C - 82, X1 = C + 82, m = { wall: WHITEWALL, floor: BRICK, roof: ROOFTILE, door: SHOJIDOOR };
     const tab = (x: number, y: number, lore: string) => { const key = `soul:${y * WW + x}`; put(x, y, TABLET); this.loreAt.set(key, lore); this.tabCtx.set(key, { key, realm: "soul", kind: "hall", biome: "forest", deep: false }); };
     for (let x = X0 - 12; x <= X1 + 12; x++) {
-      const outd = x < X0 ? X0 - x : x > X1 ? x - X1 : 0, lvl = outd ? Math.round(L + ((this.top[x] ?? L) - L) * outd / 12) : L;
+      const outd = x < X0 ? X0 - x : x > X1 ? x - X1 : 0, lvl = outd ? Math.round(L + ((this.topAt(x) ?? L) - L) * outd / 12) : L;
       for (let y = 6; y < lvl; y++) put(x, y, AIR);
       for (let y = lvl + 1; y < lvl + 14 && !this.solid(x, y); y++) put(x, y, STONE);
       put(x, lvl, outd ? GRASS : BRICK);
@@ -2350,13 +2436,15 @@ export class Game {
     if (m) { this.tiles = m.tiles; this.walls = m.walls; this.seen = m.seen; this.orig = m.orig; this.top = m.top; this.skyFloor = m.skyFloor; this.spawn = m.spawn; this.bedSet = m.bedSet; }
     else {
       this.tiles = new Uint8Array(WW * WH); this.walls = new Uint8Array(WW * WH); this.seen = new Uint8Array(WW * WH); this.top = new Int16Array(WW); this.skyFloor = new Int16Array(WW); this.bedSet = false;
-      const keep = this.r, hook = this.onSet;
+      const keep = this.r, hook = this.onSet, wasEndless = this.endless;
       this.onSet = null; // generating a realm is not a player's change: nothing to pass on
+      this.endless = false; // a realm is built exactly as it always was; the land past its edges comes after
       this.r = rng(this.seed + REALM_SEED[to]); // its own dice, so the realm is the same on every visit
       this.generate(); this.enrich(to); this.reshape(to);
       this.r = keep;
       this.sites[to] = this.plan(to); this.stamp(to, true); this.inscribe();
       this.orig = this.tiles.slice();
+      this.endless = wasEndless;
       const d = this.pending[to];
       if (d) { applyDiff(this.tiles, d); delete this.pending[to]; for (let x = 0; x < WW; x++) this.recalcTop(x); }
       this.onSet = hook;
@@ -2509,7 +2597,7 @@ export class Game {
     if (this.realm !== b.realm) return `${b.name} can only be called in ${REALMS[b.realm].name}.`;
     const ptx = Math.floor(this.p.x / TS);
     if (b.at) { const s = (this.sites[this.realm] ?? []).find((q) => q.tag === b.at); if (!s || ptx < s.x - 14 || ptx > s.x + s.w + 14) return `It will only answer at ${b.atName ?? "its own ground"}.`; }
-    if (b.surface && Math.floor(this.p.y / TS) - (this.top[ptx] ?? 0) > 12) return "It needs open sky. Go above ground.";
+    if (b.surface && Math.floor(this.p.y / TS) - (this.topAt(ptx) ?? 0) > 12) return "It needs open sky. Go above ground.";
     if (b.night && !this.isNight()) return "The sky is too bright. Wait for night.";
     return null;
   }
@@ -2530,7 +2618,7 @@ export class Game {
     const p = near ?? this.p, e = this.mkEnemy(b.kind, p.x - 200, p.y - 260, true);
     this.summoning = false;
     e.hp = e.max = Math.round(b.hp * (1 + 0.6 * (this.party - 1))); e.boss = b.id; e.st = 2.5;
-    const side = p.face > 0 ? 1 : -1, ground = (x: number) => (this.top[Math.max(0, Math.min(WW - 1, Math.floor(x / TS)))] ?? Math.floor(p.y / TS)) * TS;
+    const side = p.face > 0 ? 1 : -1, ground = (x: number) => (this.topAt(this.endless ? Math.floor(x / TS) : Math.max(0, Math.min(WW - 1, Math.floor(x / TS)))) ?? Math.floor(p.y / TS)) * TS;
     if (b.kind === "grande") { e.x = p.x + side * 230 - e.w / 2; e.y = ground(p.x + side * 230) - e.h; e.state = 9; e.st = 3.2; e.face = -side; }
     else if (b.kind === "kyoru") { e.x = p.x + side * 170; e.y = ground(e.x + 7) - e.h; e.state = 9; e.st = 1.8; e.face = -side; }
     else if (b.kind === "fischer") { e.x = (at?.x ?? p.x + side * 120) - e.w / 2; e.y = (at ? at.y + 28 : ground(e.x)) - e.h; e.state = 9; e.st = 2.6; e.ph = 1; e.face = Math.sign(p.x - e.x) || 1; }
@@ -2614,7 +2702,7 @@ export class Game {
   /** Which ambience fits where the player is standing. */
   scene(): Scene {
     if (this.enemies.some(isBoss)) return "boss";
-    const ptx = Math.floor(this.p.x / TS), depth = Math.floor(this.p.y / TS) - (this.top[ptx] ?? 0);
+    const ptx = Math.floor(this.p.x / TS), depth = Math.floor(this.p.y / TS) - (this.topAt(ptx) ?? 0);
     if (this.realm === "hueco") return depth > 12 ? "huecocave" : "hueco";
     if (depth > 12) return "cave";
     if (this.realm === "soul") return "soul";
@@ -2753,10 +2841,15 @@ export class Game {
     if (Math.hypot(tx * TS + 8 - (p.x + 6), ty * TS + 8 - (p.y + 14)) > TS * 6.5) return;
     const t = this.get(tx, ty), c = this.chestNear(tx, ty);
     if (t === CHEST) this.breakTile(tx, ty, t);
-    else if (c) this.openChest(`${this.realm}:${c[1] * WW + c[0]}`);
+    else if (c) this.openChest(this.tkey(c[0], c[1]));
   }
   /** The tile a chest key points at, in this realm. */
-  tileAtKey(key: string) { const [realm, idx] = key.split(":"), i = Number(idx); return realm === this.realm && Number.isInteger(i) && i >= 0 && i < WW * WH ? this.tiles[i] ?? AIR : AIR; }
+  tileAtKey(key: string) {
+    const [realm, idx = ""] = key.split(":");
+    if (realm !== this.realm) return AIR;
+    if (idx.includes(",")) { const [a, b] = idx.split(",").map(Number); return Number.isInteger(a) && Number.isInteger(b) && this.endless ? this.get(a!, b!) : AIR; }
+    const i = Number(idx); return Number.isInteger(i) && i >= 0 && i < WW * WH ? this.tiles[i] ?? AIR : AIR;
+  }
   openChest(key: string) {
     if (this.readOnly) { this.say("Chests can be used while you are in the same realm as the host, and the host is online."); return; }
     if (this.net) { this.net.chestOpen(key); this.say("Opening the chest..."); return; } // opens when the host sends what is inside
@@ -2811,7 +2904,7 @@ export class Game {
   // ---------- the host's side of a guest's requests: every one is checked here, and only here ----------
   /** A guest finished digging a block. */
   hostDig(x: number, y: number, t: number, who: { x: number; y: number }): HostResult {
-    if (x < 0 || y < 0 || x >= WW || y >= WH - 2) return { ok: false, why: "Out of the world." };
+    if (y < 0 || y >= WH - 2 || (!this.endless && (x < 0 || x >= WW))) return { ok: false, why: "Out of the world." };
     if (this.get(x, y) !== t || t === AIR || t === TABLET) return { ok: false, why: "That block has already changed." };
     if (Math.hypot(x * TS + 8 - (who.x + 6), y * TS + 8 - (who.y + 14)) > TS * 10) return { ok: false, why: "Too far away." };
     if (t === HEART) { this.set(x, y, AIR); return { ok: true, heart: true, drops: [] }; }
@@ -2827,11 +2920,11 @@ export class Game {
   /** A guest wants to place a block. */
   hostPlace(x: number, y: number, item: Item, who: { x: number; y: number }): HostResult {
     const tile = PLACE[item];
-    if (tile === undefined || x < 0 || y < 1 || x >= WW || y >= WH - 2) return { ok: false, why: "That cannot be placed." };
+    if (tile === undefined || y < 1 || y >= WH - 2 || (!this.endless && (x < 0 || x >= WW))) return { ok: false, why: "That cannot be placed." };
     if (Math.hypot(x * TS + 8 - (who.x + 6), y * TS + 8 - (who.y + 14)) > TS * 10) return { ok: false, why: "Too far away." };
     const cur = this.get(x, y), door = DOORS.has(tile), above = this.get(x, y - 1);
     if (!(cur === AIR || FOLIAGE.has(cur)) || (door && !(above === AIR || FOLIAGE.has(above)))) return { ok: false, why: "Something is already there." };
-    const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => this.get(x + dx, y + dy) !== AIR) || (this.walls[y * WW + x] ?? 0) > 0;
+    const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => this.get(x + dx, y + dy) !== AIR) || this.wallAt(x, y) > 0;
     if (!near) return { ok: false, why: "It needs something next to it." };
     const over = (b: { x: number; y: number; w: number; h: number }) => x * TS < b.x + b.w && x * TS + TS > b.x && y * TS < b.y + b.h && y * TS + TS > b.y;
     if (SOLID.has(tile) && !door && ([this.p, ...this.others.values()].some((b) => (!("realm" in b) || b.realm === this.realm) && over(b)) || this.enemies.some(over))) return { ok: false, why: "Someone is standing there." };
@@ -2939,14 +3032,14 @@ export class Game {
   ceros(n: number, t: Target, A: Record<string, number>) {
     for (let i = 0; i < n; i++) {
       const x = t.x + 6 + (i === 0 ? 0 : (this.r() - 0.5) * 300), tx = Math.max(0, Math.min(WW - 1, Math.floor(x / TS)));
-      this.hazards.push({ x, gy: (this.top[tx] ?? 0) * TS, warn: A["ceroWarn"] ?? 1, fire: 0, dmg: A["ceroDmg"] ?? 40, hit: false });
+      this.hazards.push({ x, gy: (this.topAt(tx) ?? 0) * TS, warn: A["ceroWarn"] ?? 1, fire: 0, dmg: A["ceroDmg"] ?? 40, hit: false });
     }
     this.sfx.play("cero");
   }
   /** Kyoru never stands still: he flash-steps to a new spot, near or far, and throws tall slashes that travel along the ground. */
   kyoru(e: Enemy, p: Target, dt: number, sm: number) {
     const b = bossById("kyoru"), A = b?.atk ?? {}, dx = p.x + 6 - (e.x + e.w / 2);
-    const ground = (x: number) => (this.top[Math.max(0, Math.min(WW - 1, Math.floor(x / TS)))] ?? 0) * TS - e.h;
+    const ground = (x: number) => (this.topAt(this.endless ? Math.floor(x / TS) : Math.max(0, Math.min(WW - 1, Math.floor(x / TS)))) ?? 0) * TS - e.h;
     e.st -= dt;
     if (e.state === 9) { if (e.st <= 0) { e.state = 0; e.st = 0.3; } return; } // stepping out of the seam
     if (e.state === 0) {
@@ -2966,7 +3059,7 @@ export class Game {
       if (e.n > 0 && this.r() < 0.6) e.st = 0.22;
       else { e.state = 0; e.st = (A["rest"] ?? 0.35) * (0.3 + this.r()); if (b?.lines && this.r() < 0.3) this.text(e.x + 7, e.y - 12, b.lines[Math.floor(this.r() * b.lines.length)] ?? "", "#bfe9ff"); }
     }
-    e.x = Math.max(TS * 2, Math.min((WW - 3) * TS, e.x));
+    if (!this.endless) e.x = Math.max(TS * 2, Math.min((WW - 3) * TS, e.x));
     e.y += (ground(e.x + e.w / 2) - e.y) * Math.min(1, dt * 16);
   }
   /** Grand Fischer. Phase 1: charges and falling Ceros. Phase 2, after the mask comes off: a sword, and Ceros at the same time. */
@@ -3045,7 +3138,7 @@ export class Game {
       realm: this.realm, realms, beds, at: { ...this.at, [this.realm]: [Math.round(this.p.x), Math.round(this.p.y)] },
       story: JSON.parse(JSON.stringify(this.story)) as StoryState,
       tablets: this.tablets, chests: JSON.parse(JSON.stringify(this.chests)) as Record<string, Chest>, rpg: JSON.parse(JSON.stringify(this.rpg)) as Rpg, char: this.char,
-      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(),
+      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(),
     };
   }
   load(s: SaveData) {
@@ -3054,7 +3147,8 @@ export class Game {
     for (const [k, c] of Object.entries(s.chests ?? {})) this.chests[k] = chestFrom(c, 20); // older saves held item counts: they become cells, nothing lost
     this.loadPlayer(s);
     applyDiff(this.tiles, s.diff);
-    if (this.legacy && !s.deco) this.stamp("living", true, true); // an older world: add the new buildings around what the player built
+    if (this.legacy && !s.deco) { this.endless = false; this.stamp("living", true, true); this.endless = true; } // an older world: add the new buildings around what the player built
+    this.chunks.clear(); this.hot = [null, null]; this.chunkDiffs = JSON.parse(JSON.stringify(s.chunks ?? {})) as typeof this.chunkDiffs; // the land past the edges, as the player left it
     for (let x = 0; x < WW; x++) this.recalcTop(x);
     this.time = s.time; this.day = s.day;
     if (s.look) this.look = s.look;
@@ -3094,7 +3188,13 @@ export class Game {
   }
   /** A block change that happened in the host's world. Applied quietly: it is not passed on again. */
   applyTile(realm: Realm, x: number, y: number, t: number) {
-    if (x < 0 || y < 0 || x >= WW || y >= WH) return;
+    if (y < 0 || y >= WH) return;
+    if (x < 0 || x >= WW) { // past the map's edges
+      const hook = this.onSet; this.onSet = null;
+      if (realm === this.realm) this.set(x, y, t);
+      else { const ci = chunkIndex(x, WW), c = this.chunks.get(`${realm}:${ci}`); if (c) c.tiles[y * CW + (x - c.x0)] = t; else ((this.chunkDiffs[realm] ??= {})[ci] ??= []).push(y * CW + (x - (ci < 0 ? ci * CW : WW + (ci - 1) * CW)), t); }
+      this.onSet = hook; return;
+    }
     const hook = this.onSet; this.onSet = null;
     if (realm === this.realm) this.set(x, y, t);
     else {
@@ -3148,7 +3248,7 @@ export class Game {
   render() {
     this.frameZoom();
     const c = this.ctx, p = this.p, dpr = window.devicePixelRatio || 1, now = performance.now() / 1000;
-    const tcx = Math.max(0, Math.min(WW * TS - this.vw, p.x + 6 - this.vw / 2)), tcy = Math.max(0, Math.min(WH * TS - this.vh, p.y + 10 - this.vh / 2 - (this.giantNear ? this.vh * 0.3 : 0))); // look up at a giant
+    const tcx = this.endless ? p.x + 6 - this.vw / 2 : Math.max(0, Math.min(WW * TS - this.vw, p.x + 6 - this.vw / 2)), tcy = Math.max(0, Math.min(WH * TS - this.vh, p.y + 10 - this.vh / 2 - (this.giantNear ? this.vh * 0.3 : 0))); // look up at a giant
     if (this.cam.x < 0 || Math.abs(tcx - this.cam.x) > 400 || Math.abs(tcy - this.cam.y) > 400) { this.cam.x = tcx; this.cam.y = tcy; }
     else { this.cam.x += (tcx - this.cam.x) * 0.18; this.cam.y += (tcy - this.cam.y) * 0.18; }
     const cx = Math.floor(this.cam.x + (Math.random() - 0.5) * this.shake), cy = Math.floor(this.cam.y + (Math.random() - 0.5) * this.shake);
@@ -3156,7 +3256,8 @@ export class Game {
     c.imageSmoothingEnabled = false;
     const vw = this.vw, vh = this.vh;
     const ptx = (p.x + 6) / TS, pty = (p.y + 14) / TS;
-    const wd = this.realm === "hueco" ? 1 : this.realm === "soul" ? 0 : clamp01((WW * 0.27 - ptx) / 16 + 0.5), ws = this.realm !== "living" ? 0 : clamp01((ptx - WW * 0.73) / 16 + 0.5);
+    const outer = this.endless && (ptx < 0 || ptx >= WW) ? this.biome(Math.floor(ptx)) : null;
+    const wd = this.realm === "hueco" ? 1 : this.realm === "soul" ? 0 : outer ? (outer === "desert" ? 1 : 0) : clamp01((WW * 0.27 - ptx) / 16 + 0.5), ws = this.realm !== "living" ? 0 : outer ? (outer === "snow" ? 1 : 0) : clamp01((ptx - WW * 0.73) / 16 + 0.5);
     const dr = this.daylight(), day = dr * (1 - wd) + 0.42 * wd, dn = clamp01((dr - 0.12) / 0.88);
     this.dayL = day;
     // sky
@@ -3252,7 +3353,7 @@ export class Game {
     ridge(0.16, nb, 90, nearCol, 11);
 
     c.translate(-cx, -cy);
-    const x0 = Math.max(0, Math.floor(cx / TS)), x1 = Math.min(WW - 1, Math.ceil((cx + vw) / TS));
+    const x0 = this.endless ? Math.floor(cx / TS) : Math.max(0, Math.floor(cx / TS)), x1 = this.endless ? Math.ceil((cx + vw) / TS) : Math.min(WW - 1, Math.ceil((cx + vw) / TS));
     const y0 = Math.max(0, Math.floor(cy / TS)), y1 = Math.min(WH - 1, Math.ceil((cy + vh) / TS));
     const lights: number[][] = [[ptx, pty, this.bankai ? 10 : 6, this.bankai || this.hollow > 0 ? 0.9 : 0.55]];
     const glowTiles: number[][] = [];
@@ -3264,7 +3365,7 @@ export class Game {
       if (x < x0 || x > x1 || y < y0 || y > y1) continue;
       const px = x * TS, py = y * TS;
       const hh = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0;
-      const w = this.walls[y * WW + x] ?? 0;
+      const w = this.wallAt(x, y);
       if (w && !SOLID.has(t)) {
         c.fillStyle = WALL_COLOR[w] ?? "#222"; c.fillRect(px, py, TS + 0.5, TS + 0.5);
         c.fillStyle = "rgba(0,0,0,0.16)";
@@ -3322,7 +3423,7 @@ export class Game {
       const M = LIGHT_MARGIN, gw = lw + M * 2;
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         let dep = 99;
-        for (let dx = -5; dx <= 5; dx++) { const d = y - (this.top[x + dx] ?? 0) + Math.abs(dx) * 1.2; if (d < dep) dep = d; }
+        for (let dx = -5; dx <= 5; dx++) { const d = y - (this.topAt(x + dx) ?? 0) + Math.abs(dx) * 1.2; if (d < dep) dep = d; }
         let L = dep <= 0 ? day : Math.max(0, 1 - dep / 9) * day;
         const v = emit[(y - y0 + M) * gw + (x - x0 + M)] ?? 0;
         if (v > 0) L = Math.max(L, Math.pow(Math.min(1, v / 8), 0.75));
@@ -3485,7 +3586,7 @@ export class Game {
     if (list) return list;
     list = [];
     for (let y = 1; y < WH - 1; y++) {
-      const t = this.tiles[y * WW + x];
+      const t = this.inCore(x) ? this.tiles[y * WW + x] : this.get(x, y);
       if ((t === LOG || t === QUARTZ) && this.get(x, y + 1) !== t && this.solid(x, y + 1)) { const tr = this.treeAtBase(x, y); if (tr) list.push(tr); }
     }
     this.treeCols.set(x, list);
@@ -3534,7 +3635,7 @@ export class Game {
     if (this.vw > 0) {
       const x0 = Math.floor(this.cam.x / TS) - 2, x1 = Math.ceil((this.cam.x + this.vw) / TS) + 2, ytop = this.cam.y / TS - 12, ybot = (this.cam.y + this.vh) / TS + 14;
       const shedMul = 1 + Math.abs(this.wind) * 2.5;
-      for (let x = Math.max(0, x0); x <= Math.min(WW - 1, x1); x++) for (const tr of this.treesIn(x)) {
+      for (let x = x0; x <= x1; x++) for (const tr of this.treesIn(x)) {
         if (!tr.crown || tr.base < ytop || tr.top > ybot) continue;
         const info = TREE[tr.kind];
         if (info.leaves.length && Math.random() < info.shed * shedMul * dt) this.addLeaf(x * TS + 8 + (Math.random() - 0.5) * 50, (tr.top + 1) * TS + Math.random() * tr.h * 6, info.leaves);
@@ -3567,7 +3668,7 @@ export class Game {
   drawTrees(x0: number, x1: number, y0: number, y1: number, now: number) {
     if (typeof document === "undefined") return;
     const c = this.ctx, t = now;
-    for (let x = Math.max(0, x0 - 5); x <= Math.min(WW - 1, x1 + 5); x++) for (const tr of this.treesIn(x)) {
+    for (let x = x0 - 5; x <= x1 + 5; x++) for (const tr of this.treesIn(x)) {
       if (tr.base < y0 - 1 || tr.top > y1 + 14) continue;
       const v = this.variant(x), im = this.treeImg(tr.kind, tr.h, v), bx = x * TS + 8, gy = (tr.base + 1) * TS;
       c.drawImage(im.trunk, bx - im.tp.ox, gy - im.tp.oy);
@@ -4102,18 +4203,18 @@ export class Game {
     const w = cv.width, h = cv.height, p = this.p;
     const ptx = Math.floor((p.x + 6) / TS), pty = Math.floor((p.y + 14) / TS);
     for (let y = pty - 16; y <= pty + 16; y++) for (let x = ptx - 24; x <= ptx + 24; x++) if (x >= 0 && y >= 0 && x < WW && y < WH) this.seen[y * WW + x] = 1;
-    const ox = Math.max(0, Math.min(WW - w, ptx - (w >> 1))), oy = Math.max(0, Math.min(WH - h, pty - (h >> 1)));
+    const ox = this.endless ? ptx - (w >> 1) : Math.max(0, Math.min(WW - w, ptx - (w >> 1))), oy = Math.max(0, Math.min(WH - h, pty - (h >> 1)));
     const img = m.createImageData(w, h), d = img.data;
     const sky = this.dayL;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const tx = ox + x, ty = oy + y, i = (y * w + x) * 4, idx = ty * WW + tx;
+      const tx = ox + x, ty = oy + y, i = (y * w + x) * 4, idx = ty * WW + tx, core = tx >= 0 && tx < WW;
       let r = 0, g = 0, b = 0;
-      if (this.seen[idx]) {
-        const t = this.tiles[idx] ?? 0, mc = MINI[t];
+      if (core ? this.seen[idx] : Math.abs(tx - ptx) < 30 && Math.abs(ty - pty) < 20) {
+        const t = core ? this.tiles[idx] ?? 0 : this.get(tx, ty), mc = MINI[t];
         if (mc) { r = mc[0] ?? 0; g = mc[1] ?? 0; b = mc[2] ?? 0; }
-        else if (this.walls[idx]) { r = 30; g = 26; b = 30; }
+        else if (this.wallAt(tx, ty)) { r = 30; g = 26; b = 30; }
         else { r = 40 + 60 * sky; g = 60 + 100 * sky; b = 90 + 130 * sky; }
-      } else if (ty < (this.top[tx] ?? 0)) { r = 20 + 30 * sky; g = 30 + 50 * sky; b = 50 + 70 * sky; }
+      } else if (ty < (this.topAt(tx) ?? 0)) { r = 20 + 30 * sky; g = 30 + 50 * sky; b = 50 + 70 * sky; }
       d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = 255;
     }
     m.putImageData(img, 0, 0);
@@ -4128,7 +4229,7 @@ export class Game {
 
   snapshot(): Snapshot {
     const h = Math.floor(this.time * 24), m = Math.floor((this.time * 24 - h) * 60);
-    const ptx = Math.floor(this.p.x / TS), depth = Math.floor(this.p.y / TS) - (this.top[ptx] ?? 0), b = this.biome(ptx);
+    const ptx = Math.floor(this.p.x / TS), depth = Math.floor(this.p.y / TS) - (this.topAt(ptx) ?? 0), b = this.biome(ptx);
     const boss = this.enemies.find(isBoss), known = this.revealed(), chest = this.openedChest();
     const where: Record<string, [number, number]> = {}, px = Math.floor((this.p.x + 6) / TS), py = Math.floor((this.p.y + 14) / TS);
     for (const n of this.npcs) where[n.id] = [Math.floor(n.x / TS) - px, Math.floor(n.y / TS) - py];
