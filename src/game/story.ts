@@ -71,7 +71,7 @@ export const BOSSES: BossDef[] = [
     id: "menos", fragment: "frag_menos", name: "Menos Grande", title: "The giant behind the sky", realm: "living", kind: "grande", summon: "bait",
     needs: { quest: "rift" }, night: true, surface: true,
     // contact 8, stomp 15, Cero 8 every half second inside the beam
-    hp: 500, dmg: 8, xp: 400, atk: { speed: 40, ceroCharge: 1, ceroTime: 2.6, ceroDmg: 8, ceroTick: 0.5, ceroRange: 700, ceroWidth: 60, stompDmg: 15, summons: 0, rest: 4, ceroRest: 5.5 },
+    hp: 300, dmg: 8, xp: 400, atk: { speed: 24, ceroCharge: 1.5, ceroTime: 2.6, ceroDmg: 8, ceroTick: 0.5, stompDmg: 15, summons: 0, rest: 2.2 },
     hint: "Hollow Bait draws it out. It can only tear through the sky at night, above ground.",
     intro: "The sky splits open. A white mask leans through the tear... the Menos Grande has come!",
     defeat: "The Menos Grande crumbles into light. The tear it came through leads somewhere.",
@@ -80,8 +80,8 @@ export const BOSSES: BossDef[] = [
   {
     id: "kyoru", fragment: "frag_kyoru", name: "Kyoru", title: "The Arrancar who stepped through", realm: "living", kind: "kyoru", summon: "beacon",
     at: "living:rift", atName: "the scorched crater",
-    // 350 life; each travelling slash does 20, flies 20 blocks and stands 5 blocks tall
-    hp: 350, dmg: 0, xp: 600, atk: { slashDmg: 20, slashLen: 20, slashHigh: 5, slashSpeed: 350, dash: 640, windup: 0.3, swordDmg: 12, swordReach: 45, boltDmg: 15, boltSpeed: 300, boltRange: 400, entrance: 3 },
+    // 250 life; each travelling slash does 20, flies 20 blocks and stands 5 blocks tall
+    hp: 250, dmg: 0, xp: 600, atk: { slashDmg: 20, slashLen: 20, slashHigh: 5, slashSpeed: 520, dash: 640, windup: 0.3, rest: 0.35 },
     hint: "The sky stayed thin where the Menos Grande leaned on it. Light an Arrancar Beacon at the scorched crater and something with a sword will answer.",
     intro: "A seam opens in the air above the crater. A man in white steps out, already bored. \"So you are what killed the Gillian.\"",
     defeat: "Kyoru looks at the hole in his chest as if he had forgotten it. \"Faster than me. Huh.\" He comes apart like ash.",
@@ -91,8 +91,8 @@ export const BOSSES: BossDef[] = [
   {
     id: "fischer", fragment: "frag_fischer", name: "Grand Fischer", title: "The angler of souls", realm: "living", kind: "fischer", summon: null,
     at: "living:village", atName: "the empty village",
-    // phase 1: 700 life, charge 25, falling Ceros 40 after exactly 1 s of warning. phase 2: 900 life, sword 8, same Ceros
-    hp: 700, dmg: 0, xp: 1200, atk: { hp2: 900, chargeDmg: 25, chargeWind: 0.7, chargeSpeed: 560, ceroDmg: 40, ceroWarn: 1, ceros: 1, ceroWidth: 120, ceroWidth2: 160, ceroHeight: 200, swordDmg: 8, swordReach: 64, cine: 3.5 },
+    // phase 1: 500 life, charge 25, falling Ceros 40 after exactly 1 s of warning. phase 2: 700 life, sword 8, same Ceros
+    hp: 500, dmg: 0, xp: 1200, atk: { hp2: 700, chargeDmg: 25, chargeWind: 0.7, chargeSpeed: 560, ceroDmg: 40, ceroWarn: 1, ceros: 4, swordDmg: 8, swordReach: 64, cine: 4.2 },
     hint: "After Kyoru falls, a girl is seen standing alone in the empty village. Only those who can see spirits can see her.",
     intro: "The girl's smile splits too wide. Fur and bone pour out of her like water from a cracked jar. \"You can see me. Then you are mine.\"",
     defeat: "Grand Fischer's sword breaks first, then the rest of him. For a moment a great many quiet faces look out of the dust, and are gone.",

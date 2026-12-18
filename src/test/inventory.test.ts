@@ -328,7 +328,7 @@ describe("Hollows", () => {
     const m = g.enemies.find((e) => e.kind === "grande")!;
     expect(m).toBeTruthy();
     expect(m.h / g.p.h).toBeGreaterThan(14);
-    expect(m.max).toBe(500); // its numbers are the boss's own
+    expect(m.max).toBe(300); // its numbers are the boss's own
   });
   it("a sword Hollow raises its blade before it strikes, so the blow can be seen coming", () => {
     const g = new Game(fakeCanvas(), z, 77);

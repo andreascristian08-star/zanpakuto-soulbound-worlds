@@ -456,7 +456,7 @@ export class MpSession {
     const shots = g.projs.filter((p) => !p.friendly).slice(0, 160).map((p) => ({
       x: p.x, y: p.y, vx: p.vx, vy: p.vy, r: p.r, color: p.color, shape: p.shape, life: Math.min(60, Math.max(0, p.life)), ...(p.tall !== undefined ? { tall: p.tall } : {}), ...(p.grav !== undefined ? { grav: p.grav } : {}),
     }));
-    const haz = g.hazards.slice(0, 40).map((h) => ({ x: h.x, gy: h.gy, warn: h.warn, fire: h.fire, dmg: h.dmg, width: h.width, height: h.height }));
+    const haz = g.hazards.slice(0, 40).map((h) => ({ x: h.x, gy: h.gy, warn: h.warn, fire: h.fire, dmg: h.dmg }));
     return { foes, shots, haz };
   }
 
@@ -477,7 +477,7 @@ export class MpSession {
     const p = this.peers.get(m.from), g = this.g;
     if (!p?.present || !p.last || p.last.realm !== g.realm) return;
     const e = g.enemies.find((q) => q.id === m.id);
-    if (!e || e.hp <= 0 || g.bossProtected(e)) return;
+    if (!e || e.hp <= 0 || (e.kind === "fischer" && (e.state === 9 || g.cine))) return;
     if (Math.hypot(e.x + e.w / 2 - p.last.x, e.y + e.h / 2 - p.last.y) > HIT_RANGE) return;
     if (m.dmg > 60 * (1 + p.last.level * 0.3) * 6) return;
     let seen = this.seenHits.get(m.from);
@@ -576,7 +576,7 @@ export class MpSession {
     g.readOnly = !should;
     if (should === this.sharing) return;
     this.sharing = should;
-    g.enemies = []; g.projs = g.projs.filter((p) => p.friendly); g.hazards = []; g.cine = null; g.asked.clear();
+    g.enemies = []; g.projs = g.projs.filter((p) => p.friendly); g.hazards = []; g.asked.clear();
     g.guest = should; // no monsters of its own: it sees the host's
     g.net = should ? this.hooks() : null;
     g.onHit = should ? (e, dmg, kx, el, crit) => { if (e.id) this.send({ k: "hit", v: PROTOCOL, from: this.sid, id: e.id, dmg: Math.max(0, Math.min(1e5, dmg)), kx, el, crit, n: ++this.hitNo }); } : null;
@@ -592,9 +592,6 @@ export class MpSession {
       Object.assign(e, f, { hurt });
       return e;
     });
-    const f = g.enemies.find((e) => e.kind === "fischer");
-    if (f) g.npcs = g.npcs.filter((n) => n.id !== "girl");
-    g.cine = f?.state === 8 ? { x: f.x + f.w / 2, y: f.y + f.h / 2, t: Math.max(0, f.st), dur: 3.5 } : null;
     const shots: Proj[] = (m.shots ?? []).map((s) => ({ ...s, dmg: 0, friendly: false, pierce: true, hit: new Set(), explode: 0, home: false, elemental: false, bomb: false } as Proj));
     g.projs = g.projs.filter((p) => p.friendly).concat(shots);
     g.hazards = (m.haz ?? []).map((h) => ({ ...h, hit: false }));
