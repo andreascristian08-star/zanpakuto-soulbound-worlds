@@ -3397,7 +3397,7 @@ export class Game {
       if (n.x < cx - 40 || n.x > cx + vw + 40) continue;
       if (Math.abs(p.x - n.x) > 8) n.face = p.x > n.x ? 1 : -1;
       lights.push([(n.x + 6) / TS, (n.y + 14) / TS, 5, 0.75]);
-      if (typeof document !== "undefined") this.drawBody(n.def.look, {}, this.framed({ mode: "idle", phase: 0, t: now + n.x * 0.37 }), Math.round(n.x) + 6, Math.round(n.y) + 1, n.face);
+      if (typeof document !== "undefined") this.drawBody(n.def.look, { arm: true }, this.framed({ mode: "idle", phase: 0, t: now + n.x * 0.37 }), Math.round(n.x) + 6, Math.round(n.y) + 1, n.face);
     }
     for (const gh of this.ghosts) {
       const b = bodyRects(this.look, 0, {}, { mode: "dash", phase: 0, t: 0 });
@@ -4061,7 +4061,7 @@ export class Game {
     }
     c.restore();
     // arm + held item
-    const ax = x + f * (1 + body.lean), ay = y + 28 + (12 - bob - 28) * sy;
+    const ax = x + f * (7 + body.lean) * sx, ay = y + 28 + (11 - bob - 28) * sy; // the shoulder of the base model's near arm
     let ang: number;
     if (p.swing > 0 && slot === "sword") { const t = 1 - p.swing / p.swingDur, e = 1 - (1 - t) ** 3; ang = p.swingA + p.swingDir * f * (-1.4 + 2.8 * e); }
     else if (toolOf(slot) && this.mouse.down) { const a = this.aim(); ang = Math.atan2(a.dy, a.dx) + Math.sin(now * 16) * 0.7; }
@@ -4169,14 +4169,12 @@ export class Game {
     c.restore();
     c.save();
     if (o.status === "away") c.globalAlpha = 0.45;
-    const sx = x + f, sy = y + 12 - bob, held = o.held;
+    const sx = x + f * (7 + body.lean), sy = y + 11 - bob, held = o.held;
     let ang: number;
     if (o.swing > 0 && held === "sword") { const e = 1 - (1 - o.swing) ** 3, base = f > 0 ? 0 : Math.PI; ang = base + f * (-1.4 + 2.8 * e); }
     else ang = this.armAngle(pose, f, held === "sword" || !!weaponOf(held as Slot | null));
     const hx = sx + Math.cos(ang) * 6, hy = sy + Math.sin(ang) * 6;
-    c.strokeStyle = o.look.robe; c.lineWidth = 3.5; c.lineCap = "butt";
-    c.beginPath(); c.moveTo(sx, sy); c.lineTo(hx, hy); c.stroke();
-    c.fillStyle = o.look.skin; c.fillRect(hx - 1.5, hy - 1.5, 3, 3);
+    this.pixelArm(sx, sy, ang, o.look.robe, o.look.skin);
     c.translate(hx, hy); c.rotate(ang);
     if (held === "sword") {
       const len = big ? 32 : 22;

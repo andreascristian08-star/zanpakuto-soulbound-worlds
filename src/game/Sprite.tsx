@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { POSE_FRAMES, spritePix, type BodyOpts, type Look, type Pose } from "./look";
 
-export function CharSprite({ look, opts = {}, pose, scale = 4, crop, label, testid }: {
+export function CharSprite({ look, opts = { arm: true }, pose, scale = 4, crop, label, testid }: {
   look: Look; opts?: BodyOpts; pose: Pose; scale?: number; label: string; testid?: string | undefined;
   /** Show only these rows of the sprite (head-top is 0): e.g. [-10, 20] for a portrait. */
   crop?: [number, number] | undefined;
