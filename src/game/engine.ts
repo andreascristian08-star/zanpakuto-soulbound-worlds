@@ -1,5 +1,5 @@
 import { ELEMENT_COLOR, type Element, type Zanpakuto } from "./zanpakuto";
-import { POSE_FRAMES, bodyRects, defaultLook, spritePix, type BodyOpts, type Look, type Pose, type Sprite } from "./look";
+import { ARM_STEPS, POSE_FRAMES, bodyRects, defaultLook, spritePix, type BodyOpts, type Look, type Pose, type Sprite } from "./look";
 import { bankaiEffect, bladePix, bladeStyle, type Stage } from "./blades";
 import { iconRects } from "./icons";
 import { Ambience, type Scene } from "./audio";
@@ -718,7 +718,9 @@ export class Game {
   /** The light the held item gives (a torch, a lantern), if any. */
   heldLight(): { reach: number; color: string } | null { return heldLightOf(this.hotbar[this.sel]); }
   /** Where the player's hand is, in world pixels. */
-  handPos() { const p = this.p; return { x: p.x + 6 + p.face * 7, y: p.y + 12 }; }
+  /** Where the player's holding hand was last drawn (lights follow it). */
+  lastHand: { x: number; y: number } | null = null;
+  handPos() { const p = this.p; return this.lastHand ?? { x: p.x + 6 + p.face * 9, y: p.y + 19 }; }
   glows = new Map<string, HTMLCanvasElement>();
   stars: number[][] = [];
   look: Look;
@@ -3419,7 +3421,7 @@ export class Game {
       if (o.realm !== this.realm) continue;
       lights.push([(o.x + 6) / TS, (o.y + 14) / TS, o.form ? 10 : 6, o.form || o.mask ? 0.9 : 0.55]);
       const hl = heldLightOf(o.held);
-      if (hl) { const hx = o.x + 6 + o.face * 7, hy = o.y + 12; lights.push([hx / TS, hy / TS, hl.reach * (0.96 + 0.04 * Math.sin(now * 11 + o.x)), 1]); }
+      if (hl) { const hx = o.x + 6 + o.face * 9, hy = o.y + 19; lights.push([hx / TS, hy / TS, hl.reach * (0.96 + 0.04 * Math.sin(now * 11 + o.x)), 1]); }
     }
     const lw = x1 - x0 + 1, lh = y1 - y0 + 1;
     if (!this.light) this.light = document.createElement("canvas");
@@ -3987,7 +3989,7 @@ export class Game {
   }
   /** One character frame as an image, made once and kept. */
   charImg(look: Look, o: BodyOpts, pose: Pose) {
-    const key = `${look.hair}${look.style}${look.skin}${look.robe}${look.sash}${look.outfit ?? 0}${(look.gear ?? []).join()}|${o.armor ? 1 : 0}${o.haori ? 1 : 0}${o.bankai ? 1 : 0}${(o.races ?? []).join()}|${pose.mode}${pose.frame ?? 0}`;
+    const key = `${look.hair}${look.style}${look.skin}${look.robe}${look.sash}${look.outfit ?? 0}${(look.gear ?? []).join()}|${o.armor ? 1 : 0}${o.haori ? 1 : 0}${o.bankai ? 1 : 0}${(o.races ?? []).join()}${o.armAng ?? ""}|${pose.mode}${pose.frame ?? 0}`;
     let im = this.charImgs.get(key);
     if (!im) { const sp = spritePix(look, o, pose); im = { cv: this.spriteImg(sp), sp }; if (this.charImgs.size > 600) this.charImgs.clear(); this.charImgs.set(key, im); }
     return im;
@@ -3998,12 +4000,6 @@ export class Game {
     c.save(); c.translate(x, y + 28); c.scale(f * sx, sy); c.translate(0, -28);
     c.drawImage(im.cv, -im.sp.ox, -im.sp.oy);
     c.restore();
-  }
-  /** An arm as crisp 2×2 pixels from the shoulder to the hand (no blurry lines). */
-  pixelArm(x0: number, y0: number, ang: number, sleeve: string, skin: string) {
-    const c = this.ctx;
-    for (let i = 0; i <= 6; i++) { const ax = Math.round(x0 + Math.cos(ang) * i), ay = Math.round(y0 + Math.sin(ang) * i); c.fillStyle = "#0e0c14"; c.fillRect(ax - 2, ay - 2, 4, 4); }
-    for (let i = 0; i <= 6; i++) { const ax = Math.round(x0 + Math.cos(ang) * i), ay = Math.round(y0 + Math.sin(ang) * i); c.fillStyle = i > 4 ? skin : sleeve; c.fillRect(ax - 1, ay - 1, 3, 3); }
   }
   /** The zanpakuto's stage right now. */
   stage(): Stage { return this.bankai && this.formId === "true" ? "true" : this.bankai && formById(this.formId)?.race === "reaper" ? "bankai" : this.unlocked.has("shikai") ? "shikai" : "sealed"; }
@@ -4045,35 +4041,36 @@ export class Game {
     // coat tails
     const flow = Math.sin(now * 8) * 2 + Math.min(6, Math.abs(p.vx) / 40);
     if (this.bankai) {
-      c.fillStyle = "#08080b"; c.beginPath(); c.moveTo(-5, 11); c.lineTo(-9 - flow, 27); c.lineTo(-13 - flow, 30); c.lineTo(-2, 26); c.lineTo(2, 12); c.fill();
-      c.fillStyle = "#a01020"; c.beginPath(); c.moveTo(-5, 18); c.lineTo(-9 - flow, 27); c.lineTo(-6 - flow, 27); c.fill();
+      c.fillStyle = "#08080b"; c.beginPath(); c.moveTo(-4, 14); c.lineTo(-9 - flow, 27); c.lineTo(-13 - flow, 30); c.lineTo(-2, 26); c.lineTo(2, 15); c.fill();
+      c.fillStyle = "#a01020"; c.beginPath(); c.moveTo(-5, 20); c.lineTo(-9 - flow, 27); c.lineTo(-6 - flow, 27); c.fill();
     } else if (this.unlocked.has("haori")) {
-      c.fillStyle = "#f4f1e8"; c.beginPath(); c.moveTo(-6, 9); c.lineTo(-8 - flow * 0.6, 26); c.lineTo(-2, 25); c.lineTo(0, 9); c.fill();
+      c.fillStyle = "#f4f1e8"; c.beginPath(); c.moveTo(-5, 14); c.lineTo(-8 - flow * 0.6, 26); c.lineTo(-2, 25); c.lineTo(-1, 14); c.fill();
     }
-    const opts: BodyOpts = { armor: this.unlocked.has("armor"), haori: this.unlocked.has("haori"), bankai: this.bankai, races: this.char.races };
+    // the holding arm: joined to the shoulder and drawn as part of the body, pointing where the item is held
+    let ang: number | null = null;
+    if (this.deadT > 0) ang = null;
+    else if (p.swing > 0 && slot === "sword") { const t = 1 - p.swing / p.swingDur, e = 1 - (1 - t) ** 3; ang = p.swingA + p.swingDir * f * (-1.4 + 2.8 * e); }
+    else if (toolOf(slot) && this.mouse.down) { const a = this.aim(); ang = Math.atan2(a.dy, a.dx) + Math.sin(now * 16) * 0.7; }
+    else if (p.block && slot) ang = f > 0 ? -1.35 : Math.PI + 1.35; // the blade held up across the body
+    else if (slot) ang = this.armAngle(pose, f, slot === "sword" || !!weaponOf(slot));
+    const armAng = ang === null ? undefined : Game.armStep(ang, f);
+    const opts: BodyOpts = { armor: this.unlocked.has("armor"), haori: this.unlocked.has("haori"), bankai: this.bankai, races: this.char.races, armAng };
     const fp = this.framed(pose), body = bodyRects(this.look, cyc, opts, fp), bob = body.bob;
     const im = this.charImg(this.look, opts, fp);
     c.drawImage(im.cv, -im.sp.ox, -im.sp.oy);
     c.translate(body.lean, -bob);
     if (this.hollow > 0) {
-      c.fillStyle = "#fafafa"; R(-4, 1, 8, 8); c.fillStyle = "#c00010"; R(-4, 2, 4, 1); R(-4, 4, 3, 1); R(-4, 6, 4, 1);
-      c.fillStyle = "#000"; R(0, 3, 4, 3); R(-1, 8, 5, 1); c.fillStyle = "#ffd400"; R(2, 4, 1, 1);
+      c.fillStyle = "#fafafa"; R(-3, 5, 8, 7); c.fillStyle = "#c00010"; R(-3, 6, 4, 1); R(-3, 8, 3, 1); R(-3, 10, 4, 1);
+      c.fillStyle = "#000"; R(1, 7, 4, 2); R(0, 11, 5, 1); c.fillStyle = "#ffd400"; R(2, 7, 1, 1);
     }
     c.restore();
-    // arm + held item
-    const ax = x + f * (7 + body.lean) * sx, ay = y + 28 + (11 - bob - 28) * sy; // the shoulder of the base model's near arm
-    let ang: number;
-    if (p.swing > 0 && slot === "sword") { const t = 1 - p.swing / p.swingDur, e = 1 - (1 - t) ** 3; ang = p.swingA + p.swingDir * f * (-1.4 + 2.8 * e); }
-    else if (toolOf(slot) && this.mouse.down) { const a = this.aim(); ang = Math.atan2(a.dy, a.dx) + Math.sin(now * 16) * 0.7; }
-    else if (p.block) ang = f > 0 ? -1.35 : Math.PI + 1.35; // the blade held up across the body
-    else if (this.deadT > 0) ang = f > 0 ? 1.4 : Math.PI - 1.4;
-    else ang = this.armAngle(pose, f, slot === "sword" || !!weaponOf(slot));
-    const sx2 = ax, sy2 = ay;
-    const hx = Math.round(sx2 + Math.cos(ang) * 6), hy = Math.round(sy2 + Math.sin(ang) * 6);
-    if (this.deadT <= 0.55) this.pixelArm(sx2, sy2, ang, this.unlocked.has("haori") && !this.bankai ? "#f4f1e8" : this.look.robe, this.look.skin);
+    const hand = im.sp.hand ?? [5, 19];
+    const hx = x + f * sx * hand[0], hy = y + 28 + (hand[1] - 28) * sy;
+    this.lastHand = { x: hx, y: hy };
+    if (armAng === undefined) return;
+    ang = Game.armWorld(armAng, f);
     c.save(); c.translate(hx, hy); c.rotate(ang);
-    if (this.deadT > 0.55) { /* lying down: nothing in hand */ }
-    else if (slot === "sword") { // the same sealed blade for every Soul Reaper; its own shape from Shikai on
+    if (slot === "sword") { // the same sealed blade for every Soul Reaper; its own shape from Shikai on
       const bi = this.bladeImg(this.stage());
       c.drawImage(bi.cv, -2, -bi.sp.oy);
     } else if (slot && toolOf(slot)) {
@@ -4140,6 +4137,9 @@ export class Game {
     return { mode: "idle", phase, t };
   }
   /** The free arm: swings against the legs when walking, reaches up when jumping, out when falling. */
+  /** A world angle (facing f) as one of the body's arm directions, and back. */
+  static armStep(ang: number, f: number): number { const la = f > 0 ? ang : Math.PI - ang; return ((Math.round((la / (Math.PI * 2)) * ARM_STEPS) % ARM_STEPS) + ARM_STEPS) % ARM_STEPS; }
+  static armWorld(step: number, f: number): number { const la = (step / ARM_STEPS) * Math.PI * 2; return f > 0 ? la : Math.PI - la; }
   armAngle(pose: Pose, f: number, armed = false) {
     if (armed) { // a blade is held forward and up, ready, and rocks with the step
       const sway = pose.mode === "walk" ? Math.cos(pose.phase) * 0.12 : pose.mode === "run" ? Math.cos(pose.phase) * 0.2 - 0.15 : pose.mode === "jump" ? -0.5 : pose.mode === "fall" ? 0.25 : pose.mode === "dash" ? 0.6 : Math.sin(pose.t * 2.4) * 0.04;
@@ -4159,23 +4159,24 @@ export class Game {
     if (o.status === "away") c.globalAlpha = 0.45;
     c.translate(x, y); c.scale(f, 1);
     const R = (ax: number, ay: number, w: number, h: number) => c.fillRect(ax, ay, w, h);
-    if (big) { const flow = Math.sin(now * 8) * 2 + (o.moving ? 4 : 0); c.fillStyle = "#08080b"; c.beginPath(); c.moveTo(-5, 11); c.lineTo(-9 - flow, 27); c.lineTo(-13 - flow, 30); c.lineTo(-2, 26); c.lineTo(2, 12); c.fill(); }
+    if (big) { const flow = Math.sin(now * 8) * 2 + (o.moving ? 4 : 0); c.fillStyle = "#08080b"; c.beginPath(); c.moveTo(-4, 14); c.lineTo(-9 - flow, 27); c.lineTo(-13 - flow, 30); c.lineTo(-2, 26); c.lineTo(2, 15); c.fill(); }
     const rr = ["reaper", "hollow", "quincy"].filter((q) => (o.race ?? "").toLowerCase().includes(q === "reaper" ? "reaper" : q));
-    const fp = this.framed(pose), ro: BodyOpts = { armor: false, haori: false, bankai: big, races: rr }, body = bodyRects(o.look, cyc, ro, fp), bob = body.bob;
+    const held = o.held;
+    let ang: number | null = null;
+    if (o.swing > 0 && held === "sword") { const e = 1 - (1 - o.swing) ** 3, base = f > 0 ? 0 : Math.PI; ang = base + f * (-1.4 + 2.8 * e); }
+    else if (held) ang = this.armAngle(pose, f, held === "sword" || !!weaponOf(held as Slot | null));
+    const armAng = ang === null ? undefined : Game.armStep(ang, f);
+    const fp = this.framed(pose), ro: BodyOpts = { armor: false, haori: false, bankai: big, races: rr, armAng }, body = bodyRects(o.look, cyc, ro, fp), bob = body.bob;
     const im = this.charImg(o.look, ro, fp);
     c.drawImage(im.cv, -im.sp.ox, -im.sp.oy);
     c.translate(body.lean, -bob);
-    if (o.mask) { c.fillStyle = "#fafafa"; R(-4, 1, 8, 8); c.fillStyle = "#c00010"; R(-4, 2, 4, 1); R(-4, 4, 3, 1); R(-4, 6, 4, 1); c.fillStyle = "#000"; R(0, 3, 4, 3); R(-1, 8, 5, 1); }
+    if (o.mask) { c.fillStyle = "#fafafa"; R(-3, 5, 8, 7); c.fillStyle = "#c00010"; R(-3, 6, 4, 1); R(-3, 8, 3, 1); R(-3, 10, 4, 1); c.fillStyle = "#000"; R(1, 7, 4, 2); R(0, 11, 5, 1); }
     c.restore();
     c.save();
     if (o.status === "away") c.globalAlpha = 0.45;
-    const sx = x + f * (7 + body.lean), sy = y + 11 - bob, held = o.held;
-    let ang: number;
-    if (o.swing > 0 && held === "sword") { const e = 1 - (1 - o.swing) ** 3, base = f > 0 ? 0 : Math.PI; ang = base + f * (-1.4 + 2.8 * e); }
-    else ang = this.armAngle(pose, f, held === "sword" || !!weaponOf(held as Slot | null));
-    const hx = sx + Math.cos(ang) * 6, hy = sy + Math.sin(ang) * 6;
-    this.pixelArm(sx, sy, ang, o.look.robe, o.look.skin);
-    c.translate(hx, hy); c.rotate(ang);
+    if (armAng === undefined) { c.restore(); return; }
+    const hand = im.sp.hand ?? [5, 19], hx = x + f * hand[0], hy = y + hand[1];
+    c.translate(hx, hy); c.rotate(Game.armWorld(armAng, f));
     if (held === "sword") {
       const len = big ? 32 : 22;
       c.fillStyle = "#3a1010"; c.fillRect(-4, -1.5, 6, 3); c.fillStyle = "#d9b44a"; c.fillRect(2, -3.5, 2, 7);

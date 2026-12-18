@@ -30,8 +30,8 @@ function questWay(q: QuestDef, snap: Snapshot, ready: boolean) {
 function Portrait({ npc, size = 84 }: { npc: NpcDef; size?: number }) {
   // the person as they stand in the world: the same base model, head and shoulders
   return (
-    <div className="shrink-0 overflow-hidden rounded-sm border-2 border-white/25 bg-[#2a3350]" style={{ width: size, height: size * 1.1 }}>
-      <CharSprite look={npc.look} pose={{ mode: "idle", phase: 0, t: 0, frame: 0 }} crop={[-13, 18]} scale={size / 30} label={npc.name} />
+    <div className="flex shrink-0 justify-center overflow-hidden rounded-sm border-2 border-white/25 bg-[#2a3350]" style={{ width: size, height: size * 1.1 }}>
+      <CharSprite look={npc.look} pose={{ mode: "idle", phase: 0, t: 0, frame: 0 }} crop={[-1, 21]} scale={(size * 1.1) / 22} label={npc.name} />
     </div>
   );
 }

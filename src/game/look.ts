@@ -50,8 +50,13 @@ export const IDLE: Pose = { mode: "idle", phase: 0, t: 0 };
 export const POSE_FRAMES: Record<Pose["mode"], number> = { idle: 4, walk: 6, run: 6, jump: 4, fall: 2, dash: 2, hurt: 3, attack: 6, ranged: 6, block: 2, death: 5 };
 
 export interface BodyOpts { armor?: boolean; haori?: boolean; bankai?: boolean; races?: string[];
-  /** Draw the near arm hanging at the side too (menus and NPCs). In play the engine draws that arm, with what it holds. */
-  arm?: boolean }
+  /** Kept for callers; both arms are always part of the body now. */
+  arm?: boolean | undefined;
+  /** The front arm reaches out at this angle (one of ARM_STEPS directions, facing right; 0 = straight ahead) to hold
+   *  something; it stays joined to the shoulder. Unset: the arm hangs as on the reference. */
+  armAng?: number | undefined }
+/** How many directions the holding arm can point in. */
+export const ARM_STEPS = 24;
 
 /** Outfits: the clothing layer over the base body. */
 export const OUTFITS = ["Shihakusho", "Captain's haori", "Arrancar whites", "Open jacket", "Quincy coat", "Hollow form"];
@@ -62,166 +67,268 @@ export const ACCESSORIES: [string, string][] = [
 ];
 const ALIAS: Record<string, string> = { kenseikan: "hairpieces", bandana: "headband", mask: "maskside", arrancar: "jawmask" };
 
-/** Rects relative to the sprite's top centre (the top of the face is y = 0, feet at y = 27), facing right, in the
- *  proportions of the reference base model: a big round head, a short body, chunky legs. `legs` are drawn before
- *  the bob, `upper` after it. `bob` lifts the upper body (pixels), `lean` tips it forward. */
-export function bodyRects(l: Look, cyc = 0, o: BodyOpts = {}, pose?: Pose): { legs: Rect[]; upper: Rect[]; bob: number; lean: number } {
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * The body, copied pixel for pixel from the owner's reference ("Base Model, neutral / no details", 17 x 27 pixels).
+ * Coordinates: x = 0 is the middle of the body, the character faces right, the feet stand on y = 27.
+ * Each part is a small map; letters are colour roles:
+ *   S skin  s skin shade  E eye  O dark line   T clothing top  t its shade   W sash   L trousers  l their shade
+ * Animations move whole parts (legs bend at the hip, arms swing at the shoulder, the upper body bobs and leans),
+ * so every frame is the same drawing.
+ * ------------------------------------------------------------------------------------------------------------- */
+type Part = { x: number; y: number; rows: string[] };
+const HEAD: Part = { x: -4, y: 2, rows: [
+  "..SSSSS..",
+  ".SSSSSSS.",
+  "SSSSSSSSS",
+  "SSSSSSSSS",
+  "SSSSSSSSS",
+  "sSSSSSESE",
+  "sSSSSSESE",
+  "sSsSSSESE",
+  ".sSsSSSS.",
+  "..sSSSSS.",
+  "...sSSSs.",
+  "...OOOOO.", // the line under the chin
+] };
+const TORSO: Part = { x: -5, y: 13, rows: [
+  ".TTT.....", // the shoulder
+  "tTTTTTTTt",
+  "..TTTTTTt",
+  "..tTTTTT.",
+  "..tTTTTT.",
+  "..WWWWWW.", // the waist line
+  "..tTTTTT.",
+  "..tTTTTT.",
+] };
+/** The big arm on the back side, crossing in front of the body to a round hand (H = hand). */
+const ARM_BACK: Part = { x: -8, y: 15, rows: [
+  "...TTTO",
+  ".tTTO..",
+  ".tTtO..",
+  ".hHHOO.",
+  ".HHHHO.",
+  ".hHHhO.",
+  "..hhOO.",
+] };
+/** The thin arm on the facing side, half behind the body, its line along the body's edge. */
+const ARM_FRONT: Part = { x: 3, y: 16, rows: [
+  "Ot.",
+  "OT.",
+  "OhH",
+  "OhH",
+  "OhH",
+] };
+const HIPS: Part = { x: -2, y: 21, rows: ["LLllL"] };
+/** Legs: F foot, f its shade. Rows from y = 22. */
+const LEG_BACK: Part = { x: -5, y: 22, rows: [
+  "..lLL",
+  "..LLL",
+  ".lLL.",
+  ".lLl.",
+  "fFFf.",
+  "FFFFf",
+] };
+const LEG_FRONT: Part = { x: 0, y: 22, rows: [
+  ".lL...",
+  ".LL...",
+  "lLL...",
+  "lLL...",
+  ".FFFF.",
+  ".FFFFF",
+] };
+/** Hair maps: columns from x = -8, rows from y = 0. # hair, h its shadow, O dark line. Spiky is the reference's own. */
+const HAIR: string[][] = [
+  [ // 0 spiky (the reference)
+    ".................", ".......hH..H.....", "....hhhHHhHH.....", "....hHHHHHHHHh...", ".hhHHHHHHHHHHHh..", "...hHHHHHHHHHHh..",
+    "..hhHHHHHHHHHHh..", ".HhhhhHhHO.H.hh..", "..hhhhhOh........", "..hhOOOO.........", "...hO.O..........", ".....O...........",
+  ],
+  [ // 1 short
+    ".................", ".................", "......###........", "....#########....", "...h##########...", "...h##########h..",
+    "...hh#########h..", "...hhh#h#.#.#h...", "...hh............", "....h............",
+  ],
+  [ // 2 long
+    ".................", ".................", "......#####......", "....#########....", "...###########...", "..h############..",
+    "..hh##########h..", "..hhh##h##.#.#h..", "..hhh........#h..", "..hhh........#...", "..hhh............", "..hhh............",
+    "..hhh............", "...hh............", "...h.............",
+  ],
+  [ // 3 ponytail
+    ".................", ".................", "......#####......", "....#########....", "..hh##########...", ".hhh##########h..",
+    ".h.hh#########h..", "hh.hhh#h##.#.h...", "hh..h............", "h................", "h................",
+  ],
+  [], // 4 bald
+  [ // 5 bob
+    ".................", "......#####......", "....#########....", "...###########...", "..h############..", "..h############..",
+    "..hh###########..", "..hh######.#.##..", "..hhh........##..", "..hhh........#...", "..hhh............", "...h.............",
+  ],
+  [ // 6 pineapple
+    "....h..#..#......", ".....h##.##......", "......h####......", ".....h######.....", "....h########....", "...hh#########...",
+    "...hh#########h..", "...hhh#h#.#.#h...", "...hh............", "....h............",
+  ],
+  [ // 7 noble
+    ".................", "......#####......", "....#########....", "...###########...", "..h############..", "..h############..",
+    "..hh###########..", "..hh####.#.#.##..", "..hhh........##..", "..hhh........##..", "..hhh........#...", "..hhh............",
+    "..hhh............", "..hh.............", "...h.............",
+  ],
+  [ // 8 swept back
+    ".................", "....hh###........", "..hhh######......", ".hhh#########....", "hhh###########...", ".hh###########h..",
+    "..hh#########h...", "..hhh...#........", "...h....#........",
+  ],
+  [ // 9 wild
+    ".h...h...........", "hh..h#..h........", ".hhh#####.#......", "hhh#########.#...", ".hh###########h..", "hh############h..",
+    ".hhh##########hh.", "hhhhh#h#hO.#.hh..", ".hhhh............", "hhhh.............", ".hh..............",
+  ],
+];
+
+type Px = [number, number, string];
+/** Every pixel of a character in one pose, facing right, and where the holding hand is. */
+function bodyPix(l: Look, o: BodyOpts, ps: Pose): { px: Px[]; hand: [number, number]; bob: number; lean: number } {
   const gear = new Set([...(l.gear ?? []).map((g) => ALIAS[g] ?? g), ...(o.races?.includes("hollow") ? ["hollow"] : []), ...(o.races?.includes("quincy") ? ["quincy"] : [])]);
-  const outfit = l.outfit ?? 0, white = "#f2f2f2", whiteD = "#c9c7c0";
-  // the clothing colours of this outfit: top, its shade, its light, trousers, trouser shade, trim
+  const outfit = l.outfit ?? 0, white = "#f2f2f2", whiteD = "#c9c7c0", line = "#0e0c14", eye = "#0a0a10";
   const base = o.bankai ? shade(l.robe, 0.6) : l.robe;
   const top = outfit === 2 || outfit === 3 ? "#ecebe4" : outfit === 4 ? "#f2f4f8" : outfit === 5 ? "#f0f0f0" : base;
-  const topD = shade(top, top === base ? 0.7 : 0.82), topL = shade(top, 1.2);
-  const pant = outfit >= 2 ? (outfit === 4 ? "#e8eaf0" : "#e2e0d8") : shade(l.robe, 0.62), pantD = shade(pant, 0.72);
-  const trim = outfit >= 2 ? l.sash : white;
-  const hr = l.hair, hrD = shade(hr, 0.68), hrL = shade(hr, 1.3), sk = l.skin, skD = shade(sk, 0.82), skDD = shade(sk, 0.68);
-  const ps = pose ?? (cyc ? { mode: "walk" as const, phase: Math.asin(Math.max(-1, Math.min(1, cyc))), t: 0 } : IDLE);
-  const n = POSE_FRAMES[ps.mode], fr = ps.frame ?? 0, ph = ps.frame !== undefined ? (fr / n) * Math.PI * 2 : ps.phase;
-  const s = Math.sin(ph), c2 = Math.cos(ph);
+  const topD = shade(top, top === base ? 0.7 : 0.82);
+  const pant = outfit >= 2 ? (outfit === 4 ? "#e8eaf0" : "#e2e0d8") : shade(l.robe, 0.62), pantD = shade(pant, 0.75);
+  const sk = l.skin, skD = shade(sk, 0.84), hr = l.hair, hrD = shade(hr, 0.72), hrL = shade(hr, 1.25);
+  const n = POSE_FRAMES[ps.mode], fr = (ps.frame ?? 0) % n, m = ps.mode;
 
-  /** One leg, as on the reference: a short round column (4 wide) and a bare rounded foot one pixel longer in front.
-   *  `dx` forward, `lift` raises the foot, `bend` crouches. The one-pixel gap between the legs becomes the dark line. */
-  let front = false; // legs are made back one first
-  const leg = (dx: number, lift: number, col: string, colD: string, bend = 0): Rect[] => {
-    const isFront = front; front = !front;
-    const x = Math.round(dx) + 1, up = Math.max(0, Math.min(3, Math.round(lift))), b = Math.max(0, Math.round(bend)), fx = x + (lift > 1.5 ? 1 : 0);
-    const top = 19 + b, foot = 26 - up, ft = outfit === 5 ? whiteD : sk, ftD = outfit === 5 ? shade(whiteD, 0.8) : skD;
-    return [[x, top, 4, Math.max(1, foot - top), col], [x, top, 1, Math.max(1, foot - top), colD],
-      [fx, foot, 4, 2, ft], [fx, foot + 1, 1, 1, ftD], ...(isFront ? [[fx + 4, foot + 1, 1, 1, ft] as Rect] : [])];
-  };
-  let legs: Rect[] = [], bob = 0, lean = 0, crouch = 0, backArm = 0;
-  switch (ps.mode) {
-    case "walk": legs = [...leg(-5 + s * 2.5, c2 > 0 ? c2 * 1.8 : 0, pantD, shade(pantD, 0.8)), ...leg(-s * 2.5, c2 < 0 ? -c2 * 1.8 : 0, pant, pantD)]; bob = Math.round(Math.abs(c2) * 0.9); backArm = s * 0.9; break;
-    case "run": legs = [...leg(-5 + s * 3.8, c2 > 0 ? c2 * 2.8 : 0, pantD, shade(pantD, 0.8)), ...leg(-s * 3.8, c2 < 0 ? -c2 * 2.8 : 0, pant, pantD)]; bob = Math.round(Math.abs(c2) * 1.4); lean = 1; backArm = s * 1.2; break;
-    case "jump": { // crouch, spring, tuck, stretch (as on the sheet)
-      if (fr === 0) { legs = [...leg(-6, 0, pantD, pantD, 2), ...leg(1, 0, pant, pantD, 2)]; crouch = 2; backArm = -0.5; }
-      else if (fr === 2) { legs = [...leg(-5, 3, pantD, pantD, 2), ...leg(0, 3, pant, pantD, 2)]; bob = -1; lean = 1; backArm = 1; }
-      else { legs = [...leg(-6, fr === 1 ? 1 : 0, pantD, pantD), ...leg(1, fr === 1 ? 2 : 1, pant, pantD)]; backArm = -1; }
+  // ---- the frame: how far each part moves (dx forward, lift up), the upper body's bob (down) and lean (forward)
+  let fdx = 0, bdx = 0, flift = 0, blift = 0, down = 0, lean = 0, armB = 0, armF = 0, eyes: "open" | "shut" | "hurt" = "open", mouth = false;
+  const k6 = (a: number[]) => a[fr] ?? 0;
+  switch (m) {
+    case "idle": down = fr === 1 || fr === 2 ? 1 : 0; eyes = fr === 3 ? "shut" : "open"; break; // breathing, a blink
+    case "walk": fdx = k6([0, 1, 2, 0, -1, -2]); bdx = -fdx; flift = k6([1, 0, 0, 0, 0, 0]); blift = k6([0, 0, 0, 1, 0, 0]); down = fr === 2 || fr === 5 ? 1 : 0; armB = fdx > 0 ? 1 : fdx < 0 ? -1 : 0; armF = -armB; eyes = fr === 4 ? "shut" : "open"; break;
+    case "run": fdx = k6([0, 2, 3, 0, -2, -3]); bdx = -fdx; flift = k6([2, 1, 0, 0, 0, 0]); blift = k6([0, 0, 0, 2, 1, 0]); down = fr === 2 || fr === 5 ? 1 : 0; lean = 1; armB = fdx > 0 ? 2 : fdx < 0 ? -2 : 0; armF = -armB; break;
+    case "jump": // crouch, rise, tuck, land (as on the sheet)
+      if (fr === 0) { down = 2; fdx = 1; bdx = -1; armB = -1; }
+      else if (fr === 1) { fdx = -1; bdx = 1; blift = 1; armB = 1; armF = 1; }
+      else if (fr === 2) { flift = 2; blift = 2; fdx = 1; armB = 1; armF = 1; }
+      else { fdx = 2; bdx = -1; down = 1; armB = -1; }
       break;
-    }
-    case "fall": legs = [...leg(-7, 1, pantD, pantD), ...leg(2, fr ? 1 : 0.5, pant, pantD)]; backArm = -1.2; break;
-    case "dash": legs = [...leg(-8, 0, pantD, pantD), ...leg(-2, 1, pant, pantD)]; lean = 2; backArm = -1.4; break;
-    case "hurt": legs = [...leg(-6, 0, pantD, pantD), ...leg(1, 0, pant, pantD, fr === 1 ? 1 : 0)]; lean = -1 - (fr === 1 ? 1 : 0); bob = fr === 1 ? -1 : 0; backArm = -1.4; break;
-    case "attack": { // a lunge: front foot forward, back foot braced, body leaning into the cut
-      const k = [0, 1, 3, 3, 2, 1][fr] ?? 0;
-      legs = [...leg(-6 - k, 0, pantD, pantD), ...leg(1 + k, 0, pant, pantD, k > 1 ? 1 : 0)]; lean = k > 1 ? 2 : 1; crouch = k > 1 ? 1 : 0; backArm = -1.2; break;
-    }
-    case "ranged": legs = [...leg(-6, 0, pantD, pantD), ...leg(2, 0, pant, pantD)]; lean = fr > 3 ? -1 : 0; backArm = 1.5; break;
-    case "block": legs = [...leg(-7, 0, pantD, pantD, 1), ...leg(2, 0, pant, pantD, 1)]; lean = -1; crouch = 1; backArm = 1; break;
-    case "death": { // stagger, kneel, fall, lie, fade
-      if (fr >= 3) {
-        const flat: Rect[] = [[-9, 23, 10, 4, top], [-9, 23, 10, 1, topD], [-15, 21, 7, 6, sk], [-16, 20, 6, 3, hr], [1, 24, 9, 3, pant], [10, 25, 2, 2, sk], [-3, 23, 1, 4, l.sash]];
-        return { legs: flat, upper: [], bob: 0, lean: 0 };
-      }
-      const k = [0, 4, 8][fr] ?? 0;
-      legs = [...leg(-6, 0, pantD, pantD, Math.min(3, k)), ...leg(1, 0, pant, pantD, Math.min(3, k))]; bob = -k; lean = fr; backArm = 1; break;
-    }
-    default: legs = [...leg(-5, 0, pantD, shade(pantD, 0.8)), ...leg(0, 0, pant, pantD)]; bob = fr === 1 || fr === 2 ? 1 : 0; backArm = fr === 2 ? 0.2 : 0; // breathing
+    case "fall": flift = fr ? 1 : 0; blift = fr ? 0 : 1; fdx = 1; armB = 1; armF = 1; break;
+    case "dash": lean = 2; fdx = 2; bdx = -2; blift = 1; armB = -2; break;
+    case "hurt": lean = fr === 1 ? -2 : -1; down = fr === 1 ? 1 : 0; eyes = "hurt"; mouth = true; armB = 1; break;
+    case "attack": { const k = k6([0, 1, 2, 2, 1, 0]); fdx = k; bdx = -k; lean = k > 1 ? 1 : 0; down = k > 1 ? 1 : 0; mouth = k > 1; armB = -k; break; }
+    case "ranged": lean = fr > 3 ? -1 : 0; fdx = 1; bdx = -1; armB = -1; break;
+    case "block": down = 1; lean = -1; fdx = 1; bdx = -1; break;
+    case "death": eyes = "hurt"; if (fr === 0) lean = -1; else if (fr === 1) { down = 3; fdx = 1; bdx = -1; } else if (fr === 2) { down = 5; lean = 1; fdx = 2; bdx = -2; } break;
   }
-  if (crouch) bob -= crouch;
-  const up: Rect[] = [], R = (x: number, y: number, w: number, h: number, c: string) => up.push([x, y, w, h, c]);
-  const flow = ps.mode === "fall" || ps.mode === "run" || ps.mode === "dash" ? -1 : 0;
-  // ---- behind the body: long hair, cape, the far arm
-  if (gear.has("cape") || outfit === 4) { R(-7, 9, 4, outfit === 4 ? 12 : 15, outfit === 4 ? "#e6e8ee" : "#f4f1e8"); R(-8 + flow, 19, 4, 4, outfit === 4 ? "#d6d9e2" : "#e4dfcf"); }
-  if (gear.has("swordback")) { R(-6, 4, 1, 1, "#d9b44a"); for (let i = 0; i < 12; i++) R(-6 + Math.floor(i * 0.9), 5 + i, 2, 1, i < 3 ? "#5a1a1a" : "#1a1a22"); }
-  const ba = Math.max(-1.5, Math.min(1.5, backArm));
-  // ---- the far arm: a round column hanging clear of the body (the gap is the outline), a round hand
-  const bx = Math.round(-8 + ba * 1.5), by = ba > 1 ? -2 : 0;
-  R(bx, 10 + by, 3, 5, shade(top, 0.75)); R(bx, 15 + by, 3, 2, skD); R(bx + 1, 17 + by, 1, 1, skD);
-  // ---- the torso (the reference's short rounded body) and its clothing
-  R(-3, 9, 7, 1, top); R(-4, 10, 9, 9, top); R(-4, 10, 1, 9, topD); R(4, 11, 1, 7, topL); R(-3, 9, 1, 1, topD);
-  if (outfit === 3) { R(-1, 9, 3, 8, sk); R(0, 12, 2, 1, skD); R(0, 14, 2, 1, skD); R(1, 10, 1, 7, skDD); } // open jacket: chest and stomach
-  else if (outfit === 5) { R(-1, 11, 3, 1, l.sash); R(0, 13, 3, 1, l.sash); R(-2, 15, 2, 1, l.sash); R(-4, 8, 9, 2, "#ffffff"); } // markings and a ruff
-  else { R(0, 9, 1, 2, trim); R(1, 10, 1, 2, trim); R(2, 11, 1, 3, trim); R(1, 9, 2, 1, outfit < 2 ? white : topD); R(-2, 11, 1, 4, topD); } // the crossed collar
-  if (outfit === 2) { R(-3, 8, 6, 2, top); R(-3, 8, 6, 1, topD); } // a high collar
-  if (outfit === 4) { R(2, 9, 1, 13, trim); R(-1, 12, 3, 1, trim); R(0, 11, 1, 3, trim); R(-4, 17, 9, 5, top); R(-4, 17, 1, 5, topD); R(-4, 21, 9, 1, trim); } // coat front, cross, long hem
-  // sash or belt at the waist line, its knot hanging
-  R(-4, 15, 9, 2, l.sash); R(-4, 16, 9, 1, shade(l.sash, 0.8)); R(3, 15, 2, 4, shade(l.sash, 0.75));
-  if (outfit === 1 || gear.has("haori") || (o.haori && !o.bankai)) { // the captain's haori: white, sleeveless coat over the robe, to the knee
-    R(-4, 9, 3, 14, "#f4f1e8"); R(-3, 9, 8, 2, "#f4f1e8"); R(3, 10, 2, 12, "#f4f1e8"); R(-4, 22, 3, 1, "#d8d2c0"); R(-4, 12, 1, 9, "#d8d2c0"); R(-2, 11, 1, 10, "#d8d2c0"); R(4, 11, 1, 10, "#d8d2c0");
-  } else if (o.armor) { R(-5, 9, 3, 3, "#3a3d4a"); R(3, 9, 3, 3, "#3a3d4a"); R(-5, 9, 3, 1, "#5a5e6e"); }
-  if (gear.has("scarf")) { R(-4, 8, 9, 2, "#e8f0e8"); R(-7 + flow, 9, 2, 7, "#e8f0e8"); R(-7 + flow, 9, 1, 7, "#c9d6c9"); }
-  if (gear.has("quincy") && outfit !== 4) { R(-1, 12, 3, 1, "#3fa0ff"); R(0, 11, 1, 3, "#3fa0ff"); }
-  if (gear.has("hollow")) { R(-1, 8, 3, 2, "#000000"); R(-2, 8, 1, 2, "#3a0010"); } // the hole, at the throat
-  // ---- the near arm (menus and NPCs; in play the engine draws it with what it holds)
-  if (o.arm) { const fx = Math.round(6 - ba * 1.5); R(fx, 10, 3, 5, top); R(fx, 10, 1, 5, topD); R(fx, 15, 3, 2, sk); R(fx + 1, 17, 1, 1, sk); }
-  // ---- neck and the big round head, the chin pointing forward
-  R(-1, 8, 3, 1, skD);
-  R(-3, -4, 7, 1, sk); R(-5, -3, 10, 1, sk); R(-6, -2, 12, 6, sk); R(-6, 4, 11, 1, sk); R(-5, 5, 10, 1, sk); R(-2, 6, 7, 1, sk); R(0, 7, 4, 1, skD);
-  R(-6, -2, 1, 6, skD); R(-5, 4, 1, 2, skD); R(-2, 6, 2, 1, skD);
-  R(-2, 2, 1, 2, skD); // the ear
-  /** Hair pixel maps (x from -9, y from -11): # hair, d its shadow, l its light. */
-  const map = (rows: string[]) => rows.forEach((row, j) => { for (let i = 0; i < row.length; i++) { const ch = row[i]; if (ch === "#" || ch === "d" || ch === "l") R(i - 9, j - 11, 1, 1, ch === "#" ? hr : ch === "d" ? hrD : hrL); } });
-  // ---- hair, by style: each a pixel map in the reference's chunky style (bald draws none)
-  if (l.style === 3) { R(-10 + flow, -3, 3, 3, hr); R(-11 + flow * 2, 0, 3, 8, hr); R(-11 + flow * 2, 0, 1, 8, hrD); } // the ponytail, behind
-  switch (l.style) {
-    case 0: map([ // spiky: the reference's base hair, a chunky messy mop
-      "....#....#.....",
-      "...##...##...#..",
-      "...####.####.##.",
-      "..######ll#######",
-      ".#####llll######.",
-      "..###############",
-      "################.",
-      ".#dd###########..",
-      "..#dd###########.",
-      "###dd##########..",
-      ".##d##.#d##.###..",
-      "..###...#.#...#..",
-      ".##d#.........#..",
-      "..##.............",
-      "...#.............",
-    ]); break;
-    case 1: map([".", ".", ".", "......#..#..#....", "....##########...", "...#####ll######.", "..##############.", "..#d#############", "..#dd###########.", "..#dd##########..", "..#d###.#d##.##..", "..##.....#....#..", "..#.............."]); break;
-    case 2: map([".", ".", ".", ".", ".....#########...", "...###ll#######..", "..#############..", "..#d############.", ".##dd###########.", ".##dd##########..", ".##d###########..", ".##d#..#.##.#.#..", ".##d#.........#..", ".##d#.........#..", ".##d#.........#..", ".##d#............", ".##d#............", ".##d#............", "..##............."]); break;
-    case 3: map([".", ".", ".", ".", ".....#########...", "...###ll#######..", "..#############..", "..#d############.", ".##dd###########.", "d##dd##########..", "..#d##.#d##.##...", "..##...#....#...."]); break;
-    case 5: map([".", ".", ".", ".", ".....#######.....", "...####ll#####...", "..#############..", ".###############.", ".#d#############.", ".#dd############.", ".#dd##########.#.", ".#d#############.", ".#d##.........#..", ".#d##.........#..", ".#d##.........#..", ".###..........#..", "..##............."]); break;
-    case 6: map(["......#...#......", ".....##..##.#....", "....###.###.#....", ".....#ddddd#.....", "....#########....", "...####ll######..", "..#############..", "..#d############.", "..#dd###########.", "..#d##########...", "..#d#####d###....", "..##..#.....#...."]); break;
-    case 7: map([".", ".", ".", ".", ".....#######.....", "...####ll######..", "..#############..", ".###############.", ".#d#############.", ".#dd###########..", ".#dd##.####.###..", ".#d##..#..#..##..", ".#d##.........#..", ".#d##.........#..", ".#d##.........#..", ".#d##.........#..", ".#d##.........#..", ".#d##............", ".#d##............", ".#d##............", ".###............."]); break;
-    case 8: map([".", ".", ".", "....#.#..........", ".....########....", "...###ll#######..", "..##############.", ".###d###########.", "####dd#########..", ".###d##########..", "..##......#......", "..##......#......", "..#..............."]); break;
-    case 9: map([".", "..#...#..........", "..##..##..#......", "#.###.###.##.....", "##############...", ".####lll########.", "##############.#.", ".##dd###########.", "###dd###########.", ".##dd##########..", "##dd#.#d##.###...", ".##d#....#..#....", "###d#............", ".##..............", "..#.............."]); break;
-    default: break; // bald
+  const lying = m === "death" && fr >= 3;
+
+  const px: Px[] = [], put = (x: number, y: number, c: string) => px.push([x, y, c]);
+  const U = (x: number, y: number, c: string) => put(x + lean, y + down, c); // upper body
+  const role = (ch: string): string | null => ch === "S" ? sk : ch === "s" ? skD : ch === "E" ? eye : ch === "O" ? line : ch === "T" ? top : ch === "t" ? topD
+    : ch === "W" ? l.sash : ch === "L" ? pant : ch === "l" ? pantD : ch === "H" || ch === "F" ? (outfit === 5 && ch === "F" ? whiteD : sk) : ch === "h" || ch === "f" ? skD : null;
+  const part = (pt: Part, f: (x: number, y: number, c: string) => void, mapCh?: (ch: string, x: number, y: number) => string) =>
+    pt.rows.forEach((row, j) => { for (let i = 0; i < row.length; i++) { let ch = row[i] ?? "."; if (mapCh) ch = mapCh(ch, pt.x + i, pt.y + j); const c = role(ch); if (c) f(pt.x + i, pt.y + j, c); } });
+  /** A leg bends at the hip: the further down a pixel, the more it moves with the foot; a lifted foot rises. */
+  const leg = (pt: Part, dx: number, lift: number) => part(pt, (x, y, c) => { const t = (y - 21) / 6; put(x + Math.round(dx * t), y - (y >= 24 ? lift : y >= 23 ? Math.min(1, lift) : 0), c); });
+  /** An arm swings at the shoulder: the hand moves by `sw`. */
+  const arm = (pt: Part, sw: number) => part(pt, (x, y, c) => U(x + Math.round(sw * Math.max(0, y - pt.y) / 5), y - (sw > 1 && y > pt.y + 3 ? 1 : 0), c));
+
+  // ---- behind everything: capes, a sword on the back, a scarf's tail
+  if (gear.has("cape") || outfit === 4) for (let y = 14; y <= 24; y++) for (let x = -6; x <= -3 + (y > 20 ? 0 : 0); x++) U(x - (y > 20 ? 1 : 0), y, y === 24 ? whiteD : outfit === 4 ? "#e6e8ee" : "#f4f1e8");
+  if (gear.has("swordback")) { U(-6, 10, "#d9b44a"); for (let i = 0; i < 12; i++) U(-6 + Math.floor(i * 0.7), 11 + i, i < 3 ? "#5a1a1a" : "#1a1a22"); }
+  if (gear.has("scarf")) for (let y = 14; y <= 19; y++) U(-7 - (y > 17 ? 1 : 0), y, y % 2 ? "#e8f0e8" : "#c9d6c9");
+  if (l.style === 2 || l.style === 7) for (let y = 12; y <= 15; y++) U(-6, y, hrD); // long hair falls behind the shoulders
+
+  // ---- legs and hips (drawn before the upper body)
+  if (!lying) {
+    leg(LEG_BACK, bdx, blift);
+    part(HIPS, (x, y, c) => put(x, y, c));
+    leg(LEG_FRONT, fdx, flift);
+  } else {
+    leg(LEG_BACK, 0, 0); part(HIPS, (x, y, c) => put(x, y, c)); leg(LEG_FRONT, 0, 0);
   }
-  // ---- headgear
-  if (gear.has("hairpieces")) { R(-4, -7, 1, 4, white); R(-1, -7, 1, 4, white); R(-5, -6, 7, 1, "#d9dde6"); }
-  if (gear.has("headband")) { R(-6, -3, 12, 2, white); R(-6, -2, 12, 1, "#d6d6d6"); R(-9 + flow, -2, 3, 4, white); }
-  if (gear.has("hat")) { R(-8, -5, 16, 2, "#3f6a3a"); R(-5, -10, 11, 5, "#3f6a3a"); R(-5, -6, 11, 1, white); R(-5, -10, 11, 1, "#5a8a52"); }
-  if (gear.has("hornhelm")) { R(-6, -7, 8, 4, "#f4f4f8"); R(-6, -4, 3, 4, "#f4f4f8"); R(-6, -7, 8, 1, "#c9c9d2"); for (let i = 0; i < 5; i++) R(-2 - i, -8 - i * 2, 2, 2, "#f4f4f8"); }
-  // ---- the face, as on the reference: two tall black eyes, the near one forward; a small mouth
-  const blink = (ps.mode === "idle" || ps.mode === "walk") && ps.frame === 3;
-  const hurtFace = ps.mode === "hurt" || ps.mode === "death";
-  if (blink || hurtFace) { R(2, 3, 2, 1, "#000000"); R(-1, 3, 2, 1, "#000000"); }
-  else { R(3, 1, 1, 3, "#000000"); R(0, 1, 1, 3, "#000000"); }
-  if (l.style === 4) { R(2, 0, 2, 1, skDD); R(-1, 0, 2, 1, skDD); } // brows show only without a fringe
-  R(ps.mode === "attack" || ps.mode === "hurt" ? 2 : 3, 5, ps.mode === "attack" || ps.mode === "hurt" ? 2 : 1, 1, ps.mode === "attack" || ps.mode === "hurt" ? "#7a2a2a" : skDD);
-  if (gear.has("tearmarks")) { R(3, 4, 1, 3, "#3aa36a"); R(0, 4, 1, 3, "#3aa36a"); }
-  if (gear.has("glasses")) { const g = "#c3c9d4"; R(2, 0, 3, 1, g); R(2, 4, 3, 1, g); R(2, 0, 1, 5, g); R(4, 0, 1, 5, g); R(-1, 0, 2, 1, g); R(-1, 4, 2, 1, g); R(-1, 0, 1, 5, g); R(1, 1, 1, 1, g); }
-  if (gear.has("beard")) { R(-3, 5, 8, 5, white); R(0, 10, 3, 3, white); }
-  if (gear.has("maskside") || gear.has("hollow")) { R(-6, -2, 4, 7, "#f4f4f8"); R(-6, 1, 4, 1, "#c8102e"); R(-5, 5, 3, 1, "#f4f4f8"); R(-6, -2, 1, 7, "#c9c9d2"); }
-  if (gear.has("jawmask")) { R(1, 5, 5, 3, "#f4f4f8"); R(1, 7, 5, 1, "#b9b9c4"); for (let i = 0; i < 3; i++) R(2 + i * 2, 5, 1, 1, "#7a7a86"); }
-  return { legs, upper: up, bob, lean };
+  // ---- the body and its clothing
+  part(TORSO, U);
+  if (outfit === 3) { for (let y = 14; y <= 17; y++) for (let x = -1; x <= 1; x++) U(x, y, sk); U(0, 16, skD); U(-1, 15, skD); } // open jacket: chest
+  else if (outfit === 5) { U(-1, 15, l.sash); U(0, 15, l.sash); U(1, 17, l.sash); U(2, 17, l.sash); U(-2, 19, l.sash); U(-1, 20, l.sash); for (let x = -3; x <= 2; x++) U(x, 13, "#ffffff"); } // markings, a ruff
+  else if (outfit === 2) { for (let x = -1; x <= 2; x++) { U(x, 13, top); U(x, 14, topD); } } // a high collar
+  else { U(0, 14, white); U(1, 14, white); U(1, 15, white); U(0, 15, topD); U(-1, 16, topD); } // the crossed collar
+  if (outfit === 4) { // the Quincy coat: a blue cross, a long hem over the thighs
+    U(1, 15, l.sash); U(0, 16, l.sash); U(1, 16, l.sash); U(2, 16, l.sash); U(1, 17, l.sash);
+    for (let y = 21; y <= 23; y++) for (let x = -3 - (y - 21); x <= 3; x++) U(x, y, y === 23 ? l.sash : top);
+  }
+  const haori = outfit === 1 || gear.has("haori") || (!!o.haori && !o.bankai);
+  if (haori) { // the captain's white coat over both sides, open at the front, to the knee
+    for (let y = 13; y <= 24; y++) { U(-4, y, "#f4f1e8"); U(-3, y, y > 20 ? "#d8d2c0" : "#f4f1e8"); if (y >= 14) U(2, y, "#f4f1e8"); if (y >= 14 && y <= 15) U(3, y, "#e4dfcf"); }
+    U(-5, 14, "#f4f1e8");
+  } else if (o.armor) { U(-5, 14, "#3a3d4a"); U(-4, 13, "#5a5e6e"); U(-3, 13, "#3a3d4a"); U(2, 14, "#3a3d4a"); U(3, 14, "#3a3d4a"); }
+  if (gear.has("quincy") && outfit !== 4) { U(1, 15, "#3fa0ff"); U(0, 16, "#3fa0ff"); U(1, 16, "#3fa0ff"); U(2, 16, "#3fa0ff"); U(1, 17, "#3fa0ff"); }
+  if (gear.has("hollow")) { U(0, 15, "#000000"); U(1, 15, "#000000"); U(0, 16, "#000000"); U(1, 16, "#3a0010"); } // the hole
+
+  // ---- the facing-side arm: hanging as on the reference, or reaching out (joined at the shoulder) to hold something
+  let hand: [number, number] = [5 + lean, 19 + down];
+  if (o.armAng === undefined) {
+    part(ARM_FRONT, (x, y, c) => U(x + Math.round(armF * Math.max(0, y - 16) / 4), y, c), (ch) => ch);
+    hand = [5 + lean + armF, 19 + down];
+  } else {
+    const a = (o.armAng / ARM_STEPS) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a), sx = 3, sy = 15;
+    const sl = haori ? "#f4f1e8" : top, slD = haori ? "#d8d2c0" : topD;
+    for (let t = 0; t <= 5; t++) {
+      const x = Math.round(sx + ca * t), y = Math.round(sy + sa * t), c = t >= 4 ? sk : t >= 3 ? slD : sl;
+      U(x, y, c); U(x + 1, y, c); U(x, y + 1, c); U(x + 1, y + 1, t >= 4 ? skD : c === sl ? slD : c);
+    }
+    hand = [sx + 0.5 + ca * 6 + lean, sy + 0.5 + sa * 6 + down];
+  }
+
+  // ---- the big arm, crossing in front
+  part(ARM_BACK, (x, y, c) => U(x + Math.round(armB * Math.max(0, y - 15) / 6), y, c), (ch) => ch);
+
+  // ---- the head, its face, the hair and what is worn on the head
+  part(HEAD, U, (ch, x, y) => {
+    if (ch !== "E") return ch;
+    if (eyes === "shut") return y === 9 ? "E" : "S";
+    if (eyes === "hurt") return y === 8 ? "E" : "S";
+    return ch;
+  });
+  if (mouth) U(3, 11, "#7a2a2a");
+  if (l.style === 4) { U(-2, 8, skD); U(-2, 9, skD); } // an ear shows without hair
+  (HAIR[l.style] ?? []).forEach((row, y) => { for (let i = 0; i < row.length; i++) { const ch = row[i]; if (ch === "#" || ch === "H") U(i - 8, y, hr); else if (ch === "h") U(i - 8, y, hrD); else if (ch === "O") U(i - 8, y, line); } });
+  if (l.style !== 4) { const hl: [number, number][] = [[-1, 3], [0, 3], [0, 4], [1, 4]]; for (const [x, y] of hl) if ((HAIR[l.style]?.[y]?.[x + 8] ?? ".") === "#" || HAIR[l.style]?.[y]?.[x + 8] === "H") U(x, y, hrL); }
+  if (gear.has("hairpieces")) for (let y = 3; y <= 5; y++) { U(-3, y, white); U(-1, y, white); }
+  if (gear.has("headband")) { for (let x = -5; x <= 5; x++) U(x, 6, white); U(-6, 6, white); U(-7, 7, white); U(-7, 8, "#d6d6d6"); }
+  if (gear.has("hat")) { for (let x = -7; x <= 6; x++) U(x, 4, "#3f6a3a"); for (let y = 0; y <= 3; y++) for (let x = -4; x <= 4; x++) U(x, y, y === 3 ? white : y === 0 ? "#5a8a52" : "#3f6a3a"); }
+  if (gear.has("hornhelm")) { for (let y = 2; y <= 6; y++) for (let x = -5; x <= 4; x++) if (!(y === 2 && (x < -3 || x > 2))) U(x, y, y === 6 ? "#c9c9d2" : "#f4f4f8"); U(-4, 7, "#f4f4f8"); U(-4, 8, "#f4f4f8"); for (let i = 0; i < 4; i++) { U(-3 - i, 1 - i, "#f4f4f8"); U(-2 - i, 1 - i, "#f4f4f8"); } }
+  if (gear.has("tearmarks")) { U(2, 10, "#3aa36a"); U(2, 11, "#3aa36a"); U(4, 10, "#3aa36a"); }
+  if (gear.has("glasses")) { const g = "#c3c9d4"; for (let x = 1; x <= 5; x++) U(x, 6, g); U(1, 7, g); U(1, 8, g); U(3, 7, g); U(3, 8, g); U(5, 7, g); }
+  if (gear.has("beard")) { for (let y = 10; y <= 15; y++) for (let x = -2; x <= 4; x++) if (!(y >= 14 && (x < 0 || x > 2))) U(x, y, white); U(1, 16, white); }
+  if (gear.has("maskside") || gear.has("hollow")) { for (let y = 4; y <= 10; y++) for (let x = -4; x <= -1; x++) U(x, y, y === 7 ? "#c8102e" : "#f4f4f8"); }
+  if (gear.has("jawmask")) { for (let y = 10; y <= 12; y++) for (let x = 0; x <= 4; x++) if (!(y === 12 && x === 4)) U(x, y, y === 12 ? "#b9b9c4" : "#f4f4f8"); U(1, 10, "#7a7a86"); U(3, 10, "#7a7a86"); }
+
+  // the haori recolours the big arm's sleeve
+  if (haori) for (const q of px) if (q[1] >= 15 + down && q[1] <= 17 + down && q[0] <= -3 + lean && q[0] >= -8 + lean && (q[2] === top || q[2] === topD)) q[2] = q[2] === top ? "#f4f1e8" : "#d8d2c0";
+
+  if (lying) { // lying on the back: the whole drawing turned, head behind, face up
+    for (const q of px) { const x = q[0], y = q[1]; q[0] = y - 14; q[1] = 27 - (x + 8); }
+    hand = [0, 20];
+    return { px, hand, bob: 0, lean: 0 };
+  }
+  return { px, hand, bob: -down, lean };
 }
 
-/** The pixel buffer of a whole character in one pose, with a dark one-pixel outline, as on the reference.
- *  Origin (ox, oy) is the sprite's top centre (head top at y = 0). */
-export interface Sprite { w: number; h: number; data: Uint8ClampedArray<ArrayBuffer>; ox: number; oy: number }
+/** The body as 1-pixel rects (for flat silhouettes such as dash afterimages). */
+export function bodyRects(l: Look, _cyc = 0, o: BodyOpts = {}, pose?: Pose): { legs: Rect[]; upper: Rect[]; bob: number; lean: number } {
+  const b = bodyPix(l, o, pose ?? IDLE);
+  return { legs: [], upper: b.px.map(([x, y, c]) => [x, y, 1, 1, c] as Rect), bob: b.bob, lean: b.lean };
+}
+
+/** The pixel buffer of a whole character in one pose, with the reference's dark one-pixel outline around it.
+ *  Origin (ox, oy) is the body's (0, 0); `hand` is where the holding hand is, in the same coordinates. */
+export interface Sprite { w: number; h: number; data: Uint8ClampedArray<ArrayBuffer>; ox: number; oy: number; hand?: [number, number] }
 export function spritePix(l: Look, o: BodyOpts, pose: Pose): Sprite {
-  const b = bodyRects(l, 0, o, pose), W = 40, H = 46, ox = 20, oy = 15;
+  const b = bodyPix(l, o, pose), W = 40, H = 46, ox = 20, oy = 15;
   const data = new Uint8ClampedArray(W * H * 4);
-  const put = (rects: [number, number, number, number, string][], dx: number, dy: number) => {
-    for (const [x, y, w, h, col] of rects) {
-      const n = parseInt(col.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, bl = n & 255;
-      for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) {
-        const X = ox + x + xx + dx, Y = oy + y + yy + dy;
-        if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
-        const i = (Y * W + X) * 4; data[i] = r; data[i + 1] = g; data[i + 2] = bl; data[i + 3] = 255;
-      }
-    }
-  };
-  put(b.legs, 0, 0); put(b.upper, b.lean, -b.bob);
+  for (const [x, y, col] of b.px) {
+    const X = ox + x, Y = oy + y;
+    if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+    const n = parseInt(col.slice(1), 16), i = (Y * W + X) * 4;
+    data[i] = (n >> 16) & 255; data[i + 1] = (n >> 8) & 255; data[i + 2] = n & 255; data[i + 3] = 255;
+  }
   const on = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && (data[(y * W + x) * 4 + 3] ?? 0) > 0;
   const edge: number[] = [];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!on(x, y) && (on(x + 1, y) || on(x - 1, y) || on(x, y + 1) || on(x, y - 1))) edge.push(x, y);
   for (let i = 0; i < edge.length; i += 2) { const k = ((edge[i + 1] ?? 0) * W + (edge[i] ?? 0)) * 4; data[k] = 14; data[k + 1] = 12; data[k + 2] = 20; data[k + 3] = 255; }
-  return { w: W, h: H, data, ox, oy };
+  return { w: W, h: H, data, ox, oy, hand: b.hand };
 }
