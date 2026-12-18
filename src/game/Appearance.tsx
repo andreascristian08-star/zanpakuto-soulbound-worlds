@@ -1,29 +1,17 @@
-import { useEffect, useRef } from "react";
-import { HAIR_COLORS, HAIR_STYLES, IDLE, SKINS, spritePix, type Look } from "./look";
+import { CharacterSprite } from "./CharacterSprite";
+import { HAIR_COLORS, HAIR_STYLES, SKINS, type Look } from "./look";
 import { RACE_NAME, type Race } from "./races";
 import { WARDROBE, randomAppearance } from "./wardrobe";
 
 function Preview({ look, race, small = false }: { look: Look; race: Race; small?: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    const sp = spritePix(look, { races: [race] }, IDLE);
-    canvas.width = sp.w;
-    canvas.height = sp.h;
-    canvas.getContext("2d")?.putImageData(new ImageData(sp.data, sp.w, sp.h), 0, 0);
-  }, [look, race]);
   return (
-    <canvas
-      ref={ref}
-      width={40}
-      height={46}
+    <CharacterSprite
+      look={look}
+      race={race}
       aria-hidden={small}
-      role="img"
       aria-label={small ? undefined : "Your character"}
       data-testid={small ? undefined : "character-preview"}
       className={small ? "mx-auto w-16 max-w-full" : "w-40 max-w-full"}
-      style={{ imageRendering: "pixelated" }}
     />
   );
 }
