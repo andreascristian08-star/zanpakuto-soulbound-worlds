@@ -1,6 +1,6 @@
 // The systems from the major update: tablets, races and rare rolls, hidden powers, transformations, attributes,
 // skills, the Quincy bow, dodging and chests. Each test drives the real engine, headless.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Game, chestCount, type Item } from "../game/engine";
 import { buildCharacter, localDice, ALL_ODDS, HYBRID_ODDS, type Dice } from "../game/races";
 import { primaryOf } from "../game/roll";
@@ -173,7 +173,9 @@ describe("combat controls", () => {
       const a = g.projs.find((p) => p.shape === "arrow")!;
       return { drawn, net, dmg: a.dmg, speed: Math.hypot(a.vx, a.vy), r: a.r };
     };
+    const roll = vi.spyOn(Math, "random").mockReturnValue(0.99); // no critical hits: compare the draw alone
     const light = shot(5), half = shot(40), full = shot(140);
+    roll.mockRestore();
     expect(light.drawn).toBeLessThan(0.5);
     expect(half.drawn).toBeGreaterThanOrEqual(0.5); expect(half.drawn).toBeLessThan(1);
     expect(full.drawn).toBe(1);
