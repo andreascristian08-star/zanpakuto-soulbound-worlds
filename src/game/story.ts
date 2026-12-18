@@ -65,13 +65,17 @@ export interface BossDef {
   hint: string; intro: string; defeat: string; lines?: string[]; drops: [Item, number][]; lore?: string;
   /** Living World bosses: the one fragment only this boss leaves behind. Four of them make a Garganta Key. */
   fragment?: Item;
+  /** Spoken lines by moment (intro, combat, cero, hurt, low, defeat, and for Grand Fischer phase2 / change1 / change2). */
+  voice?: Partial<Record<"intro" | "combat" | "cero" | "hurt" | "low" | "defeat" | "phase2" | "change1" | "change2", string[]>>;
+  /** Named bosses keep exactly this life whatever the party size (the owner's numbers). */
+  fixedHp?: boolean;
 }
 export const BOSSES: BossDef[] = [
   {
     id: "menos", fragment: "frag_menos", name: "Menos Grande", title: "The giant behind the sky", realm: "living", kind: "grande", summon: "bait",
     needs: { quest: "rift" }, night: true, surface: true,
     // contact 8, stomp 15, Cero 8 every half second inside the beam
-    hp: 300, dmg: 8, xp: 400, atk: { speed: 24, ceroCharge: 1.5, ceroTime: 2.6, ceroDmg: 8, ceroTick: 0.5, stompDmg: 15, summons: 0, rest: 2.2 },
+    hp: 500, dmg: 8, xp: 400, fixedHp: true, atk: { speed: 24, ceroCharge: 1.5, ceroTime: 2.6, ceroDmg: 8, ceroTick: 0.5, stompDmg: 15, summons: 0, rest: 2.2 },
     hint: "Hollow Bait draws it out. It can only tear through the sky at night, above ground.",
     intro: "The sky splits open. A white mask leans through the tear... the Menos Grande has come!",
     defeat: "The Menos Grande crumbles into light. The tear it came through leads somewhere.",
@@ -80,23 +84,37 @@ export const BOSSES: BossDef[] = [
   {
     id: "kyoru", fragment: "frag_kyoru", name: "Kyoru", title: "The Arrancar who stepped through", realm: "living", kind: "kyoru", summon: "beacon",
     at: "living:rift", atName: "the scorched crater",
-    // 250 life; each travelling slash does 20, flies 20 blocks and stands 5 blocks tall
-    hp: 250, dmg: 0, xp: 600, atk: { slashDmg: 20, slashLen: 20, slashHigh: 5, slashSpeed: 520, dash: 640, windup: 0.3, rest: 0.35 },
+    // 350 life; sword hits do 20; each travelling slash does 20, flies 20 blocks and stands 7 blocks tall
+    hp: 350, dmg: 0, xp: 600, fixedHp: true, atk: { slashDmg: 20, slashLen: 20, slashHigh: 7, slashSpeed: 520, dash: 720, windup: 0.3, rest: 0.35, swordDmg: 20, dashDmg: 12, ceroDmg: 14, crossDmg: 22, entrance: 3.6 },
     hint: "The sky stayed thin where the Menos Grande leaned on it. Light an Arrancar Beacon at the scorched crater and something with a sword will answer.",
     intro: "A seam opens in the air above the crater. A man in white steps out, already bored. \"So you are what killed the Gillian.\"",
     defeat: "Kyoru looks at the hole in his chest as if he had forgotten it. \"Faster than me. Huh.\" He comes apart like ash.",
     lines: ["Too slow.", "Over here.", "Is that all a Menos is worth?", "Keep up."],
+    voice: {
+      intro: ["So... you're the one who summoned me?", "Try to keep up.", "Let's see how long you last."],
+      combat: ["Too slow!", "You couldn't even follow that?", "Come on! Fight back!", "You saw that coming? Impressive.", "Let's make this interesting."],
+      cero: ["Cero!", "Disappear!", "Let's see you dodge this!"],
+      hurt: ["Tch... lucky hit.", "You're starting to annoy me."],
+      low: ["Enough playing around!", "I haven't even started!"],
+      defeat: ["Impossible...", "This isn't over..."],
+    },
     drops: [["fang", 1], ["core", 2], ["crystal", 12], ["mask", 10]], lore: "kyoru_fall",
   },
   {
     id: "fischer", fragment: "frag_fischer", name: "Grand Fischer", title: "The angler of souls", realm: "living", kind: "fischer", summon: null,
     at: "living:village", atName: "the empty village",
-    // phase 1: 500 life, charge 25, falling Ceros 40 after exactly 1 s of warning. phase 2: 700 life, sword 8, same Ceros
-    hp: 500, dmg: 0, xp: 1200, atk: { hp2: 700, chargeDmg: 25, chargeWind: 0.7, chargeSpeed: 560, ceroDmg: 40, ceroWarn: 1, ceros: 4, swordDmg: 8, swordReach: 64, cine: 4.2 },
+    // phase 1: 700 life, charge 25, falling Ceros 40 after exactly 1 s of warning. phase 2: 900 life, sword 8 a slash, same Ceros
+    hp: 700, dmg: 0, xp: 1200, fixedHp: true, atk: { hp2: 900, chargeDmg: 25, chargeWind: 0.7, chargeSpeed: 560, ceroDmg: 40, ceroWarn: 1, ceros: 4, swordDmg: 8, swordReach: 70, cine: 5.2, girlCine: 4.8, shotDmg: 14 },
     hint: "After Kyoru falls, a girl is seen standing alone in the empty village. Only those who can see spirits can see her.",
     intro: "The girl's smile splits too wide. Fur and bone pour out of her like water from a cracked jar. \"You can see me. Then you are mine.\"",
     defeat: "Grand Fischer's sword breaks first, then the rest of him. For a moment a great many quiet faces look out of the dust, and are gone.",
     lines: ["Fifty years, and none of you learn.", "Shall I wear someone you miss?", "Run. It seasons the meat."],
+    voice: {
+      combat: ["You should have kept walking.", "You were foolish to trust me.", "Now... show me what you're capable of.", "You cannot escape me!", "Come closer!"],
+      phase2: ["Now you understand.", "You thought that was my true form?", "Your struggle is meaningless.", "Let us finish this.", "You will not leave here alive."],
+      change1: ["Did you really believe that I was helpless?"],
+      change2: ["You have seen only a fraction of my power."],
+    },
     drops: [["lure", 1], ["core", 5], ["crystal", 20], ["mask", 16]], lore: "fischer_fall",
   },
   {
@@ -291,14 +309,25 @@ export interface NpcDef {
   own?: boolean;
   /** A choice in conversation that turns this person into a boss fight. */
   act?: { label: string; boss: BossId };
+  /** A scripted conversation instead of topics: opening lines, one question, two answers with their own replies; then `boss`. */
+  choice?: { open: string[]; question: string; answers: { label: string; reply: string[] }[]; boss: BossId; voice: "girl" };
   /** Greetings: the last one whose condition holds is used. */
   greet: Line[]; topics: Topic[];
 }
 // NPCs wear the same base model as players: the outfit layer follows what they carry
 const L = (hair: string, style: number, skin: string, robe: string, sash: string, gear?: string[]): Look => ({ hair, style, skin, robe, sash, outfit: outfitFor(gear), ...(gear ? { gear } : {}) });
 export const NPCS: NpcDef[] = [
-  { id: "girl", name: "A girl in a white dress", title: "Alone in the empty village", realm: "living", site: "village", look: L("#1a1a22", 2, "#f8dcc0", "#f2f2f2", "#f2f2f2"), trait: "She never blinks.",
+  { id: "girl", name: "A girl in a white dress", title: "Alone in the empty village", realm: "living", site: "village", look: { ...L("#2a1f3a", 2, "#f4e2d6", "#ece8e2", "#d8d0e0"), outfit: 6 }, trait: "She never blinks.",
     when: { boss: "kyoru" }, until: "fischer", act: { label: "Reach out and take her hand", boss: "fischer" },
+    choice: {
+      open: ["Oh... you're here...", "I'm so glad...", "I was so alone...", "Could you help me?"],
+      question: "Why are you all alone out here? Where is your family?",
+      answers: [
+        { label: "Don't worry. I'll help you find someone.", reply: ["...You will? Really?", "Thank you... thank you...", "Please... don't leave me here.", "...Hee. You came so close. They always come so close."] },
+        { label: "Something about this doesn't feel right. Who are you really?", reply: ["...", "......", "Clever. Most of them never ask.", "It doesn't matter. You can see me. That is enough."] },
+      ],
+      boss: "fischer", voice: "girl",
+    },
     greet: [{ text: "...You can see me? Nobody sees me. I have been waiting by the river such a long time." }],
     topics: [
       { id: "who", label: "Who are you?", text: "I had a name. I think it washed away. Everyone here went somewhere without me. Will you stay? Just for a little while." },

@@ -56,6 +56,7 @@ export const FxSchema = z.discriminatedUnion("k", [
   z.object({ k: z.literal("f"), kind: z.enum(TREE_KINDS), h: z.number().int().min(1).max(80), x: z.number().int().min(-2_000_000).max(2_000_000), y: z.number().int().min(0).max(WH), dir: num(-1, 1), cr: z.boolean() }),
   z.object({ k: z.literal("c"), x: z.number().int().min(-2_000_000).max(2_000_000), y: z.number().int().min(0).max(WH), dir: num(-1, 1) }),
   z.object({ k: z.literal("p"), m: z.enum(["attack", "ranged", "dash", "hurt", "block"]), d: num(0, 3) }),
+  z.object({ k: z.literal("v"), x: big2, y: big2, t: z.string().max(120), s: z.enum(["girl", "fischer1", "fischer2", "kyoru", "menos"]) }),
 ]);
 export const HazSchema = z.object({ x: big, gy: big, warn: num(-10, 30), fire: num(-10, 30), dmg: num(0, 1e4) });
 
@@ -76,6 +77,8 @@ export const StateSchema = z.object({
   tseq: z.number().int().min(0).optional(),
   /** Host only, while guests share its realm: the monsters, enemy shots and falling-Cero warnings there. */
   foes: z.array(FoeSchema).max(80).optional(),
+  /** A boss cinematic running on the host (Kyoru's entrance, the girl's transformation, the mask): every guest plays it too. */
+  cine: z.object({ kind: z.enum(["kyoru", "girl", "mask"]), t: num(0, 30), dur: num(0, 30), x: big, y: big, title: z.string().max(80) }).optional(),
   shots: z.array(ShotSchema).max(160).optional(),
   haz: z.array(HazSchema).max(40).optional(),
   /** Host only: hits on the boss since its last message (damage, critical), so every health bar shows every hit. */

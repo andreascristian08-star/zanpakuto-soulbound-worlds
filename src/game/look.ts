@@ -42,12 +42,12 @@ export function randomLook(): Look {
 /** How the body is moving. `phase` runs with distance walked (or the progress of an attack), `t` is time.
  *  `frame` is set by the engine to pick one of the fixed animation frames. */
 export interface Pose {
-  mode: "idle" | "walk" | "run" | "jump" | "fall" | "dash" | "hurt" | "attack" | "ranged" | "block" | "death";
+  mode: "idle" | "walk" | "run" | "jump" | "fall" | "dash" | "hurt" | "attack" | "ranged" | "block" | "death" | "talk";
   phase: number; t: number; frame?: number;
 }
 export const IDLE: Pose = { mode: "idle", phase: 0, t: 0 };
 /** Frames in each animation (as on the reference sheet). */
-export const POSE_FRAMES: Record<Pose["mode"], number> = { idle: 4, walk: 6, run: 6, jump: 4, fall: 2, dash: 2, hurt: 3, attack: 6, ranged: 6, block: 2, death: 5 };
+export const POSE_FRAMES: Record<Pose["mode"], number> = { idle: 4, walk: 6, run: 6, jump: 4, fall: 2, dash: 2, hurt: 3, attack: 6, ranged: 6, block: 2, death: 5, talk: 4 };
 
 export interface BodyOpts { armor?: boolean; haori?: boolean; bankai?: boolean; races?: string[];
   /** Kept for callers; both arms are always part of the body now. */
@@ -59,7 +59,7 @@ export interface BodyOpts { armor?: boolean; haori?: boolean; bankai?: boolean; 
 export const ARM_STEPS = 24;
 
 /** Outfits: the clothing layer over the base body. */
-export const OUTFITS = ["Shihakusho", "Captain's haori", "Arrancar whites", "Open jacket", "Quincy coat", "Hollow form"];
+export const OUTFITS = ["Shihakusho", "Captain's haori", "Arrancar whites", "Open jacket", "Quincy coat", "Hollow form", "Dress"];
 /** Accessories, any number of them. */
 export const ACCESSORIES: [string, string][] = [
   ["headband", "Headband"], ["scarf", "Scarf"], ["glasses", "Glasses"], ["hairpieces", "Hair pieces"], ["swordback", "Sword on back"],
@@ -186,9 +186,9 @@ function bodyPix(l: Look, o: BodyOpts, ps: Pose): { px: Px[]; hand: [number, num
   const gear = new Set([...(l.gear ?? []).map((g) => ALIAS[g] ?? g), ...(o.races?.includes("hollow") ? ["hollow"] : []), ...(o.races?.includes("quincy") ? ["quincy"] : [])]);
   const outfit = l.outfit ?? 0, white = "#f2f2f2", whiteD = "#c9c7c0", line = "#0e0c14", eye = "#0a0a10";
   const base = o.bankai ? shade(l.robe, 0.6) : l.robe;
-  const top = outfit === 2 || outfit === 3 ? "#ecebe4" : outfit === 4 ? "#f2f4f8" : outfit === 5 ? "#f0f0f0" : base;
+  const top = outfit === 2 || outfit === 3 ? "#ecebe4" : outfit === 4 ? "#f2f4f8" : outfit === 5 ? "#f0f0f0" : outfit === 6 ? shade(l.robe, 1) : base;
   const topD = shade(top, top === base ? 0.7 : 0.82);
-  const pant = outfit >= 2 ? (outfit === 4 ? "#e8eaf0" : "#e2e0d8") : shade(l.robe, 0.62), pantD = shade(pant, 0.75);
+  const pant = outfit === 6 ? l.skin : outfit >= 2 ? (outfit === 4 ? "#e8eaf0" : "#e2e0d8") : shade(l.robe, 0.62), pantD = shade(pant, outfit === 6 ? 0.84 : 0.75);
   const sk = l.skin, skD = shade(sk, 0.84), hr = l.hair, hrD = shade(hr, 0.72), hrL = shade(hr, 1.25);
   const n = POSE_FRAMES[ps.mode], fr = (ps.frame ?? 0) % n, m = ps.mode;
 
@@ -211,6 +211,7 @@ function bodyPix(l: Look, o: BodyOpts, ps: Pose): { px: Px[]; hand: [number, num
     case "attack": { const k = k6([0, 1, 2, 2, 1, 0]); fdx = k; bdx = -k; lean = k > 1 ? 1 : 0; down = k > 1 ? 1 : 0; mouth = k > 1; armB = -k; break; }
     case "ranged": lean = fr > 3 ? -1 : 0; fdx = 1; bdx = -1; armB = -1; break;
     case "block": down = 1; lean = -1; fdx = 1; bdx = -1; break;
+    case "talk": mouth = fr === 1 || fr === 3; down = fr === 2 ? 1 : 0; armB = fr === 1 ? -1 : fr === 2 ? 1 : 0; eyes = "open"; break; // speaking: the mouth moves, a small gesture
     case "death": eyes = "hurt"; if (fr === 0) lean = -1; else if (fr === 1) { down = 3; fdx = 1; bdx = -1; } else if (fr === 2) { down = 5; lean = 1; fdx = 2; bdx = -2; } break;
   }
   const lying = m === "death" && fr >= 3;
@@ -252,6 +253,7 @@ function bodyPix(l: Look, o: BodyOpts, ps: Pose): { px: Px[]; hand: [number, num
   if (outfit === 3) { for (let y = 14; y <= 17; y++) for (let x = -1; x <= 1; x++) U(x, y, sk); U(0, 16, skD); U(-1, 15, skD); } // open jacket: chest
   else if (outfit === 5) { U(-1, 15, l.sash); U(0, 15, l.sash); U(1, 17, l.sash); U(2, 17, l.sash); U(-2, 19, l.sash); U(-1, 20, l.sash); for (let x = -3; x <= 2; x++) U(x, 13, "#ffffff"); } // markings, a ruff
   else if (outfit === 2) { for (let x = -1; x <= 2; x++) { U(x, 13, top); U(x, 14, topD); } } // a high collar
+  else if (outfit === 6) { U(-1, 14, topD); U(0, 14, topD); U(1, 14, topD); for (let x = -3; x <= 2; x++) U(x, 17, topD); } // a plain dress: a round neck, a seam at the waist
   else { U(0, 14, white); U(1, 14, white); U(1, 15, white); U(0, 15, topD); U(-1, 16, topD); } // the crossed collar
   if (outfit === 4) { // the Quincy coat: a blue cross, a long hem over the thighs
     U(1, 15, l.sash); U(0, 16, l.sash); U(1, 16, l.sash); U(2, 16, l.sash); U(1, 17, l.sash);
@@ -265,6 +267,7 @@ function bodyPix(l: Look, o: BodyOpts, ps: Pose): { px: Px[]; hand: [number, num
   if (gear.has("quincy") && outfit !== 4) { U(1, 15, "#3fa0ff"); U(0, 16, "#3fa0ff"); U(1, 16, "#3fa0ff"); U(2, 16, "#3fa0ff"); U(1, 17, "#3fa0ff"); }
   if (gear.has("hollow")) { U(0, 15, "#000000"); U(1, 15, "#000000"); U(0, 16, "#000000"); U(1, 16, "#3a0010"); } // the hole
 
+  if (outfit === 6) for (let y = 18; y <= 24; y++) { const w = Math.floor((y - 18) / 2); for (let x = -4 - w; x <= 3 + w; x++) U(x, y, y === 24 ? shade(top, 0.8) : x === -4 - w ? shade(top, 0.85) : top); } // the skirt, flaring to the knee
   // ---- the facing-side arm: hanging as on the reference, or reaching out (joined at the shoulder) to hold something
   let hand: [number, number] = [5 + lean, 19 + down];
   if (o.armAng === undefined) {

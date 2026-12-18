@@ -443,7 +443,7 @@ export class MpSession {
 
   // ---------------------------------------------------------------- shared combat: host side
   /** The host's monsters, enemy shots and falling-Cero warnings, for the guests in its realm. */
-  private combatState(): Pick<StateMsg, "foes" | "shots" | "haz"> {
+  private combatState(): Pick<StateMsg, "foes" | "shots" | "haz" | "cine"> {
     const g = this.g;
     const foes: Foe[] = g.enemies.slice(0, 80).map((e) => {
       e.id ??= ++g.eid;
@@ -457,7 +457,8 @@ export class MpSession {
       x: p.x, y: p.y, vx: p.vx, vy: p.vy, r: p.r, color: p.color, shape: p.shape, life: Math.min(60, Math.max(0, p.life)), ...(p.tall !== undefined ? { tall: p.tall } : {}), ...(p.grav !== undefined ? { grav: p.grav } : {}),
     }));
     const haz = g.hazards.slice(0, 40).map((h) => ({ x: h.x, gy: h.gy, warn: h.warn, fire: h.fire, dmg: h.dmg }));
-    return { foes, shots, haz };
+    const ci = g.cine;
+    return { foes, shots, haz, ...(ci ? { cine: { kind: ci.kind, t: Math.max(0, ci.t), dur: ci.dur, x: ci.x, y: ci.y, title: ci.title } } : {}) };
   }
 
   /** Rate limit: may this guest do one more of `what` now? */
@@ -595,6 +596,8 @@ export class MpSession {
     const shots: Proj[] = (m.shots ?? []).map((s) => ({ ...s, dmg: 0, friendly: false, pierce: true, hit: new Set(), explode: 0, home: false, elemental: false, bomb: false } as Proj));
     g.projs = g.projs.filter((p) => p.friendly).concat(shots);
     g.hazards = (m.haz ?? []).map((h) => ({ ...h, hit: false }));
+    // the host's cinematic plays here too, in step with it
+    if (m.cine) g.cine = { ...m.cine }; else if (g.cine) g.cine = null;
   }
 
   /** A monster this guest fought has fallen: its own drops, experience, quest progress and boss credit, once. */

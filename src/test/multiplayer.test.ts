@@ -1,6 +1,7 @@
 // Two (or more) independent game clients in one shared world, connected through the same session code the
 // browser uses, over an in-memory network with a controllable clock, latency, loss, duplicates and drops.
 import { describe, expect, it } from "vitest";
+import { bossById } from "../game/story";
 import { Game, WW, chestCount, chestFrom } from "../game/engine";
 import { BOSSES } from "../game/story";
 import { xpNeed } from "../game/rpg";
@@ -556,7 +557,7 @@ describe("multiplayer: shared combat and world changes", () => {
     expect(chestCount(cal.g.chests[key], "shard")).toBe(chestCount(w.host.g.chests[key], "shard")); // Cal sees the change too
   });
 
-  it("a guest can call a boss: the host spawns it near her, its life grows with the party, and the item is spent once", () => {
+  it("a guest can call a boss: the host spawns it near her with the owner's fixed life, and the item is spent once", () => {
     const w = world();
     const bea = w.guest(1, "Bea");
     w.run(800);
@@ -567,7 +568,7 @@ describe("multiplayer: shared combat and world changes", () => {
     w.run(600);
     const boss = w.host.g.enemies.find((e) => e.boss === "menos");
     expect(boss).toBeTruthy();
-    expect(boss!.max).toBe(Math.round(300 * 1.6)); // two players in the realm
+    expect(boss!.max).toBe(500); // the named bosses keep the owner's numbers whatever the party size
     expect(bea.g.inv.bait).toBe(0);
     expect(bea.g.snapshot().boss?.name).toBe("Menos Grande");
   });
@@ -808,5 +809,33 @@ describe("shared animations: everyone sees what everyone does", () => {
     w.run(200);
     expect(remoteOf(w.host, bea)?.act?.mode).toBe("dash");
     expect(w.host.g.remoteGhosts.length).toBeGreaterThan(0);
+  });
+});
+
+describe("boss cinematics are shared", () => {
+  it("Kyoru's entrance plays on a guest's screen in step with the host, and ends there when it ends on the host", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(1200);
+    w.host.g.story.bosses.push("menos");
+    w.host.g.spawnBoss(bossById("kyoru")!);
+    w.run(300);
+    expect(bea.g.cine?.kind).toBe("kyoru");
+    expect(bea.g.cine?.title).toBe("KYORU – ARRANCAR");
+    expect(bea.g.enemies.some((e) => e.kind === "kyoru" && e.state === 9)).toBe(true);
+    w.host.g.cine!.t = 0; w.host.g.update(1 / 60);
+    w.run(400);
+    expect(w.host.g.cine).toBeNull();
+    expect(bea.g.cine).toBeNull();
+    expect(bea.g.enemies.find((e) => e.kind === "kyoru")?.state).not.toBe(9);
+  });
+  it("a boss's spoken line reaches the guest", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(1200);
+    w.host.g.story.bosses.push("menos");
+    w.host.g.spawnBoss(bossById("kyoru")!);
+    w.run(300);
+    expect(bea.g.speech.some((q) => bossById("kyoru")!.voice!.intro!.includes(q.text))).toBe(true);
   });
 });

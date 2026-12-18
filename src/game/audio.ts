@@ -1,7 +1,7 @@
 // Location-based ambience and music, synthesised with WebAudio so no sound files are needed.
 // One wind layer, one drone layer and one note sequencer are shared by every place: changing place
 // only retunes them with a smooth ramp, so two places never play on top of each other.
-export type Scene = "forest" | "night" | "snow" | "dunes" | "cave" | "sky" | "hueco" | "huecocave" | "soul" | "boss";
+export type Scene = "forest" | "night" | "snow" | "dunes" | "cave" | "sky" | "hueco" | "huecocave" | "soul" | "boss" | "menos" | "kyoru" | "girl" | "fischer1" | "fischer2";
 
 interface SceneDef {
   wind: number; windHz: number; drone: number; droneHz: number;
@@ -20,8 +20,26 @@ const SCENES: Record<Scene, SceneDef> = {
   huecocave: { wind: 0.012, windHz: 160, drone: 0.022, droneHz: 41, scale: [0, 1, 6], root: 98, step: 3, chance: 0.25, wave: "sawtooth", vol: 0.009, len: 3, event: "howl" },
   soul: { wind: 0.01, windHz: 600, drone: 0.004, droneHz: 147, scale: [0, 1, 5, 7, 8, 12], root: 294, step: 0.6, chance: 0.5, wave: "triangle", vol: 0.03, len: 0.9, event: "chime" },
   boss: { wind: 0.02, windHz: 300, drone: 0.02, droneHz: 55, scale: [0, 3, 5, 6, 7, 10], root: 110, step: 0.21, chance: 0.95, wave: "sawtooth", vol: 0.022, len: 0.2 },
+  // the Menos Grande: slow, heavy, a deep drone and distant howls
+  menos: { wind: 0.04, windHz: 220, drone: 0.03, droneHz: 41, scale: [0, 1, 6, 7], root: 82, step: 0.62, chance: 0.6, wave: "sawtooth", vol: 0.02, len: 0.9, event: "howl" },
+  // Kyoru: fast and tight, a racing pulse
+  kyoru: { wind: 0.01, windHz: 600, drone: 0.012, droneHz: 73, scale: [0, 2, 3, 7, 8, 10, 12], root: 147, step: 0.15, chance: 0.9, wave: "square", vol: 0.016, len: 0.12 },
+  // the girl: a slow music box, hushed
+  girl: { wind: 0.006, windHz: 500, drone: 0.004, droneHz: 110, scale: [0, 3, 7, 8, 12, 15], root: 523, step: 0.85, chance: 0.75, wave: "sine", vol: 0.02, len: 1.6, event: "chime" },
+  // Grand Fischer, Hollow: ominous, low and dragging
+  fischer1: { wind: 0.02, windHz: 260, drone: 0.026, droneHz: 49, scale: [0, 1, 3, 6, 7], root: 98, step: 0.32, chance: 0.85, wave: "sawtooth", vol: 0.02, len: 0.35, event: "howl" },
+  // Grand Fischer, Awakened: the same theme, faster and higher, more urgent
+  fischer2: { wind: 0.02, windHz: 320, drone: 0.022, droneHz: 55, scale: [0, 1, 3, 6, 7, 10, 12], root: 131, step: 0.17, chance: 0.95, wave: "sawtooth", vol: 0.022, len: 0.16 },
 };
 
+/** Fight music: how often the bass pulses, the kick, and the lift every fourth bar. */
+const PULSE: Partial<Record<Scene, { every: number; drum: number; kick: number; lift: number; vol: number; len: number }>> = {
+  boss: { every: 1, drum: 4, kick: 60, lift: 1.189, vol: 0.03, len: 0.16 },
+  menos: { every: 2, drum: 2, kick: 45, lift: 1.06, vol: 0.035, len: 0.5 },
+  kyoru: { every: 1, drum: 2, kick: 70, lift: 1.335, vol: 0.026, len: 0.1 },
+  fischer1: { every: 2, drum: 4, kick: 52, lift: 1.06, vol: 0.03, len: 0.3 },
+  fischer2: { every: 1, drum: 2, kick: 58, lift: 1.189, vol: 0.032, len: 0.14 },
+};
 export class Ambience {
   scene: Scene | null = null;
   private master: GainNode | null = null;
@@ -61,16 +79,17 @@ export class Ambience {
         this.windGain?.gain.setTargetAtTime(s.wind, t, 0.7); this.windFilter?.frequency.setTargetAtTime(s.windHz, t, 0.7);
         this.droneGain?.gain.setTargetAtTime(s.drone, t, 0.7);
         for (const o of this.drones) o.frequency.setTargetAtTime(s.droneHz, t, 0.7);
-        this.stepT = scene === "boss" ? 0.3 : 1.5; this.eventT = 3; this.beat = 0;
+        this.stepT = PULSE[scene] ? 0.3 : 1.5; this.eventT = 3; this.beat = 0;
       }
       if (muted) return;
       this.windGain?.gain.setTargetAtTime(s.wind * (0.7 + 0.5 * Math.sin(t * 0.35) ** 2), t, 0.5);
       this.stepT -= dt;
       if (this.stepT <= 0) {
         this.stepT += s.step; this.beat++;
-        if (scene === "boss") { // a driving pulse with stabs on top
-          this.note(ac, "square", s.root / 2 * (this.beat % 16 < 12 ? 1 : 1.189), 0.03, 0.16);
-          if (this.beat % 4 === 0) this.note(ac, "triangle", 60, 0.07, 0.18, 35);
+        const pu = PULSE[scene];
+        if (pu) { // a driving pulse under the fight, each boss its own
+          if (this.beat % pu.every === 0) this.note(ac, "square", s.root / 2 * (this.beat % 16 < 12 ? 1 : pu.lift), pu.vol, pu.len);
+          if (this.beat % pu.drum === 0) this.note(ac, "triangle", pu.kick, 0.07, 0.18, pu.kick * 0.55);
         }
         if (Math.random() < s.chance) {
           let i = this.last + (Math.random() < 0.7 ? (Math.random() < 0.5 ? -1 : 1) : Math.floor(Math.random() * 5) - 2);

@@ -6,7 +6,7 @@
 import type { Pix } from "./trees";
 
 export type HollowLook = "small" | "modified" | "swordsman" | "fishbone" | "pequeno" | "bat" | "winged" | "adjuchas" | "ayon" | "rift" | "grande";
-export type HollowAnim = "idle" | "move" | "windup" | "attack" | "cero" | "stomp" | "death";
+export type HollowAnim = "idle" | "move" | "windup" | "attack" | "cero" | "stomp" | "death" | "hurt";
 
 /** Frames in each animation, per look (missing: the look does not have that animation). */
 export const FRAMES: Record<HollowLook, Partial<Record<HollowAnim, number>>> = {
@@ -20,7 +20,7 @@ export const FRAMES: Record<HollowLook, Partial<Record<HollowAnim, number>>> = {
   adjuchas: { idle: 4, move: 6, windup: 2, attack: 4 },
   ayon: { idle: 4, move: 6, windup: 2, attack: 3 },
   rift: { idle: 4, move: 5 },
-  grande: { idle: 8, move: 8, cero: 6, stomp: 6, death: 5 },
+  grande: { idle: 8, move: 8, cero: 6, stomp: 6, death: 5, hurt: 4 },
 };
 
 // ---------- a tiny raster kit ----------
@@ -197,55 +197,113 @@ function paintHollow(look: HollowLook, anim: HollowAnim, f: number): Pix {
   }
 }
 
-/** The Menos Grande, as tall as a tower: a long black-violet robe in flowing folds, bone spikes at the shoulders,
- *  a hole in its middle, a small beaked white mask on top and clawed feet under the hem. */
+/** The Menos Grande, after the owner's "Gillian Menos Grande (Terraria Style)" sheet: a towering hooded robe,
+ *  narrow at the hood and broad below, its sides torn into hanging shreds, near-black with violet streaks that
+ *  fan out and down from the throat, a ringed hole in its middle, two bone spikes at each shoulder, a white
+ *  egg-shaped mask with a long beak peering out of the hood, and white claws under a ragged hem. */
 function paintMenos(anim: HollowAnim, f: number): Pix {
-  const W = 150, H = 450, p = make(W, H + 40, W / 2, H + 2), cx = W / 2;
+  const W = 190, H = 450, p = make(W, H + 40, W / 2, H + 2), cx = W / 2;
   const n = FRAMES.grande[anim] ?? 1, ph = (f / n) * Math.PI * 2;
-  const DARK = "#1c1530", MID = "#2c2246", LIGHT = "#4a3a6e", RIM = "#6b5a94";
-  const sway = anim === "idle" ? Math.sin(ph) * 4 : anim === "move" ? Math.sin(ph) * 6 : 0;
+  const BLACK = "#120d1c", DARK = "#1f1732", MID = "#3a2d58", LIGHT = "#54447a", HI = "#6e5e9a";
+  const sway = anim === "idle" ? Math.sin(ph) * 4 : anim === "move" ? Math.sin(ph) * 6 : anim === "stomp" ? [0, -2, -4, -5, 2, 1][f] ?? 0 : 0;
+  const lean = anim === "move" ? Math.sin(ph) * 2 : 0;
   const dissolve = anim === "death" ? f / 4 : 0;
-  const top = 40, maskY = 30;
-  // the robe: narrow cowl widening to a ragged hem, swaying more the lower it goes
+  const hurt = anim === "hurt" ? f : -1;
+  const top = 46; // the top of the shoulders; the hood and mask sit above
+  const half = (u: number) => 20 + 46 * Math.min(1, Math.pow(u / 0.42, 0.8)) + (u > 0.42 ? 4 * Math.sin((u - 0.42) * 3) : 0) - (u > 0.9 ? (u - 0.9) * 30 : 0);
+  const hash = (a: number, b: number) => (((a * 73856093) ^ (b * 19349663)) >>> 0) % 1000 / 1000;
+  // smooth value noise, so streaks and tears are irregular like brush strokes rather than a pattern
+  const vn = (x: number, y: number) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const a0 = hash(xi, yi), a1 = hash(xi + 1, yi), b0 = hash(xi, yi + 1), b1 = hash(xi + 1, yi + 1); return (a0 + (a1 - a0) * sx) * (1 - sy) + (b0 + (b1 - b0) * sx) * sy; };
+  // ---- the robe
+  // torn fins along both sides at uneven heights, each narrowing to a point that hangs outward: [side, row, length, reach]
+  const shreds: [number, number, number, number][] = [];
+  for (const sd of [-1, 1]) for (let y = top + 36 + hash(sd, 9) * 24; y < H - 24; y += 20 + hash(Math.floor(y), sd) * 30) shreds.push([sd, Math.floor(y), 16 + hash(Math.floor(y), sd + 5) * 26, 5 + hash(Math.floor(y), sd + 7) * 16]);
+  const rowL: number[] = [], rowR: number[] = [];
   for (let y = top; y < H; y++) {
-    const u = (y - top) / (H - top), half = 10 + Math.pow(u, 0.85) * (W / 2 - 12), off = sway * u * u;
-    for (let x = Math.floor(cx - half + off); x <= cx + half + off; x++) {
-      const v = (x - (cx - half + off)) / (2 * half);
-      const fold = Math.sin(v * 22 + u * 3 + (anim === "move" ? ph * 0.5 : 0)) + Math.sin(v * 9 - u * 7) * 0.6;
-      let col = fold > 0.9 ? LIGHT : fold > -0.2 ? MID : DARK;
-      if (v < 0.06 || v > 0.94) col = DARK;
-      if (dissolve && ((x * 7919 + y * 104729) % 97) / 97 < dissolve) continue;
-      px(p, x, y, col);
+    const u = (y - top) / (H - top), off = sway * u * u + lean * u;
+    const hwL = half(u) + (vn(y / 50, 1) - 0.5) * 8, hwR = half(u) + (vn(y / 50, 4) - 0.5) * 8;
+    let l = cx - hwL + off, r = cx + hwR + off;
+    for (const [sd, y0, len, reach] of shreds) if (y >= y0 && y < y0 + len) { const k = (y - y0) / len, w = reach * Math.pow(k, 1.3), fl = anim === "idle" || anim === "move" ? Math.sin(ph + y0) * 2 * k : 0; if (sd < 0) l = Math.min(l, cx - hwL + off - w - fl); else r = Math.max(r, cx + hwR + off + w + fl); }
+    rowL[y] = l; rowR[y] = r;
+    for (let x = Math.floor(l); x <= r; x++) {
+      if (dissolve && hash(x, y) < dissolve * 0.9) continue;
+      const edge = Math.min(x - l, r - x);
+      px(p, x, y, edge < 3 || vn(x / 11, y / 23) < 0.3 ? BLACK : DARK);
     }
   }
-  // the ragged hem: long tattered strips
-  for (let x = 8; x < W - 8; x += 3) { const len = 6 + ((x * 37) % 13) + Math.round(Math.sin(ph + x * 0.2) * 2); for (let k = 0; k < len; k++) px(p, x + Math.round(sway * 0.8), H - 2 + k * 0.5, k % 3 ? MID : DARK); }
-  // the hole, a little above its middle
-  for (let y = -26; y <= 26; y++) for (let x = -14; x <= 14; x++) { const d = (x / 14) ** 2 + (y / 26) ** 2; if (d <= 1) px(p, cx + x + sway * 0.25, 230 + y, d > 0.72 ? LIGHT : "#000000"); }
-  // bone spikes jutting from the shoulders
-  for (const [sx, sy, dx, dy] of [[-1, 120, -1, -0.6], [-1, 160, -1, -0.3], [1, 110, 1, -0.7], [1, 150, 1, -0.4]] as const) {
-    const bx = cx + sx * (10 + (sy - top) * 0.2), by = sy;
-    for (let k = 0; k < 26; k++) { const w = Math.max(1, 4 - Math.floor(k / 7)); for (let a = 0; a < w; a++) px(p, bx + dx * k, by + dy * k + a, k > 20 ? "#ffffff" : "#d9d9e0"); }
+  // the folds: long pointed strokes in lighter violet, fanning out and down from the throat and bending round the hole
+  const holeY = top + Math.round((H - top) * 0.42);
+  for (let i = 0; i < 46; i++) {
+    const u0 = hash(i, 21) * 0.92, y0 = top + 6 + u0 * (H - top - 30), hw0 = half(u0);
+    let x = cx + (hash(i, 22) * 2 - 1) * hw0 * 0.85, y = y0;
+    const side = x < cx ? -1 : 1, len = 50 + hash(i, 23) * 110, wid = 3.5 + hash(i, 24) * 5, spread = 0.12 + hash(i, 25) * 0.35;
+    const lightest = hash(i, 26) > 0.6;
+    for (let k = 0; k < len; k++) {
+      const t = k / len, w = Math.max(0.6, wid * Math.sin(Math.PI * Math.min(1, t * 1.15)));
+      // round the hole: strokes near it are pushed out sideways
+      const dh = (y - holeY) / 46, near = Math.abs(dh) < 1 && Math.abs(x - cx) < 34 ? (1 - Math.abs(dh)) * 0.9 : 0;
+      x += side * (spread + near); y += 1;
+      if (y >= H || x < (rowL[Math.round(y)] ?? cx) + 3 || x > (rowR[Math.round(y)] ?? cx) - 3) break;
+      const yy = Math.round(y), xo = sway * ((yy - top) / (H - top)) ** 2;
+      for (let a = -w; a <= w; a++) {
+        if (dissolve && hash(Math.round(x + a), yy) < dissolve * 0.9) continue;
+        px(p, x + a + xo, yy, Math.abs(a) < w * 0.35 && lightest ? HI : Math.abs(a) < w * 0.7 ? LIGHT : MID);
+      }
+    }
   }
-  // the cowl and the mask with its long beak (facing right)
-  for (let y = top - 14; y < top + 10; y++) { const half = 11 - Math.abs(y - top) * 0.25; for (let x = Math.floor(cx - half); x <= cx + half; x++) px(p, x, y, DARK); }
-  for (let y = 0; y < 28; y++) for (let x = -9; x <= 9; x++) { const d = (x / 9) ** 2 + ((y - 14) / 14) ** 2; if (d <= 1) px(p, cx + x, maskY - 14 + y, d > 0.7 ? "#b9b9c4" : "#f2f2f6"); }
-  for (let k = 0; k < 26; k++) for (let a = 0; a < Math.max(1, 5 - k / 5); a++) px(p, cx + 6 + k, maskY - 2 + a + k * 0.15, k > 22 ? "#ffffff" : "#e4e4ea"); // the beak
-  for (const ex of [-5, 2]) for (let a = 0; a < 3; a++) for (let b = 0; b < 4; b++) px(p, cx + ex + a, maskY - 6 + b, "#000000");
-  for (let i = -4; i <= 4; i += 2) px(p, cx + i, maskY + 9, "#000000");
-  // a Cero gathering at its mouth, growing over the frames
-  if (anim === "cero") { const r = [2, 4, 6, 8, 9, 7][f] ?? 2; for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) { const d = Math.hypot(x, y); if (d <= r) px(p, cx + 30 + x, maskY + 2 + y, d < r * 0.4 ? "#ffffff" : d < r * 0.75 ? "#d6b4ff" : "#9b4dff"); } }
+  // the hole, with a pale ring and a darker collar of robe around it
+  const hy = top + Math.round((H - top) * 0.42), hxo = Math.round(sway * 0.2 + lean * 0.4);
+  for (let y = -40; y <= 40; y++) for (let x = -30; x <= 30; x++) {
+    const d = (x / 20) ** 2 + (y / 30) ** 2;
+    if (d <= 1) px(p, cx + x + hxo, hy + y, d > 0.66 ? (d > 0.82 ? HI : LIGHT) : "#05030a");
+    else if (d <= 1.9 && hash(x, y) > 0.3) px(p, cx + x + hxo, hy + y, d < 1.3 ? BLACK : DARK);
+  }
+  // the ragged hem: pointed tatters hanging below the robe, longer at the sides
+  for (let x = -66; x <= 66; x += 7 + Math.floor(hash(x, 8) * 5)) {
+    const len = 12 + hash(x, 7) * 18 + Math.abs(x) * 0.12 + (anim === "move" ? Math.sin(ph + x * 0.1) * 3 : 0), w0 = 4 + hash(x, 6) * 4;
+    for (let k = 0; k < len; k++) { const w = Math.max(1, Math.round(w0 * (1 - k / len))); for (let a = 0; a < w; a++) px(p, cx + x + a + Math.round(sway * 0.9 + (k * x) / 160), H - 3 + k, a === 0 ? BLACK : k < len * 0.5 && hash(x, k) > 0.6 ? MID : DARK); }
+  }
+  // two bone spikes from each shoulder, pointing up and out
+  for (const [sd, sy, len] of [[-1, top + 34, 34], [-1, top + 70, 26], [1, top + 26, 30], [1, top + 60, 28]] as const) {
+    const u = (sy - top) / (H - top), bx = cx + sd * (half(u) - 4) + sway * u * u, ang = sd < 0 ? Math.PI + 0.42 : -0.42;
+    for (let k = 0; k < len; k++) { const w = Math.max(1, 5 - Math.floor((k / len) * 5)); for (let a = 0; a < w; a++) px(p, bx + Math.cos(ang) * k, sy + Math.sin(ang) * k + a - w / 2, k > len - 6 ? "#ffffff" : a === w - 1 ? "#a9a9b6" : "#e4e4ec"); }
+  }
+  // the hood: a pointed cowl, its tip leaning back, the mask filling its opening
+  const hx = cx + Math.round(sway * 0.05);
+  for (let y = 0; y < 62; y++) {
+    const u = y / 62, hw2 = 4 + 18 * Math.sin(Math.min(1, u * 1.25) * Math.PI / 2), tipBack = (1 - u) * -8;
+    for (let x = Math.floor(hx - hw2 + tipBack); x <= hx + hw2 * 0.85 + tipBack * 0.5; x++) px(p, x, y, x < hx - hw2 + tipBack + 2 ? BLACK : u < 0.2 ? DARK : MID);
+  }
+  // the mask: a white egg in the hood opening, shaded on its back side, two dark holes, and the long beak
+  const mx = hx + 6, my = 30;
+  for (let y = -21; y <= 21; y++) for (let x = -13; x <= 13; x++) {
+    const d = (x / 13) ** 2 + (y / 21) ** 2;
+    if (d <= 1) px(p, mx + x, my + y, x < -6 || d > 0.8 ? "#b9b9c6" : x < -2 ? "#dedee6" : "#f6f6fa");
+  }
+  for (let a = 0; a < 5; a++) for (let b = 0; b < 7; b++) if (!((a === 0 || a === 4) && (b === 0 || b === 6))) px(p, mx - 7 + a, my - 8 + b, "#05030a"); // the eye
+  for (let a = 0; a < 4; a++) for (let b = 0; b < 11; b++) if (!((b === 0 || b === 10) && (a === 0 || a === 3))) px(p, mx - 4 + a, my + 3 + b, "#05030a"); // the long hole below it
+  const beakY = my - 6;
+  for (let k = 0; k < 38; k++) { const w = Math.max(1, 7 - Math.floor(k / 6)); for (let a = 0; a < w; a++) px(p, mx + 10 + k, beakY + a + Math.floor(k / 9), a === w - 1 ? "#a9a9b6" : k > 28 ? "#ffffff" : "#eeeef4"); }
+  // a Cero gathering at the beak, growing over the frames, then firing
+  if (anim === "cero") {
+    const r = [0, 3, 6, 9, 10, 8][f] ?? 0, ox = mx + 48, oy = beakY + 6;
+    for (let y = -r - 2; y <= r + 2; y++) for (let x = -r - 2; x <= r + 2; x++) { const d = Math.hypot(x, y); if (d <= r) px(p, ox + x, oy + y, d < r * 0.35 ? "#ffffff" : d < r * 0.7 ? "#e2c4ff" : "#a45cff"); else if (d <= r + 2 && hash(x, y) > 0.5 && r) px(p, ox + x, oy + y, "#6b2fd0"); }
+    if (f === 5) for (let x = 0; x < 50; x++) for (let y = -5; y <= 5; y++) if (Math.abs(y) < 5 - x / 25) px(p, ox + x, oy + y, Math.abs(y) < 2 ? "#ffffff" : "#c08cff");
+  }
   // clawed feet under the hem: stepping when it walks, one raised and slammed down when it stomps
   const lift = anim === "stomp" ? [0, 8, 18, 22, 0, 0][f] ?? 0 : 0;
   for (const [d, phase] of [[-1, 0], [1, Math.PI]] as const) {
-    const step = anim === "move" ? Math.max(0, Math.sin(ph + phase)) * 8 : 0, fy = H + 14 - (d > 0 ? lift : 0) - step, fx = cx + d * 26 + (anim === "move" ? Math.cos(ph + phase) * 5 : 0);
-    for (let t = -1; t <= 1; t++) for (let k = 0; k < 10; k++) px(p, fx + t * 5 + (k > 6 ? t : 0), fy - 6 + k, k > 7 ? "#ffffff" : "#dcdce4");
+    const step = anim === "move" ? Math.max(0, Math.sin(ph + phase)) * 8 : 0, fy = H + 18 - (d > 0 ? lift : 0) - step, fx = cx + d * 30 + (anim === "move" ? Math.cos(ph + phase) * 6 : 0) + sway;
+    for (let t = -1; t <= 1; t++) for (let k = 0; k < 13; k++) { const x = fx + t * 7 + (k > 6 ? t * 3 + 2 : 0) + (k > 10 ? 1 : 0); px(p, x, fy - 10 + k, k > 10 ? "#ffffff" : "#d0d0da"); px(p, x + 1, fy - 10 + k, k > 10 ? "#c0c0cc" : "#ececf4"); if (k < 9) px(p, x + 2, fy - 10 + k, "#bdbdc8"); }
   }
-  if (anim === "stomp" && f >= 3) for (let k = 0; k < 14; k++) { const a = -Math.PI / 2 + (k - 7) * 0.2, len = 10 + ((k * 7) % 9) + (f - 3) * 6; for (let s = 0; s < len; s++) px(p, cx + 26 + Math.cos(a) * s * 1.6, H + 20 + Math.sin(a) * s, s > len - 4 ? "#e8d8ff" : "#9b4dff"); }
-  outline(p, "#0a0612");
-  // a thin violet rim so the black robe reads against a night sky
-  for (let y = 1; y < p.h - 1; y++) for (let x = 1; x < p.w - 1; x++) if (on(p, x, y) && !on(p, x - 1, y) && y > top) px(p, x + 1, y, RIM);
-  if (dissolve) for (let i = 0; i < 300 * dissolve; i++) clear(p, (i * 7919) % W, (i * 104729) % H);
+  if (anim === "stomp" && f >= 3) for (let k = 0; k < 18; k++) { const a = -Math.PI / 2 + (k - 9) * 0.17, len = 12 + ((k * 7) % 11) + (f - 3) * 8; for (let s = 0; s < len; s++) px(p, cx + 30 + Math.cos(a) * s * 1.8, H + 24 + Math.sin(a) * s, s > len - 4 ? "#f0e0ff" : s > len / 2 ? "#c08cff" : "#8a3cf0"); }
+  // hurt: red cuts opening across the robe, one more each frame (as on the sheet)
+  if (hurt > 0) for (let i = 0; i < Math.min(3, hurt); i++) { const y0 = 170 + i * 70; for (let k = 0; k < 70; k++) { const x = cx - 34 + k, y = y0 + 26 - k * 0.6; if (on(p, x, y)) { px(p, x, y - 1, "#ff8a9a"); px(p, x, y, "#ff2a46"); px(p, x, y + 1, "#ff2a46"); px(p, x, y + 2, "#a0102a"); } } }
+  outline(p, "#06030c");
+  // a thin violet rim on the lit side, so the dark robe reads against a night sky
+  for (let y = 1; y < p.h - 1; y++) for (let x = 1; x < p.w - 1; x++) if (on(p, x, y) && !on(p, x - 1, y) && y > top - 10 && hash(x, y) > 0.35) px(p, x + 1, y, "#5c4c86");
+  if (dissolve) for (let i = 0; i < 500 * dissolve; i++) { const x = (i * 7919) % W, y = (i * 104729) % H; if (on(p, x, y)) px(p, x, y, i % 3 ? "#e8d8ff" : "#ffffff"); }
   return p;
 }
 
@@ -254,3 +312,6 @@ export function hollowFrame(look: HollowLook, anim: HollowAnim, f: number): Pix 
   const has = FRAMES[look][anim] ? anim : "idle", n = FRAMES[look][has] ?? 1;
   return paintHollow(look, has, ((f % n) + n) % n);
 }
+
+/** The raster kit, shared with the boss painters (bosses.ts). */
+export { make, px, on, clear, blob, poly, line, outline };

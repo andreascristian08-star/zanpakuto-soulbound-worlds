@@ -7,6 +7,8 @@ import { FORMS, RACES, RACE_NAME, REVEAL_LEVEL, formById, kindName, legacyCharac
 import { ARROWS, MAX_LEVEL, skillPointsAt, gainXp, masteryLevel, newRpg, respec, skillBlock, skillById, spend, statsOf, weaponOf, xpNeed, WEAPONS, type Attr, type Rpg, type Stats, type WType, type Weapon } from "./rpg";
 import { Bag, HOTBAR, PACK, cellsFrom, clickCell, quickMove, type Cell } from "./bag";
 import { hollowFrame, FRAMES as HOLLOW_FRAMES, type HollowAnim, type HollowLook } from "./hollows";
+import { BOSS_FRAMES, bossFrame, type BossAnim, type BossLook } from "./bosses";
+import { LinePicker, speak, type VoiceStyle } from "./voice";
 import { CW, chunkIndex, makeChunk, outerBiome, type Chunk } from "./chunks";
 import { TREE, bareKind, paintCrown, paintTrunk, type Pix, type TreeKind } from "./trees";
 import { makeTablets, type Tablet, type TabletSlot } from "./tablets";
@@ -493,7 +495,7 @@ export type Kind = "hollow" | "flyer" | "leaper" | "caster" | "menos" | "boss" |
 const KIND: Record<Kind, { w: number; h: number; hp: number; dmg: number }> = {
   hollow: { w: 22, h: 26, hp: 60, dmg: 16 }, flyer: { w: 22, h: 18, hp: 40, dmg: 12 }, leaper: { w: 28, h: 20, hp: 110, dmg: 22 },
   caster: { w: 18, h: 30, hp: 70, dmg: 12 }, menos: { w: 40, h: 110, hp: 600, dmg: 30 }, boss: { w: 30, h: 46, hp: 3200, dmg: 34 },
-  adjuchas: { w: 36, h: 28, hp: 240, dmg: 28 }, brute: { w: 30, h: 40, hp: 300, dmg: 30 }, grande: { w: 110, h: 440, hp: 300, dmg: 8 }, kyoru: { w: 14, h: 30, hp: 250, dmg: 0 }, fischer: { w: 56, h: 46, hp: 500, dmg: 0 },
+  adjuchas: { w: 36, h: 28, hp: 240, dmg: 28 }, brute: { w: 30, h: 40, hp: 300, dmg: 30 }, grande: { w: 110, h: 440, hp: 300, dmg: 8 }, kyoru: { w: 18, h: 56, hp: 350, dmg: 0 }, fischer: { w: 96, h: 64, hp: 700, dmg: 0 },
   swordsman: { w: 16, h: 34, hp: 90, dmg: 14 }, fishbone: { w: 34, h: 40, hp: 220, dmg: 22 }, rift: { w: 30, h: 30, hp: 120, dmg: 0 },
 };
 const isBoss = (e: { kind: Kind }) => e.kind === "boss" || e.kind === "grande" || e.kind === "kyoru" || e.kind === "fischer";
@@ -549,9 +551,12 @@ export type Fx =
   | { k: "x"; x: number; y: number; c: string }
   | { k: "f"; kind: TreeKind; h: number; x: number; y: number; dir: number; cr: boolean }
   | { k: "c"; x: number; y: number; dir: number }
-  | { k: "p"; m: "attack" | "ranged" | "dash" | "hurt" | "block"; d: number };
+  | { k: "p"; m: "attack" | "ranged" | "dash" | "hurt" | "block"; d: number }
+  | { k: "v"; x: number; y: number; t: string; s: VoiceStyle };
 type Target = { x: number; y: number; w: number; h: number } & ({ id: string; realm: Realm } | object);
-interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number; aggro: boolean; lost: number; look: number; wdir: number; wt: number; boss?: BossId; aim?: number; ph?: number; tick?: number; id?: number; n?: number; ld?: number }
+interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number; aggro: boolean; lost: number; look: number; wdir: number; wt: number; boss?: BossId; aim?: number; ph?: number; tick?: number; id?: number; n?: number; ld?: number;
+  /** Boss bookkeeping: low-health line said, a dash that ends behind or in a combo, who phase 2 hunts and for how long. */
+  low?: boolean; behind?: boolean; combo?: boolean; tgt?: number; tgtT?: number; st2?: number }
 interface Proj { ghost?: boolean; struck?: Set<string>; x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
 interface Drop { x: number; y: number; vy: number; item: Item; n: number; wait?: number }
@@ -750,7 +755,9 @@ export class Game {
   formId = "bankai";
   morph: { t: number; race: Race } | null = null;
   hazards: Hazard[] = [];
-  cine: { x: number; y: number; t: number; dur: number } | null = null;
+  /** A boss cinematic: the camera closes in on (x, y), the fight holds still and a title shows. Kinds: Kyoru's
+   *  entrance, the girl becoming Grand Fischer, and Grand Fischer pulling off his mask. */
+  cine: { x: number; y: number; t: number; dur: number; kind: "kyoru" | "girl" | "mask"; title: string } | null = null;
   tablets: Record<string, Tablet> = {};
   tabCtx = new Map<string, TabletSlot>();
   chests: Record<string, Chest> = {};
@@ -1064,6 +1071,7 @@ export class Game {
         else if (e.k === "x") this.boomFx(e.x, e.y, e.c);
         else if (e.k === "f") { if (!this.felled.some((f) => f.x === e.x && f.y === e.y)) this.felled.push({ kind: e.kind, h: e.h, v: this.variant(e.x), x: e.x, y: e.y, dir: e.dir, t: 0, crown: e.cr }); }
         else if (e.k === "c") this.chopFx(e.x, e.y, e.dir);
+        else if (e.k === "v") { this.speech.push({ x: e.x, y: e.y, text: e.t, life: 3.2, style: e.s }); if (this.speech.length > 4) this.speech.shift(); if (!this.mutedVoice) speak(e.t, e.s); }
         else if (e.k === "p" && from) { from.act = { mode: e.m, at: performance.now(), dur: Math.min(2, e.d) }; if (e.m === "dash") this.remoteGhosts.push({ id: from.id, x: from.x, y: from.y, face: from.face, life: 0.3 }); }
       }
     } finally { this.fxMute--; }
@@ -1127,9 +1135,10 @@ export class Game {
   /** Guest in the host's realm: a hit is sent to the host, which owns the monster's life. */
   onHit: ((e: Enemy, dmg: number, kx: number, elemental: boolean, crit: boolean) => void) | null = null;
   hurtEnemy(e: Enemy, dmg: number, kx: number, elemental: boolean, crit = false) {
-    if (e.kind === "fischer" && (e.state === 9 || this.cine)) return;
+    if ((e.kind === "fischer" || e.kind === "kyoru") && (e.state === 9 || this.cine)) return; // no damage until an entrance or transformation is over
     if (this.onHit) this.onHit(e, dmg, kx, elemental, crit);
     else { this.recordBossDmg(e, "", dmg, crit); e.hp -= dmg; }
+    if (e.kind === "kyoru" && this.r() < 0.12) this.bossVoice(e, "hurt");
     e.hurt = 0.15; e.aggro = true; e.lost = 6;
     const el = this.z.element;
     let kb = 180;
@@ -1417,7 +1426,14 @@ export class Game {
     const note = this.notes[0];
     if (note && (note.t -= dt) <= 0) this.notes.shift();
     if (this.hitstop > 0) { this.hitstop -= dt; return; }
-    const p = this.p, dead = this.deadT > 0, k = dead ? new Set<string>() : this.keys;
+    for (const q of this.speech) q.life -= dt;
+    this.speech = this.speech.filter((q) => q.life > 0);
+    if (this.cine) { // a boss cinematic: everyone holds still while spiritual energy gathers where the camera looks
+      this.mouse.down = false; this.mouse.right = false;
+      const c0 = this.cine, k0 = 1 - c0.t / c0.dur;
+      if (Math.random() < dt * (c0.kind === "kyoru" ? 70 : 50)) { const a = Math.random() * Math.PI * 2, r = 30 + Math.random() * 60 * (1 - k0); this.parts.push({ x: c0.x + Math.cos(a) * r, y: c0.y + Math.sin(a) * r, vx: -Math.cos(a) * 80, vy: -Math.sin(a) * 80, life: 0.5, color: Math.random() < 0.6 ? "#a45cff" : "#e2c4ff", s: 2, g: 0 }); }
+    }
+    const p = this.p, dead = this.deadT > 0, k = dead || this.cine ? new Set<string>() : this.keys;
     if (dead) { // falling, kneeling, lying still, fading: no control until the soul reforms
       this.deadT -= dt; p.vx *= 0.85; this.mouse.down = false; this.mouse.right = false;
       if (this.deadT > 0.4 && this.deadT < 0.45) for (let i = 0; i < 20; i++) this.parts.push({ x: p.x + Math.random() * 16 - 2, y: p.y + 20 + Math.random() * 8, vx: (Math.random() - 0.5) * 30, vy: -30 - Math.random() * 50, life: 1, color: "#e8f6ff", s: 2, g: -20 });
@@ -1709,7 +1725,7 @@ export class Game {
       d.t += dt;
       if (Math.random() < dt * (d.look === "grande" ? 90 : 30)) { const h = d.look === "grande" ? 440 : 30; this.parts.push({ x: d.x + (Math.random() - 0.5) * (d.look === "grande" ? 110 : 26), y: d.y - Math.random() * h, vx: (Math.random() - 0.5) * 40, vy: -40 - Math.random() * 60, life: 0.8, color: Math.random() < 0.5 ? "#a45cff" : "#e8d8ff", s: 2, g: -20 }); }
     }
-    this.deathFx = this.deathFx.filter((d) => d.t < (d.look === "grande" ? 1.6 : 0.55));
+    this.deathFx = this.deathFx.filter((d) => d.t < (d.look === "grande" || d.boss ? 1.6 : 0.55));
     this.parts = this.parts.filter((x) => x.life > 0);
     if (this.parts.length > 800) this.parts.splice(0, this.parts.length - 800);
     for (const t of this.texts) { t.y -= 34 * dt; t.life -= dt; }
@@ -1880,15 +1896,15 @@ export class Game {
             for (const t of this.everyone()) { const rx = t.x + 6 - mx, ry = t.y + 14 - my, along = rx * ca + ry * sa; if (along > 0 && along < 900 && Math.abs(ry * ca - rx * sa) < 22) { this.strike(t, A["ceroDmg"] ?? 8, mx, true); any = true; } }
             if (any) e.tick = A["ceroTick"] ?? 0.5;
           }
-          if (Math.random() < dt * 40) { const d = Math.random() * 600; this.parts.push({ x: mx + ca * d, y: my + sa * d, vx: (Math.random() - 0.5) * 80, vy: (Math.random() - 0.5) * 80, life: 0.4, color: "#ff5468", s: 3, g: 0 }); }
+          if (Math.random() < dt * 40) { const d = Math.random() * 600; this.parts.push({ x: mx + ca * d, y: my + sa * d, vx: (Math.random() - 0.5) * 80, vy: (Math.random() - 0.5) * 80, life: 0.4, color: Math.random() < 0.5 ? "#c08cff" : "#ffffff", s: 3, g: 0 }); }
           if (e.st <= 0) { e.state = 0; e.st = rest; }
         } else if (e.state === 3) { // raising a foot, then a shockwave along the ground both ways
           if (e.st <= 0) {
             this.shake = 14; this.sfx.play("boom");
             const fy = e.y + e.h - 12;
             for (const t of this.everyone()) if (Math.abs(t.x + 6 - (e.x + e.w / 2 + e.face * 26)) < 64 && t.y + t.h > e.y + e.h - 56) this.strike(t, A["stompDmg"] ?? 15, e.x + e.w / 2);
-            for (const sd of [-1, 1]) this.shoot({ x: e.x + e.w / 2 + sd * 30, y: fy, vx: sd * 310, vy: 0, life: 1.7, dmg: A["stompDmg"] ?? 24, friendly: false, color: "#d8d2c0", r: 11, shape: "wave" });
-            this.burst(e.x + e.w / 2, e.y + e.h, 30, "#cfc9b8", 260, 0.7, 3, 300);
+            for (const sd of [-1, 1]) this.shoot({ x: e.x + e.w / 2 + sd * 30, y: fy, vx: sd * 310, vy: 0, life: 1.7, dmg: A["stompDmg"] ?? 15, friendly: false, color: "#a45cff", r: 11, shape: "wave" });
+            this.burst(e.x + e.w / 2, e.y + e.h, 30, "#cfc9b8", 260, 0.7, 3, 300); this.burst(e.x + e.w / 2 + e.face * 30, e.y + e.h, 40, "#b77bff", 340, 0.8, 3, -60);
             e.state = 0; e.st = rest;
           }
         } else if (e.st <= 0) { // a howl that calls lesser Hollows
@@ -1939,7 +1955,8 @@ export class Game {
       if (e.kind === "fischer" && (e.ph ?? 1) < 2) { this.startCine(e); continue; }
       if (e.kind === "rift" && e.n === -1) { this.burst(e.x + e.w / 2, e.y + e.h / 2, 30, "#a45cff", 220, 0.6, 3, 0); continue; } // closed by itself: nobody is rewarded
       this.onDeath?.(e);
-      this.deathFx.push({ look: this.lookOf(e), x: e.x + e.w / 2, y: e.y + e.h, face: e.face, t: 0, frame: 0 });
+      if (e.kind === "kyoru") this.bossVoice(e, "defeat");
+      this.deathFx.push({ look: this.lookOf(e), boss: e.kind === "kyoru" ? "kyoru" : e.kind === "fischer" ? "fischer2" : undefined, x: e.x + e.w / 2, y: e.y + e.h, face: e.face, t: 0, frame: 0 });
       if (isBoss(e) && this.bossShare) { const share = this.bossShare(e); if (share !== null) this.reward(e, share); else this.say(`${bossById(e.boss ?? "menos")?.name ?? "The boss"} fell too far away for you to share in it.`); }
       else this.reward(e);
       if (e.id) this.bossDmg.delete(e.id);
@@ -2037,6 +2054,7 @@ export class Game {
   private animOf(e: Enemy, look: HollowLook, now: number): [HollowAnim, number] {
     const F = HOLLOW_FRAMES[look], cyc = (a: HollowAnim, fps: number) => Math.floor(now * fps + (e.id ?? 0)) % (F[a] ?? 1);
     if (look === "grande") {
+      if (e.hurt > 0 && e.state !== 1 && e.state !== 2) return ["hurt", Math.min(3, Math.floor((1 - clamp01(e.hurt / 0.25)) * 4))];
       if (e.state === 1) return ["cero", Math.min(4, Math.floor((1 - clamp01(e.st / (bossById("menos")?.atk["ceroCharge"] ?? 1.5))) * 5))];
       if (e.state === 2) return ["cero", 5];
       if (e.state === 3) return ["stomp", Math.min(5, Math.floor((1 - clamp01(e.st / 0.9)) * 6))];
@@ -2066,13 +2084,111 @@ export class Game {
     }
     return im;
   }
+  // ---------- named bosses (bosses.ts) ----------
+  private bossImgs = new Map<string, { cv: HTMLCanvasElement; p: Pix }>();
+  bossImg(look: BossLook, anim: BossAnim, f: number) {
+    const key = `${look}:${anim}:${f}`;
+    let im = this.bossImgs.get(key);
+    if (!im) {
+      const p = bossFrame(look, anim, f), cv = document.createElement("canvas");
+      cv.width = p.w; cv.height = p.h; cv.getContext("2d")?.putImageData(new ImageData(p.data, p.w, p.h), 0, 0);
+      im = { cv, p }; this.bossImgs.set(key, im);
+    }
+    return im;
+  }
+  /** Which sprite, animation and frame a named boss shows for what it is doing (the same on every screen). */
+  namedAnim(e: Enemy, now: number): [BossLook, BossAnim, number] {
+    const n = (look: BossLook, a: BossAnim) => BOSS_FRAMES[look][a] ?? 1;
+    const cyc = (look: BossLook, a: BossAnim, fps: number) => Math.floor(now * fps + (e.id ?? 0)) % n(look, a);
+    const prog = (look: BossLook, a: BossAnim, total: number) => Math.min(n(look, a) - 1, Math.max(0, Math.floor(clamp01(1 - e.st / total) * n(look, a))));
+    const cineK = this.cine ? clamp01(1 - this.cine.t / this.cine.dur) : 1;
+    if (e.kind === "kyoru") {
+      if (e.hurt > 0 && e.state === 0) return ["kyoru", "hurt", Math.min(2, Math.floor((1 - e.hurt / 0.15) * 3))];
+      switch (e.state) {
+        case 1: return ["kyoru", "dash", cyc("kyoru", "dash", 16)];
+        case 2: return ["kyoru", "combo", prog("kyoru", "combo", 0.62)];
+        case 3: return ["kyoru", "combo", e.st > 0.12 ? 3 : 4];
+        case 4: return ["kyoru", "cero", e.st > 0.05 ? prog("kyoru", "cero", 0.8) : 7];
+        case 5: return ["kyoru", "cero", e.st > 0.05 ? prog("kyoru", "cero", 0.9) : 7];
+        default: return ["kyoru", "idle", cyc("kyoru", "idle", 7)];
+      }
+    }
+    const two = (e.ph ?? 1) >= 2;
+    if (!two) {
+      if (e.state === 8) return ["fischer1", "maskoff", Math.min(5, Math.floor(cineK * 6))];
+      if (e.hurt > 0 && e.state === 0) return ["fischer1", "hurt", Math.floor(now * 20) % 2];
+      if (e.state === 1) return ["fischer1", "charge", prog("fischer1", "charge", bossById("fischer")?.atk["chargeWind"] ?? 0.7) >> 1];
+      if (e.state === 2) return ["fischer1", "charge", 3 + (Math.floor(now * 12) % 3)];
+      if (e.state === 3) return ["fischer1", "cast", prog("fischer1", "cast", 0.6)];
+      return Math.abs(e.vx) > 10 ? ["fischer1", "move", cyc("fischer1", "move", 9)] : ["fischer1", "idle", cyc("fischer1", "idle", 5)];
+    }
+    if (e.hurt > 0 && e.state === 0) return ["fischer2", "hurt", Math.min(2, Math.floor((1 - e.hurt / 0.15) * 3))];
+    if (e.state === 4 || e.state === 5) return ["fischer2", "combo", Math.min(5, (3 - (e.n ?? 3)) * 2 + (e.st < 0.08 ? 1 : 0))];
+    if (e.state === 3) return ["fischer2", "cast", prog("fischer2", "cast", 0.6)];
+    if (e.state === 6) return ["fischer2", "cast", prog("fischer2", "cast", 0.45)];
+    return Math.abs(e.vx) > 10 ? ["fischer2", "move", cyc("fischer2", "move", 10)] : ["fischer2", "idle", cyc("fischer2", "idle", 5)];
+  }
+  /** Draw Kyoru or Grand Fischer: their own frames, Kyoru's afterimages, his entrance, and the girl's transformation. */
+  drawNamed(e: Enemy, now: number) {
+    const c = this.ctx, bx = Math.round(e.x + e.w / 2), by = Math.round(e.y + e.h), f = e.face || 1;
+    const cineK = this.cine ? clamp01(1 - this.cine.t / this.cine.dur) : 1;
+    if (e.kind === "fischer" && e.state === 9) { this.drawGirlChange(bx, by, f, this.cine?.kind === "girl" ? cineK : 1, now); return; }
+    const [look, anim, fr] = this.namedAnim(e, now), im = this.bossImg(look, anim, fr);
+    const put = (x: number, alpha: number, filter = "none") => { c.save(); c.globalAlpha = alpha; c.filter = filter; c.translate(x, by); c.scale(f, 1); c.drawImage(im.cv, -im.p.ox, -im.p.oy); c.restore(); };
+    if (look === "kyoru" && e.state === 1) for (let i = 3; i >= 1; i--) put(bx - f * i * 11, 0.42 / i, "sepia(1) hue-rotate(220deg) saturate(5) brightness(0.8)"); // violet afterimages
+    let alpha = 1;
+    if (look === "kyoru" && e.state === 9) { // stepping out of a violet seam in the air
+      const k = cineK, h = 70 * Math.min(1, k * 2.2), w = 6 + 26 * Math.sin(Math.min(1, k * 1.6) * Math.PI) ;
+      c.save(); c.globalCompositeOperation = "lighter";
+      c.fillStyle = "rgba(164,92,255,0.55)"; c.beginPath(); c.ellipse(bx, by - 30, w, h, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = "rgba(240,220,255,0.7)"; c.beginPath(); c.ellipse(bx, by - 30, w * 0.35, h * 0.9, 0, 0, Math.PI * 2); c.fill();
+      c.restore();
+      alpha = clamp01((k - 0.3) / 0.35);
+    }
+    if (alpha > 0) put(bx, alpha);
+    if (look === "fischer1" && e.state === 8 && cineK > 0.7) { // the mask is off: violet light pours out, then the new body
+      const k = (cineK - 0.7) / 0.3;
+      c.save(); c.globalCompositeOperation = "lighter"; c.fillStyle = `rgba(190,130,255,${(0.7 * k).toFixed(3)})`;
+      c.beginPath(); c.ellipse(bx, by - 30, 30 + k * 40, 40 + k * 30, 0, 0, Math.PI * 2); c.fill(); c.restore();
+      const im2 = this.bossImg("fischer2", "idle", 0);
+      c.save(); c.globalAlpha = k; c.translate(bx, by); c.scale(f, 1); c.drawImage(im2.cv, -im2.p.ox, -im2.p.oy); c.restore();
+      if (k > 0.6) { c.save(); c.globalAlpha = (k - 0.6) / 0.4; c.strokeStyle = "#e2c4ff"; c.lineWidth = 2; c.beginPath(); c.moveTo(bx + f * 6, by - 24); c.lineTo(bx + f * 34, by - 52); c.stroke(); c.restore(); } // the sword appearing
+    }
+  }
+  /** The girl becoming Grand Fischer: she shakes, darkness pours out of her, the Hollow rises out of it. */
+  drawGirlChange(bx: number, by: number, f: number, k: number, now: number) {
+    const c = this.ctx, girl = npcById("girl");
+    if (k < 0.5 && girl) {
+      const shake = k > 0.15 ? Math.sin(now * 60) * (k * 4) : 0, stretch = 1 + Math.max(0, k - 0.3) * 1.2;
+      c.save(); c.filter = k > 0.25 ? `brightness(${(1 - (k - 0.25) * 2).toFixed(2)})` : "none";
+      this.drawBody(girl.look, {}, { mode: k < 0.15 ? "talk" : "hurt", phase: 0, t: now, frame: Math.floor(now * 8) % 4 }, bx + shake, by - 28 - (stretch - 1) * 28, f, 1, stretch);
+      c.restore();
+    }
+    const dk = clamp01((k - 0.2) / 0.5), r = 8 + dk * 70;
+    if (dk > 0) { // a mass of dark violet energy, swelling, then thinning as the Hollow comes out of it
+      const fade = k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1;
+      c.save(); c.globalAlpha = 0.85 * fade;
+      const g = c.createRadialGradient(bx, by - 30, 2, bx, by - 30, r);
+      g.addColorStop(0, "#05010a"); g.addColorStop(0.6, "#2a0f4a"); g.addColorStop(1, "rgba(164,92,255,0)");
+      c.fillStyle = g; c.beginPath(); c.arc(bx, by - 30, r, 0, Math.PI * 2); c.fill(); c.restore();
+    }
+    if (k > 0.5) {
+      const hk = clamp01((k - 0.5) / 0.4), im = this.bossImg("fischer1", "idle", Math.floor(now * 5) % 4), s0 = 0.35 + 0.65 * hk;
+      c.save(); c.globalAlpha = hk; c.translate(bx, by); c.scale(f * s0, s0); c.drawImage(im.cv, -im.p.ox, -im.p.oy); c.restore();
+    }
+  }
   /** Fading remains of fallen Hollows (the Menos Grande plays its own death frames). */
-  deathFx: { look: HollowLook | null; x: number; y: number; face: number; t: number; frame: number }[] = [];
+  deathFx: { look: HollowLook | null; boss?: BossLook | undefined; x: number; y: number; face: number; t: number; frame: number }[] = [];
   /** A fallen Hollow comes apart into spirit particles; the Menos Grande plays its five death frames. */
   drawDeaths(now: number) {
     if (typeof document === "undefined") return;
     const c = this.ctx;
     for (const d of this.deathFx) {
+      if (d.boss) {
+        const im = this.bossImg(d.boss, "death", Math.min(4, Math.floor((d.t / 1.4) * 5)));
+        c.save(); c.translate(Math.round(d.x), Math.round(d.y)); c.scale(d.face || 1, 1); c.globalAlpha = Math.max(0, 1 - Math.max(0, d.t - 1.2) / 0.4);
+        c.drawImage(im.cv, -im.p.ox, -im.p.oy); c.restore(); continue;
+      }
       if (!d.look) continue;
       const grande = d.look === "grande", life = grande ? 1.6 : 0.55;
       const im = grande ? this.hollowImg("grande", "death", Math.min(4, Math.floor((d.t / life) * 5))) : this.hollowImg(d.look, "idle", 0);
@@ -2097,15 +2213,11 @@ export class Game {
       c.globalAlpha = k;
     }
     c.save(); c.translate(bx, by); c.scale(e.face || 1, 1);
-    if (e.hurt > 0) c.filter = "brightness(2.6) saturate(0.3)";
+    if (e.hurt > 0 && look !== "grande") c.filter = "brightness(2.6) saturate(0.3)";
     const kick = e.hurt > 0 ? -Math.round(e.hurt * 10) : 0; // a little recoil when hit
     c.drawImage(im.cv, -im.p.ox + kick, -im.p.oy);
     c.filter = "none";
     c.restore(); c.globalAlpha = 1;
-    if (e.hurt > 0 && look === "grande") { // the hurt frames: red slashes across the robe
-      c.strokeStyle = "rgba(255,40,70,0.8)"; c.lineWidth = 2;
-      for (let i = 0; i < 3; i++) { const y0 = e.y + 120 + i * 60; c.beginPath(); c.moveTo(bx - 30, y0 + 30); c.lineTo(bx + 30, y0 - 10); c.stroke(); }
-    }
     if (look === "grande" && e.state === 2) { // the Cero: one violet beam from its beak
       const mx = e.x + e.w / 2 + (e.face || 1) * 30, my = e.y + 20, a = e.aim ?? 0, w = 16 + Math.sin(now * 40) * 3;
       c.save(); c.translate(mx, my); c.rotate(a);
@@ -2641,7 +2753,7 @@ export class Game {
   private bossBar(e: Enemy) {
     const b = e.boss ? bossById(e.boss) : undefined, now = performance.now() / 1000;
     return {
-      id: e.id ?? 0, hp: Math.max(0, Math.round(e.hp)), max: Math.max(1, Math.round(e.max)), name: b?.name ?? "Vasto Lorde", title: b?.title ?? "", ph: Math.floor(e.ph ?? 1),
+      id: e.id ?? 0, hp: Math.max(0, Math.round(e.hp)), max: Math.max(1, Math.round(e.max)), name: e.kind === "fischer" && (e.ph ?? 1) >= 2 ? "Awakened Grand Fischer" : b?.name ?? "Vasto Lorde", title: b?.title ?? "", ph: Math.floor(e.ph ?? 1),
       hits: this.bossHits.filter((h) => now - h.t < 1.5).map((h) => ({ id: h.id, dmg: h.dmg, crit: h.crit })),
     };
   }
@@ -2693,12 +2805,22 @@ export class Game {
     this.summoning = true;
     const p = near ?? this.p, e = this.mkEnemy(b.kind, p.x - 200, p.y - 260, true);
     this.summoning = false;
-    e.hp = e.max = Math.round(b.hp * (1 + 0.6 * (this.party - 1))); e.boss = b.id; e.st = 2.5;
+    e.hp = e.max = b.fixedHp ? b.hp : Math.round(b.hp * (1 + 0.6 * (this.party - 1))); e.boss = b.id; e.st = 2.5;
     const side = p.face > 0 ? 1 : -1, ground = (x: number) => (this.topAt(this.endless ? Math.floor(x / TS) : Math.max(0, Math.min(WW - 1, Math.floor(x / TS)))) ?? Math.floor(p.y / TS)) * TS;
     if (b.kind === "grande") { e.x = p.x + side * 230 - e.w / 2; e.y = ground(p.x + side * 230) - e.h; e.state = 9; e.st = 3.2; e.face = -side; }
-    else if (b.kind === "kyoru") { e.x = p.x + side * 170; e.y = ground(e.x + 7) - e.h; e.state = 9; e.st = 1.8; e.face = -side; }
-    else if (b.kind === "fischer") { e.x = (at?.x ?? p.x + side * 120) - e.w / 2; e.y = (at ? at.y + 28 : ground(e.x)) - e.h; e.state = 9; e.st = 2.6; e.ph = 1; e.face = Math.sign(p.x - e.x) || 1; }
-    this.say(b.intro); this.banner(b.name, b.title); this.shake = 14; this.flash = 0.4; this.sfx.play("cero");
+    else if (b.kind === "kyoru") {
+      e.x = p.x + side * 170; e.y = ground(e.x + e.w / 2) - e.h; e.face = -side;
+      const dur = b.atk["entrance"] ?? 3.6; e.state = 9; e.st = dur;
+      this.cine = { x: e.x + e.w / 2, y: e.y + e.h / 2, t: dur, dur, kind: "kyoru", title: "KYORU – ARRANCAR" };
+      this.bossVoice(e, "intro");
+    } else if (b.kind === "fischer") {
+      e.x = (at?.x ?? p.x + side * 120) - e.w / 2; e.y = (at ? at.y + 28 : ground(e.x + e.w / 2)) - e.h; e.ph = 1; e.face = Math.sign(p.x - e.x) || 1;
+      const dur = b.atk["girlCine"] ?? 4.8; e.state = 9; e.st = dur;
+      this.cine = { x: e.x + e.w / 2, y: e.y + e.h / 2, t: dur, dur, kind: "girl", title: "GRAND FISCHER – THE TRUE FORM REVEALED" };
+      this.bossVoice(e, "change1");
+    }
+    if (b.kind !== "kyoru" && b.kind !== "fischer") { this.say(b.intro); this.banner(b.name, b.title); } else this.say(b.intro);
+    this.shake = 14; this.flash = 0.4; this.sfx.play("cero");
     return e;
   }
   /** Take the choice a person offers that turns them into a boss (the girl in the empty village). */
@@ -2777,7 +2899,9 @@ export class Game {
   }
   /** Which ambience fits where the player is standing. */
   scene(): Scene {
-    if (this.enemies.some(isBoss)) return "boss";
+    const boss = this.enemies.find(isBoss);
+    if (boss) return boss.kind === "grande" ? "menos" : boss.kind === "kyoru" ? "kyoru" : boss.kind === "fischer" ? (this.cine?.kind === "girl" ? "girl" : (boss.ph ?? 1) >= 2 ? "fischer2" : "fischer1") : "boss";
+    if (this.dialog?.kind === "talk" && this.dialog.id === "girl") return "girl";
     const ptx = Math.floor(this.p.x / TS), depth = Math.floor(this.p.y / TS) - (this.topAt(ptx) ?? 0);
     if (this.realm === "hueco") return depth > 12 ? "huecocave" : "hueco";
     if (depth > 12) return "cave";
@@ -3107,91 +3231,182 @@ export class Game {
   /** Mark the ground where Ceros will fall. Each mark shows for exactly `ceroWarn` seconds first. */
   ceros(n: number, t: Target, A: Record<string, number>) {
     for (let i = 0; i < n; i++) {
-      const x = t.x + 6 + (i === 0 ? 0 : (this.r() - 0.5) * 300), tx = Math.max(0, Math.min(WW - 1, Math.floor(x / TS)));
+      const x = t.x + 6 + (i === 0 ? 0 : (this.r() - 0.5) * 300), tx = this.endless ? Math.floor(x / TS) : Math.max(0, Math.min(WW - 1, Math.floor(x / TS)));
       this.hazards.push({ x, gy: (this.topAt(tx) ?? 0) * TS, warn: A["ceroWarn"] ?? 1, fire: 0, dmg: A["ceroDmg"] ?? 40, hit: false });
     }
     this.sfx.play("cero");
   }
-  /** Kyoru never stands still: he flash-steps to a new spot, near or far, and throws tall slashes that travel along the ground. */
+  /** Kyoru: fast and unpredictable. He never stands still for long: dash barrages that cut on contact, six-cut sword
+   *  combos, tall travelling slashes, Cero volleys, a Cross Cero, and flash-steps behind the player. States:
+   *  9 entrance, 0 deciding, 1 dashing, 2 sword combo, 3 travelling slash, 4 Cero volley, 5 Cross Cero, 6 running. */
   kyoru(e: Enemy, p: Target, dt: number, sm: number) {
-    const b = bossById("kyoru"), A = b?.atk ?? {}, dx = p.x + 6 - (e.x + e.w / 2);
+    const b = bossById("kyoru"), A = b?.atk ?? {}, cx = e.x + e.w / 2, dx = p.x + 6 - cx;
     const ground = (x: number) => (this.topAt(this.endless ? Math.floor(x / TS) : Math.max(0, Math.min(WW - 1, Math.floor(x / TS)))) ?? 0) * TS - e.h;
-    e.st -= dt;
-    if (e.state === 9) { if (e.st <= 0) { e.state = 0; e.st = 0.3; } return; } // stepping out of the seam
+    e.st -= dt; e.cd = Math.max(0, e.cd - dt);
+    if (e.state === 9) { if (e.st <= 0) { e.state = 0; e.st = 0.3; } return; } // the entrance: untouchable until it ends
+    if (e.hp < e.max * 0.3 && !e.low) { e.low = true; this.bossVoice(e, "low"); e.state = 1; e.n = 5; e.aim = p.x + (this.r() < 0.5 ? -1 : 1) * 160; e.st = 0.5; }
+    const go = (state: number, st: number) => { e.state = state; e.st = st; };
     if (e.state === 0) {
       e.face = Math.sign(dx) || 1;
-      if (e.st <= 0) { const side = this.r() < 0.5 ? -1 : 1, near = this.r() < 0.45; e.aim = p.x + side * (near ? 70 + this.r() * 50 : 170 + this.r() * 110); e.state = 1; e.st = 0.7; }
-    } else if (e.state === 1) {
-      const tx = e.aim ?? e.x, d = tx - e.x, step = (A["dash"] ?? 640) * sm * dt;
-      this.parts.push({ x: e.x + 7, y: e.y + 15, vx: 0, vy: 0, life: 0.18, color: "rgba(230,240,255,0.5)", s: 12, g: 0 });
-      if (Math.abs(d) <= step || e.st <= 0) { if (Math.abs(d) <= step) e.x = tx; e.state = 2; e.st = A["windup"] ?? 0.3; e.n = 1 + Math.floor(this.r() * 3); e.face = Math.sign(p.x - e.x) || 1; }
-      else { e.x += Math.sign(d) * step; e.face = Math.sign(d); }
-    } else if (e.st <= 0) { // sword raised long enough: the slash leaves the blade
+      if (e.st <= 0) {
+        const far = Math.abs(dx) > 150, roll = this.r();
+        if (roll < 0.22) { e.n = 3 + Math.floor(this.r() * 3); e.aim = p.x + 6 + (this.r() < 0.5 ? -1 : 1) * (120 + this.r() * 120); go(1, 0.6); } // dash barrage
+        else if (roll < 0.42) { e.aim = p.x + 6 - (Math.sign(dx) || 1) * -30; e.n = 0; e.behind = true; go(1, 0.35); } // flash-step behind, then cut
+        else if (roll < (far ? 0.55 : 0.68)) { e.aim = p.x + 6 - Math.sign(dx || 1) * 40; e.n = 0; e.combo = true; go(1, 0.5); } // close in and combo
+        else if (roll < 0.8) go(3, A["windup"] ?? 0.3); // travelling slash
+        else if (roll < 0.92) { go(4, 0.8); this.bossVoice(e, "cero"); } // Cero volley
+        else { go(5, 0.9); this.bossVoice(e, "cero"); } // Cross Cero
+        if (this.r() < 0.18) this.bossVoice(e, "combat");
+      }
+    } else if (e.state === 1) { // dashing: purple afterimages, cuts anyone it passes through
+      const tx = e.aim ?? e.x, d = tx - cx, step = (A["dash"] ?? 720) * sm * dt;
+      e.face = Math.sign(d) || e.face;
+      if (Math.random() < dt * 60) this.parts.push({ x: cx - e.face * 6, y: e.y + 10 + Math.random() * e.h * 0.8, vx: -e.face * 120, vy: 0, life: 0.25, color: Math.random() < 0.5 ? "#a45cff" : "#e2c4ff", s: 2, g: 0 });
+      for (const t of this.everyone()) if (e.cd <= 0 && t.x < e.x + e.w && t.x + t.w > e.x && t.y < e.y + e.h && t.y + t.h > e.y) { this.strike(t, A["dashDmg"] ?? 12, cx); e.cd = 0.4; }
+      if (Math.abs(d) <= step || e.st <= 0) {
+        if (Math.abs(d) <= step) e.x = tx - e.w / 2;
+        e.n = (e.n ?? 0) - 1;
+        if (e.behind || e.combo) { e.behind = false; e.combo = false; e.face = Math.sign(p.x + 6 - (e.x + e.w / 2)) || 1; go(2, 0.62); }
+        else if ((e.n ?? 0) > 0) { e.aim = p.x + 6 + (this.r() < 0.5 ? -1 : 1) * (90 + this.r() * 140); e.st = 0.6; }
+        else go(0, 0.25 + this.r() * 0.35);
+      } else e.x += Math.sign(d) * step;
+    } else if (e.state === 2) { // the six-cut combo: hits on the second, third and fifth cuts
+      const f = Math.min(5, Math.floor((1 - e.st / 0.62) * 6));
+      if ((f === 1 || f === 2 || f === 4) && e.n !== f) {
+        e.n = f; this.sfx.play("swing");
+        for (const t of this.everyone()) { const tx = t.x + 6 - (e.x + e.w / 2); if (Math.sign(tx || e.face) === e.face && Math.abs(tx) < 46 && Math.abs(t.y + 14 - (e.y + e.h / 2)) < 44) this.strike(t, A["swordDmg"] ?? 20, e.x + e.w / 2); }
+        if (f === 4) this.shoot({ x: e.x + e.w / 2 + e.face * 18, y: e.y + e.h * 0.45, vx: e.face * 60, vy: 0, life: 0.25, dmg: 0, friendly: false, color: "#c08cff", r: 14, tall: 30, shape: "slash" });
+      }
+      e.x += e.face * 40 * dt;
+      if (e.st <= 0) { e.n = 0; go(0, 0.3 + this.r() * 0.4); }
+    } else if (e.state === 3) { // a tall purple crescent that travels 20 blocks along the ground
       e.face = Math.sign(dx) || 1;
-      const sp = A["slashSpeed"] ?? 520, tall = ((A["slashHigh"] ?? 5) * TS) / 2;
-      this.shoot({ x: e.x + e.w / 2 + e.face * 10, y: e.y + e.h - tall, vx: e.face * sp, vy: 0, life: ((A["slashLen"] ?? 20) * TS) / sp, dmg: A["slashDmg"] ?? 20, friendly: false, color: "#bfe9ff", r: 10, tall, shape: "slash" });
-      this.sfx.play("swing");
-      e.n = (e.n ?? 1) - 1;
-      if (e.n > 0 && this.r() < 0.6) e.st = 0.22;
-      else { e.state = 0; e.st = (A["rest"] ?? 0.35) * (0.3 + this.r()); if (b?.lines && this.r() < 0.3) this.text(e.x + 7, e.y - 12, b.lines[Math.floor(this.r() * b.lines.length)] ?? "", "#bfe9ff"); }
-    }
+      if (e.st <= 0) {
+        const sp = A["slashSpeed"] ?? 520, tall = ((A["slashHigh"] ?? 7) * TS) / 2;
+        this.shoot({ x: e.x + e.w / 2 + e.face * 14, y: e.y + e.h - tall, vx: e.face * sp, vy: 0, life: ((A["slashLen"] ?? 20) * TS) / sp, dmg: A["slashDmg"] ?? 20, friendly: false, color: "#a45cff", r: 12, tall, shape: "slash" });
+        this.sfx.play("swing"); go(0, (A["rest"] ?? 0.35) + this.r() * 0.3);
+      }
+    } else if (e.state === 4) { // a volley of five to nine Ceros, fanned out
+      e.face = Math.sign(dx) || 1;
+      if (e.st <= 0) {
+        const ox = e.x + e.w / 2 + e.face * 14, oy = e.y + e.h * 0.4, base = Math.atan2(p.y + 14 - oy, p.x + 6 - ox), k = 5 + Math.floor(this.r() * 5);
+        for (let i = 0; i < k; i++) { const a = base + (i - (k - 1) / 2) * 0.13, v = 380 + (i % 2) * 60; this.shoot({ x: ox, y: oy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 2, dmg: A["ceroDmg"] ?? 14, friendly: false, color: "#a45cff", r: 7 }); }
+        this.sfx.play("cero"); this.shake = Math.min(10, this.shake + 4); go(0, 0.5 + this.r() * 0.4);
+      }
+    } else if (e.state === 5) { // the Cross Cero: two great beams from above and below that cross where the player stands
+      e.face = Math.sign(dx) || 1;
+      if (e.st <= 0) {
+        const tx = p.x + 6, ty = p.y + 14;
+        for (const sy of [-1, 1]) { const ox = e.x + e.w / 2 + e.face * 10, oy = ty + sy * 90, a = Math.atan2(ty - oy, tx - ox); this.shoot({ x: ox, y: oy, vx: Math.cos(a) * 620, vy: Math.sin(a) * 620, life: 1.4, dmg: A["crossDmg"] ?? 22, friendly: false, color: "#c08cff", r: 12, shape: "beam" }); }
+        this.sfx.play("big"); this.shake = Math.min(12, this.shake + 6); go(0, 0.7);
+      }
+    } else go(0, 0.2);
     if (!this.endless) e.x = Math.max(TS * 2, Math.min((WW - 3) * TS, e.x));
     e.y += (ground(e.x + e.w / 2) - e.y) * Math.min(1, dt * 16);
   }
-  /** Grand Fischer. Phase 1: charges and falling Ceros. Phase 2, after the mask comes off: a sword, and Ceros at the same time. */
+  /** Grand Fischer. Phase 1 (the Hollow): charges and falling Ceros. Phase 2 (Awakened, after the mask comes off): faster;
+   *  sword combos with purple crescents, falling Ceros, Ceros from his hand, and his signature sword-then-Cero assault;
+   *  he switches between players. States: 9 transformation, 0 moving, 1 crouch, 2 charge, 3 calling Ceros, 4 sword,
+   *  5 sword then Cero, 6 Cero shot, 8 mask cinematic. */
   fischer(e: Enemy, p: Target, dt: number, sm: number) {
     const b = bossById("fischer"), A = b?.atk ?? {}, two = (e.ph ?? 1) >= 2, cx = e.x + e.w / 2;
+    if (two && (e.tgtT = (e.tgtT ?? 0) - dt) <= 0) { const all = this.everyone(); e.tgt = Math.floor(this.r() * all.length); e.tgtT = 4 + this.r() * 3; } // phase 2 picks a new prey now and then
+    if (two) { const all = this.everyone(); p = all[(e.tgt ?? 0) % Math.max(1, all.length)] ?? p; }
     const dx = p.x + 6 - cx, dy = p.y + 14 - (e.y + e.h / 2);
-    e.st -= dt; e.tick = (e.tick ?? 2) - dt;
+    e.st -= dt; e.tick = (e.tick ?? 2) - dt; e.cd = Math.max(0, e.cd - dt);
     e.vy = Math.min(e.vy + 1500 * dt, 900);
     if (e.state === 9) { e.vx = 0; this.move(e, dt); if (e.st <= 0) { e.state = 0; e.st = 1; } return; } // the girl coming apart
     if (e.state !== 2) e.face = Math.sign(dx) || 1;
-    if (two && e.tick <= 0) { this.ceros(3, p, A); e.tick = 3.2; } // phase 2 never stops raining
+    if (two && e.tick <= 0) { this.ceros(3, p, A); e.tick = 3.6; } // phase 2 never stops raining
+    const talk = (k: "combat" | "phase2") => { if (this.r() < 0.3) this.bossVoice(e, k); };
     if (e.state === 0) {
-      e.vx += (Math.sign(dx) * (two ? 125 : 45) * sm - e.vx) * Math.min(1, dt * 5);
+      e.vx += (Math.sign(dx) * (two ? 150 : 45) * sm - e.vx) * Math.min(1, dt * 5);
       if (this.move(e, dt) && e.ground) e.vy = -480;
-      if (two) { if (Math.abs(dx) < (A["swordReach"] ?? 64) && Math.abs(dy) < 60 && e.cd <= 0) { e.state = 4; e.st = 0.2; e.n = 3; } }
-      else if (e.st <= 0) { if (this.r() < 0.5) { e.state = 1; e.st = A["chargeWind"] ?? 0.7; } else { e.state = 3; e.st = 0.6; } if (b?.lines && this.r() < 0.35) this.text(cx, e.y - 12, b.lines[Math.floor(this.r() * b.lines.length)] ?? "", "#ff9aa8"); }
+      if (two) {
+        const close = Math.abs(dx) < (A["swordReach"] ?? 70) && Math.abs(dy) < 60;
+        if (close && e.cd <= 0) { e.state = this.r() < 0.45 ? 5 : 4; e.st = 0.12; e.n = 3; talk("phase2"); }
+        else if (!close && e.st <= 0) { e.state = this.r() < 0.6 ? 6 : 3; e.st = e.state === 6 ? 0.45 : 0.6; e.st2 = 0; talk("phase2"); }
+      } else if (e.st <= 0) { if (this.r() < 0.5) { e.state = 1; e.st = A["chargeWind"] ?? 0.7; } else { e.state = 3; e.st = 0.6; } talk("combat"); }
     } else if (e.state === 1) { // crouching before the charge
       e.vx = 0; this.move(e, dt);
       if (e.st <= 0) { e.state = 2; e.st = 0.85; e.vx = e.face * (A["chargeSpeed"] ?? 560) * sm; this.sfx.play("swing"); }
     } else if (e.state === 2) { // charging: only now does touching him hurt
       const wall = this.move(e, dt);
-      for (const t of this.everyone()) if (t.x < e.x + e.w && t.x + t.w > e.x && t.y < e.y + e.h && t.y + t.h > e.y) this.strike(t, A["chargeDmg"] ?? 25, cx);
-      if (Math.random() < dt * 40) this.parts.push({ x: cx - e.face * 20, y: e.y + e.h - 2, vx: -e.face * 60, vy: -40, life: 0.4, color: "#cfc9b8", s: 3, g: 200 });
+      for (const t of this.everyone()) if (e.cd <= 0 && t.x < e.x + e.w && t.x + t.w > e.x && t.y < e.y + e.h && t.y + t.h > e.y) { this.strike(t, A["chargeDmg"] ?? 25, cx); e.cd = 0.5; }
+      if (Math.random() < dt * 40) this.parts.push({ x: cx - e.face * 30, y: e.y + e.h - 2, vx: -e.face * 60, vy: -40, life: 0.4, color: "#cfc9b8", s: 3, g: 200 });
       if (wall || e.st <= 0) { if (wall) this.shake = Math.min(12, this.shake + 6); e.state = 0; e.st = wall ? 1.6 : 1.2; e.vx = 0; }
     } else if (e.state === 3) { // a roar, then the sky answers
       e.vx = 0; this.move(e, dt);
-      if (e.st <= 0) { this.ceros(A["ceros"] ?? 4, p, A); e.state = 0; e.st = 2.2; }
-    } else { // sword: three quick cuts
-      e.vx += (Math.sign(dx) * 70 * sm - e.vx) * Math.min(1, dt * 5); this.move(e, dt);
+      if (e.st <= 0) { this.ceros(A["ceros"] ?? 4, p, A); e.state = 0; e.st = two ? 1.2 : 2.2; }
+    } else if (e.state === 6) { // a Cero from his open hand, while still moving
+      e.vx += (-Math.sign(dx) * 60 * sm - e.vx) * Math.min(1, dt * 4); this.move(e, dt);
+      if (e.st <= 0) { this.fischerCero(e, p, A); e.state = 0; e.st = 0.9 + this.r() * 0.5; }
+    } else { // 4 sword, 5 sword then Cero: three quick cuts, purple crescents
+      e.vx += (Math.sign(dx) * 90 * sm - e.vx) * Math.min(1, dt * 5); this.move(e, dt);
       if (e.st <= 0) {
-        const reach = A["swordReach"] ?? 64;
+        const reach = A["swordReach"] ?? 70;
         for (const t of this.everyone()) { const tx = t.x + 6 - cx; if (Math.sign(tx || e.face) === e.face && Math.abs(tx) < reach + 12 && Math.abs(t.y + 14 - (e.y + e.h / 2)) < 60) this.strike(t, A["swordDmg"] ?? 8, cx); }
-        for (let i = 0; i < 8; i++) this.parts.push({ x: cx + e.face * (20 + i * 6), y: e.y + 6 + i * 4, vx: e.face * 120, vy: 0, life: 0.18, color: "#f2f2f2", s: 3, g: 0 });
+        this.shoot({ x: cx + e.face * 22, y: e.y + e.h * 0.45, vx: e.face * 90, vy: 0, life: 0.22, dmg: 0, friendly: false, color: "#c08cff", r: 14, tall: 26, shape: "slash" });
         this.sfx.play("swing");
         e.n = (e.n ?? 1) - 1;
-        if (e.n > 0) e.st = 0.2; else { e.state = 0; e.cd = 0.7; }
+        if (e.n > 0) e.st = 0.2;
+        else if (e.state === 5) { e.state = 6; e.st = 0.35; } // the signature follow-up: a Cero straight after the cuts
+        else { e.state = 0; e.cd = 0.6; e.st = 0.4; }
       }
     }
   }
-  /** Phase 1 has run out of life: stop the fight and let him take the mask off. */
+  fischerCero(e: Enemy, p: Target, A: Record<string, number>) {
+    const ox = e.x + e.w / 2 + e.face * 16, oy = e.y + e.h * 0.4, a = Math.atan2(p.y + 14 - oy, p.x + 6 - ox);
+    this.shoot({ x: ox, y: oy, vx: Math.cos(a) * 460, vy: Math.sin(a) * 460, life: 1.8, dmg: A["shotDmg"] ?? 14, friendly: false, color: "#a45cff", r: 10 });
+    this.sfx.play("cero"); this.shake = Math.min(10, this.shake + 3);
+  }
+  /** Phase 1 has run out of life: stop the fight, clear the air, and let him take the mask off (the cinematic). */
   startCine(e: Enemy) {
-    const dur = bossById("fischer")?.atk["cine"] ?? 4.2;
-    e.hp = 1; e.ph = 1.5; e.state = 8; e.vx = 0; e.hurt = 0;
+    const dur = bossById("fischer")?.atk["cine"] ?? 5.2;
+    e.hp = 1; e.ph = 1.5; e.state = 8; e.st = dur; e.vx = 0; e.hurt = 0;
     this.hazards = []; this.projs = this.projs.filter((q) => q.friendly);
-    this.cine = { x: e.x + e.w / 2, y: e.y + e.h / 2, t: dur, dur };
+    this.cine = { x: e.x + e.w / 2, y: e.y + e.h / 2, t: dur, dur, kind: "mask", title: "GRAND FISCHER – AWAKENED FORM" };
     this.say("Grand Fischer stops. His claws close on the edge of his own mask."); this.sfx.play("cero"); this.shake = 6;
+    this.bossVoice(e, "change2");
   }
   endCine() {
-    const b = bossById("fischer"), e = this.enemies.find((q) => q.kind === "fischer");
+    const k = this.cine?.kind;
     this.cine = null;
-    if (!e || !b) return;
-    e.ph = 2; e.hp = e.max = Math.round((b.atk["hp2"] ?? 700) * (1 + 0.6 * (this.party - 1))); e.state = 0; e.st = 1; e.cd = 1; e.tick = 2.2;
-    this.banner("Grand Fischer", "The mask is gone. He has a sword."); this.say("\"A face. After fifty years... I have a face. Let me try it on you.\"");
+    if (this.guest) return; // the host decides what happens next; its state arrives with the boss
+    const e = this.enemies.find((q) => isBoss(q));
+    if (!e) return;
+    if (k === "kyoru" || k === "girl") { e.state = 0; e.st = 0.4; return; } // the title was shown in the cinematic
+    const b = bossById("fischer");
+    if (!b || e.kind !== "fischer") return;
+    // the Awakened form: a man-sized body, its own life
+    const feet = e.y + e.h, mid = e.x + e.w / 2;
+    e.w = 18; e.h = 58; e.x = mid - e.w / 2; e.y = feet - e.h;
+    e.ph = 2; e.hp = e.max = b.atk["hp2"] ?? 900; e.state = 0; e.st = 1; e.cd = 1; e.tick = 2.2;
+    this.say("The mask is gone. He has a sword.");
     this.flash = 0.8; this.shake = 16; this.hitstop = 0.3; this.sfx.play("big");
-    this.burst(e.x + e.w / 2, e.y + 10, 60, "#f5f5f5", 360, 0.9, 4, 300);
+    this.burst(mid, e.y + 10, 60, "#c08cff", 360, 0.9, 4, 300); this.burst(mid, e.y + 10, 30, "#ffffff", 240, 0.6, 3, 0);
   }
+  /** A boss speaks: one line from a moment's pool (never the same twice running), shown above it and spoken aloud. */
+  private picker = new LinePicker();
+  bossVoice(e: Enemy, moment: "intro" | "combat" | "cero" | "hurt" | "low" | "defeat" | "phase2" | "change1" | "change2") {
+    const b = e.boss ? bossById(e.boss) : undefined, lines = b?.voice?.[moment];
+    if (!b || !lines) return;
+    if (moment !== "intro" && moment !== "defeat" && moment !== "change1" && moment !== "change2" && (this.cds["voice"] ?? 0) > 0) return;
+    const line = this.picker.pick(`${b.id}:${moment}`, lines, () => this.r());
+    if (!line) return;
+    this.cds["voice"] = 3.5;
+    const style: VoiceStyle = b.id === "kyoru" ? "kyoru" : b.id === "fischer" ? (moment === "change1" ? "girl" : (e.ph ?? 1) >= 2 || moment === "change2" || moment === "phase2" ? "fischer2" : "fischer1") : "menos";
+    this.sayLine(e.x + e.w / 2, e.y - 10, line, style);
+  }
+  /** Show a spoken line over a speaker and say it aloud, here and on every other player's screen. */
+  sayLine(x: number, y: number, line: string, style: VoiceStyle) {
+    this.speech.push({ x, y, text: line, life: 3.2, style });
+    if (this.speech.length > 4) this.speech.shift();
+    this.fx({ k: "v", x, y, t: line.slice(0, 120), s: style });
+    if (!this.mutedVoice) speak(line, style);
+  }
+  speech: { x: number; y: number; text: string; life: number; style: VoiceStyle }[] = [];
+  mutedVoice = false;
 
   // ---------- saving ----------
   seed = 0;
@@ -3304,7 +3519,7 @@ export class Game {
   private frameZoom() {
     const giant = this.enemies.some((e) => e.kind === "grande" && Math.abs(e.x + e.w / 2 - this.p.x) < 1100);
     this.giantNear = giant;
-    const want = this.baseZoom * (giant ? 0.5 : 1);
+    const want = this.baseZoom * (this.cine ? 1.7 : giant ? 0.5 : 1);
     if (Math.abs(want - this.zoom) < 0.002 || !this.sw) return;
     this.zoom += (want - this.zoom) * 0.06;
     this.vw = this.sw / this.zoom; this.vh = this.sh / this.zoom;
@@ -3324,7 +3539,8 @@ export class Game {
   render() {
     this.frameZoom();
     const c = this.ctx, p = this.p, dpr = window.devicePixelRatio || 1, now = performance.now() / 1000;
-    const tcx = this.endless ? p.x + 6 - this.vw / 2 : Math.max(0, Math.min(WW * TS - this.vw, p.x + 6 - this.vw / 2)), tcy = Math.max(0, Math.min(WH * TS - this.vh, p.y + 10 - this.vh / 2 - (this.giantNear ? this.vh * 0.3 : 0))); // look up at a giant
+    const fx0 = this.cine ? this.cine.x : p.x + 6, fy0 = this.cine ? this.cine.y : p.y + 10;
+    const tcx = this.endless ? fx0 - this.vw / 2 : Math.max(0, Math.min(WW * TS - this.vw, fx0 - this.vw / 2)), tcy = Math.max(0, Math.min(WH * TS - this.vh, fy0 - this.vh / 2 - (this.giantNear && !this.cine ? this.vh * 0.3 : 0))); // look up at a giant
     if (this.cam.x < 0 || Math.abs(tcx - this.cam.x) > 400 || Math.abs(tcy - this.cam.y) > 400) { this.cam.x = tcx; this.cam.y = tcy; }
     else { this.cam.x += (tcx - this.cam.x) * 0.18; this.cam.y += (tcy - this.cam.y) * 0.18; }
     const cx = Math.floor(this.cam.x + (Math.random() - 0.5) * this.shake), cy = Math.floor(this.cam.y + (Math.random() - 0.5) * this.shake);
@@ -3472,7 +3688,7 @@ export class Game {
       if (n.x < cx - 40 || n.x > cx + vw + 40) continue;
       if (Math.abs(p.x - n.x) > 8) n.face = p.x > n.x ? 1 : -1;
       lights.push([(n.x + 6) / TS, (n.y + 14) / TS, 5, 0.75]);
-      if (typeof document !== "undefined") this.drawBody(n.def.look, { arm: true }, this.framed({ mode: "idle", phase: 0, t: now + n.x * 0.37 }), Math.round(n.x) + 6, Math.round(n.y) + 1, n.face);
+      if (typeof document !== "undefined") this.drawBody(n.def.look, { arm: true }, this.framed({ mode: this.dialog?.kind === "talk" && this.dialog.id === n.id ? "talk" : "idle", phase: 0, t: now + n.x * 0.37 }), Math.round(n.x) + 6, Math.round(n.y) + 1, n.face); // people talk while you talk to them
     }
     for (const gh of this.ghosts) {
       const b = bodyRects(this.look, 0, {}, { mode: "dash", phase: 0, t: 0 });
@@ -3606,6 +3822,17 @@ export class Game {
     c.font = "bold 9px 'Pixelify Sans', monospace"; c.textAlign = "center"; c.lineWidth = 2; c.strokeStyle = "#000";
     for (const t of this.texts) { c.globalAlpha = Math.min(1, t.life * 3); c.strokeText(t.text, t.x, t.y); c.fillStyle = t.color; c.fillText(t.text, t.x, t.y); }
     c.globalAlpha = 1;
+    // spoken lines: over the speaker (bosses move, so the line follows the boss that said it)
+    c.font = "bold 10px 'Pixelify Sans', monospace";
+    for (const q of this.speech) {
+      const b = this.enemies.find((e) => isBoss(e) && Math.abs(e.x + e.w / 2 - q.x) < 400);
+      const x = b ? b.x + b.w / 2 : q.x, y = (b ? b.y : q.y) - 14, w = c.measureText(q.text).width + 10;
+      c.globalAlpha = Math.min(1, q.life * 2);
+      c.fillStyle = "rgba(10,6,20,0.82)"; c.fillRect(x - w / 2, y - 11, w, 15);
+      c.fillStyle = q.style === "kyoru" ? "#e2c4ff" : q.style === "girl" ? "#f4e8ff" : q.style === "menos" ? "#c0a8ff" : "#ff9ac0";
+      c.fillText(q.text, x, y);
+    }
+    c.globalAlpha = 1;
     for (const n of this.npcs) { // names, and a mark over anyone with a quest to give (!) or to finish (?)
       if (n.x < cx - 40 || n.x > cx + vw + 40) continue;
       const mark = questsDue(n.id, this.story).some((q) => questReady(q, this.story, this.inv)) ? "?" : questsOffered(n.id, this.story).length ? "!" : "";
@@ -3626,6 +3853,18 @@ export class Game {
     const low = 1 - p.hp / (this.maxHp * 0.3);
     if (low > 0) edge(0.3, `rgba(200,0,20,${(low * (0.4 + Math.sin(now * 6) * 0.12)).toFixed(3)})`);
     if (this.flash > 0) { c.fillStyle = `rgba(255,255,255,${Math.min(0.7, this.flash)})`; c.fillRect(0, 0, W, H); }
+    if (this.cine) { // letterbox bars slide in; the title rises in the last part
+      const k = 1 - this.cine.t / this.cine.dur, bar = H * 0.11 * Math.min(1, k * 5, this.cine.t * 3);
+      c.fillStyle = "#000"; c.fillRect(0, 0, W, bar); c.fillRect(0, H - bar, W, bar);
+      const tk = clamp01((k - 0.5) / 0.2);
+      if (tk > 0) {
+        const fs = Math.round(Math.min(W / 22, 46) * (window.devicePixelRatio || 1) / (window.devicePixelRatio || 1));
+        c.globalAlpha = tk * Math.min(1, this.cine.t * 3); c.textAlign = "center";
+        c.font = `bold ${fs}px 'Pixelify Sans', monospace`; c.lineWidth = 6; c.strokeStyle = "#12051f"; c.strokeText(this.cine.title, W / 2, H * 0.78);
+        c.fillStyle = "#e9d6ff"; c.fillText(this.cine.title, W / 2, H * 0.78);
+        c.globalAlpha = 1;
+      }
+    }
   }
 
   // ---------- trees ----------
@@ -3962,6 +4201,7 @@ export class Game {
   }
 
   drawEnemy(e: Enemy, now: number) {
+    if ((e.kind === "kyoru" || e.kind === "fischer") && typeof document !== "undefined") { this.drawNamed(e, now); return; }
     if (this.drawHollow(e, now)) return;
     const c = this.ctx, flash = e.hurt > 0, f = e.face;
     const dark = flash ? "#fff" : e.kind === "adjuchas" ? "#cfd0dc" : e.kind === "brute" ? "#2a1a1a" : "#17171c", bone = flash ? "#fff" : "#efefef";

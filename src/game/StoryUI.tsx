@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ITEM_NAME, type Game, type Item, type Snapshot } from "./engine";
 import { CharSprite } from "./Sprite";
+import { speak } from "./voice";
 import {
   BOSSES, CHAPTERS, EPILOGUE, LORE, NPCS, QUESTS, REALMS, REALM_ORDER, bossBlockers, chapterOf, condText, greeting, holds, localQuest, loreById, npcById, questProgress, questsActive, questsDue, questsOffered, reportTo,
   type NpcDef, type QuestDef, type Realm, type StoryState,
@@ -63,6 +64,38 @@ export function Banner({ note }: { note: Snapshot["note"] }) {
     <div className="pointer-events-none absolute left-1/2 top-[22%] w-[min(34rem,80vw)] -translate-x-1/2 border-y-2 border-primary/80 bg-black/70 py-2 text-center" role="status" data-testid="banner">
       <div className="text-xs uppercase tracking-[0.3em] text-primary">{note.title}</div>
       <div className="font-display text-3xl drop-shadow-[0_2px_0_#000]">{note.sub}</div>
+    </div>
+  );
+}
+
+/** A scripted conversation (the girl in the empty village): her lines one by one, spoken softly; the question; two
+ *  answers, each with its own replies; then what she really is. */
+function ChoiceTalk({ npc, game }: { npc: NpcDef; game: Game }) {
+  const ch = npc.choice!;
+  const [step, setStep] = useState<{ at: "open"; i: number } | { at: "ask" } | { at: "reply"; a: number; i: number }>({ at: "open", i: 0 });
+  const text = step.at === "open" ? ch.open[step.i]! : step.at === "ask" ? ch.question : ch.answers[step.a]!.reply[step.i]!;
+  const who = step.at === "ask" ? "You" : npc.name;
+  useEffect(() => { if (step.at !== "ask" && !game.mutedVoice) speak(text, ch.voice); }, [text, step.at, ch.voice, game]);
+  const next = () => {
+    if (step.at === "open") setStep(step.i + 1 < ch.open.length ? { at: "open", i: step.i + 1 } : { at: "ask" });
+    else if (step.at === "reply") { const r = ch.answers[step.a]!.reply; if (step.i + 1 < r.length) setStep({ ...step, i: step.i + 1 }); else game.provoke(); }
+  };
+  return (
+    <div className={`absolute bottom-24 left-1/2 w-[min(46rem,calc(100vw-1.5rem))] -translate-x-1/2 p-3 ${PANEL}`} role="dialog" aria-label={`Talking to ${npc.name}`} data-testid="dialog">
+      <div className="flex gap-3">
+        <Portrait npc={npc} />
+        <div className="min-w-0 flex-1">
+          <div className="font-display text-xl leading-tight">{who === "You" ? "You" : npc.name}</div>
+          <div className="text-xs text-white/55">{npc.title}</div>
+          <p className={`mt-2 min-h-12 text-base leading-snug ${who === "You" ? "text-[#ffd23c]" : "italic text-[#efe6ff]"}`} data-testid="choice-line">{who === "You" ? `"${text}"` : text}</p>
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {step.at === "ask"
+          ? ch.answers.map((a, i) => <button key={a.label} type="button" className={`${BTN} border-primary`} data-testid={`answer-${i}`} onClick={() => setStep({ at: "reply", a: i, i: 0 })}>{a.label}</button>)
+          : <button type="button" className={`${BTN} border-primary`} data-testid="choice-next" onClick={next}>{step.at === "reply" && step.i + 1 >= ch.answers[step.a]!.reply.length ? "..." : "Continue"}</button>}
+        {step.at === "open" && <button type="button" className={BTN} onClick={() => game.closeDialog()}>Walk away</button>}
+      </div>
     </div>
   );
 }
@@ -143,7 +176,7 @@ function RealmRows({ snap, game }: { snap: Snapshot; game?: Game }) {
 export function DialogLayer({ snap, game }: { snap: Snapshot; game: Game }) {
   const d = snap.dialog;
   if (!d) return null;
-  if (d.kind === "talk") { const npc = npcById(d.id); return npc ? <Talk key={npc.id} npc={npc} snap={snap} game={game} /> : null; }
+  if (d.kind === "talk") { const npc = npcById(d.id); if (npc?.choice && holds(snap.story, npc.when) && !snap.story.bosses.includes(npc.choice.boss)) return <ChoiceTalk key={npc.id} npc={npc} game={game} />; return npc ? <Talk key={npc.id} npc={npc} snap={snap} game={game} /> : null; }
   if (d.kind === "lore" && snap.reading) {
     // a carved tablet: each one in a world has its own inscription, written once and saved with the world
     const r = snap.reading;
