@@ -23,6 +23,8 @@ const ASK_MS = 700;
 const RETRY_MS = 1500;
 /** The most a guest may hit or change things per second, and how far from a monster a hit may come. */
 const HITS_PER_S = 25, EDITS_PER_S = 15, HIT_RANGE = 1100;
+/** A boss's rewards go to every player within 200 studs (blocks) of it when it falls. */
+export const BOSS_REWARD_RANGE = 200 * 16;
 type Enemy = Game["enemies"][number];
 type Proj = Game["projs"][number];
 
@@ -105,6 +107,13 @@ export class MpSession {
   private rid = 0;
   /** Guest: monsters whose reward was already taken. */
   private rewarded = new Set<number>();
+  /** Guest: its hit counter. Host: the hit numbers already counted, per guest. */
+  private hitNo = 0;
+  private seenHits = new Map<string, Set<number>>();
+  /** Host: how a fallen boss's rewards were split (worked out once, used by the host's own reward and the message). */
+  private splits = new Map<number, { to: string[]; shares: Record<string, number>; host: number | null }>();
+  /** Host: the last boss hit already sent to guests. */
+  private sentHit = 0;
 
   constructor(opts: SessionOptions) {
     this.o = opts; this.role = opts.role; this.sid = opts.sid; this.g = opts.game; this.t = opts.transport;
@@ -121,6 +130,7 @@ export class MpSession {
       // the host's monsters hurt guests, and their deaths reward everyone who fought them
       g.onStrike = (to, dmg, fx, tick) => this.send({ k: "hurt", v: PROTOCOL, from: this.sid, to, dmg: Math.max(0, Math.min(1e4, dmg)), fx, tick });
       g.onDeath = (e) => this.onDeath(e);
+      g.bossShare = (e) => this.bossSplit(e).host;
       g.onChest = (key, c) => this.send({ k: "chest", v: PROTOCOL, from: this.sid, key, chest: { name: c.name, items: cleanItems(c.items) } });
     }
   }
@@ -202,6 +212,7 @@ export class MpSession {
       held: s.held, form: s.form, mask: s.mask, hp: s.hp, maxHp: s.maxHp, level: s.level, race: s.race, look: s.look, ping: Math.round(this.ping),
       ...(this.role === "host" ? { clock: { time: this.g.time, day: this.g.day }, tseq: this.tileSeq } : {}),
       ...(company ? this.combatState() : {}),
+      ...(company ? this.bossHitsSince() : {}),
     };
     this.send(msg);
   }
@@ -317,6 +328,7 @@ export class MpSession {
     p.remote = r; p.name = m.name;
     this.g.others.set(p.sid, r);
     if (this.role === "guest" && this.fromHost(m.from) && this.sharing && m.realm === this.g.realm && m.foes) this.applyCombat(m);
+    if (this.role === "guest" && this.fromHost(m.from) && this.sharing && m.bh) for (const [d, c] of m.bh) this.g.noteBossHit(d, c);
     if (this.role === "guest" && this.fromHost(m.from)) {
       if (m.clock && (Math.abs(this.g.time - m.clock.time) > 0.004 || this.g.day !== m.clock.day)) { this.g.time = m.clock.time; this.g.day = m.clock.day; }
       // the host has block changes we never got (the last batch was lost): ask for them
@@ -371,7 +383,12 @@ export class MpSession {
     if (!e || e.hp <= 0 || (e.kind === "fischer" && (e.state === 9 || g.cine))) return;
     if (Math.hypot(e.x + e.w / 2 - p.last.x, e.y + e.h / 2 - p.last.y) > HIT_RANGE) return;
     if (m.dmg > 60 * (1 + p.last.level * 0.3) * 6) return;
+    let seen = this.seenHits.get(m.from);
+    if (!seen) { seen = new Set(); this.seenHits.set(m.from, seen); }
+    if (seen.has(m.n)) return; // the same hit, delivered twice: counted once
+    seen.add(m.n); if (seen.size > 2000) seen.delete(seen.values().next().value as number);
     if (!this.allow(m.from, "hits", HITS_PER_S)) return;
+    g.recordBossDmg(e, m.from, m.dmg, m.crit);
     e.hp -= m.dmg; e.hurt = 0.15; e.aggro = true; e.lost = 6;
     g.text(e.x + e.w / 2, e.y - 4, String(Math.round(m.dmg)), m.crit ? "#ffd23c" : "#9fe8ff");
     let who = this.hitters.get(m.id);
@@ -379,9 +396,43 @@ export class MpSession {
     who.add(m.from);
   }
 
-  /** A monster fell on the host: tell everyone who hit it, so each takes their own reward once. */
+  /** Who shares a fallen boss, decided once on the host: everyone within 200 studs of it, with experience split by
+   *  each one's damage over the whole fight (every phase). Someone near who dealt none still gets the fragment and drops. */
+  private bossSplit(e: Enemy) {
+    const id = e.id ?? 0, done = this.splits.get(id);
+    if (done) return done;
+    const g = this.g, cx = e.x + e.w / 2, cy = e.y + e.h / 2, dmg = g.bossDmg.get(id) ?? new Map<string, number>();
+    const near = (x: number, y: number) => Math.hypot(x + 6 - cx, y + 14 - cy) <= BOSS_REWARD_RANGE;
+    const guests = [...this.peers.values()].filter((p) => p.present && p.last && p.last.realm === g.realm && near(p.last.x, p.last.y)).map((p) => p.sid);
+    const hostIn = near(g.p.x, g.p.y);
+    const keys = [...(hostIn ? [""] : []), ...guests];
+    const total = keys.reduce((s, k) => s + (dmg.get(k) ?? 0), 0);
+    const share = (k: string) => (total > 0 ? (dmg.get(k) ?? 0) / total : keys.length === 1 ? 1 : 0);
+    const shares: Record<string, number> = {};
+    for (const sid of guests) shares[sid] = share(sid);
+    const split = { to: guests, shares, host: hostIn ? share("") : null };
+    this.splits.set(id, split);
+    if (this.splits.size > 50) this.splits.delete(this.splits.keys().next().value as number);
+    return split;
+  }
+
+  /** Hits on the boss since the last message, so guests' health bars show them too. */
+  private bossHitsSince(): Pick<StateMsg, "bh"> {
+    const fresh = this.g.bossHits.filter((h) => h.id > this.sentHit);
+    if (!fresh.length) return {};
+    this.sentHit = fresh[fresh.length - 1]!.id;
+    return { bh: fresh.slice(-40).map((h) => [Math.max(0, Math.min(1e6, h.dmg)), h.crit] as [number, boolean]) };
+  }
+
+  /** A monster fell on the host: tell everyone who gets a reward, so each takes their own, once. */
   private onDeath(e: Enemy) {
     if (!e.id) return;
+    if (e.boss) {
+      const sp = this.bossSplit(e);
+      this.hitters.delete(e.id);
+      if (sp.to.length) this.send({ k: "kill", v: PROTOCOL, from: this.sid, id: e.id, kind: e.kind, max: e.max, x: e.x, y: e.y, w: e.w, h: e.h, boss: e.boss, to: sp.to.slice(0, 8), shares: sp.shares });
+      return;
+    }
     const who = this.hitters.get(e.id);
     this.hitters.delete(e.id);
     if (!who?.size) return;
@@ -431,7 +482,7 @@ export class MpSession {
     g.enemies = []; g.projs = g.projs.filter((p) => p.friendly); g.hazards = []; g.asked.clear();
     g.guest = should; // no monsters of its own: it sees the host's
     g.net = should ? this.hooks() : null;
-    g.onHit = should ? (e, dmg, kx, el, crit) => { if (e.id) this.send({ k: "hit", v: PROTOCOL, from: this.sid, id: e.id, dmg: Math.max(0, Math.min(1e5, dmg)), kx, el, crit }); } : null;
+    g.onHit = should ? (e, dmg, kx, el, crit) => { if (e.id) this.send({ k: "hit", v: PROTOCOL, from: this.sid, id: e.id, dmg: Math.max(0, Math.min(1e5, dmg)), kx, el, crit, n: ++this.hitNo }); } : null;
     if (!should && g.dialog?.kind === "chest") g.closeDialog();
   }
 
@@ -454,7 +505,8 @@ export class MpSession {
     if (this.role !== "guest" || !this.fromHost(m.from) || !m.to.includes(this.sid) || this.rewarded.has(m.id)) return;
     this.rewarded.add(m.id);
     if (this.rewarded.size > 2000) this.rewarded.delete(this.rewarded.values().next().value as number);
-    this.g.reward({ kind: m.kind, max: m.max, x: m.x, y: m.y, w: m.w, h: m.h, ...(m.boss ? { boss: m.boss } : {}) });
+    const e = { kind: m.kind, max: m.max, x: m.x, y: m.y, w: m.w, h: m.h, ...(m.boss ? { boss: m.boss } : {}) };
+    if (m.boss) this.g.reward(e, m.shares?.[this.sid] ?? 0); else this.g.reward(e);
   }
 
   /** Ask the host for a world change; repeated until it answers. */

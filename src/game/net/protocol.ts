@@ -64,6 +64,8 @@ export const StateSchema = z.object({
   foes: z.array(FoeSchema).max(80).optional(),
   shots: z.array(ShotSchema).max(160).optional(),
   haz: z.array(HazSchema).max(40).optional(),
+  /** Host only: hits on the boss since its last message (damage, critical), so every health bar shows every hit. */
+  bh: z.array(z.tuple([num(0, 1e6), z.boolean()])).max(40).optional(),
 });
 export type StateMsg = z.infer<typeof StateSchema>;
 
@@ -84,13 +86,17 @@ export const ByeSchema = z.object({ k: z.literal("bye"), v: z.literal(PROTOCOL),
 
 // ---------------------------------------------------------------- shared combat and world changes
 /** A guest hit one of the host's monsters. The host checks it is near, not too strong and not too often. */
-export const HitSchema = z.object({ k: z.literal("hit"), v: z.literal(PROTOCOL), from: id, id: int.min(1), dmg: num(0, 1e5), kx: big, el: z.boolean(), crit: z.boolean() });
+export const HitSchema = z.object({ k: z.literal("hit"), v: z.literal(PROTOCOL), from: id, id: int.min(1), dmg: num(0, 1e5), kx: big, el: z.boolean(), crit: z.boolean(),
+  /** This guest's hit number: a hit that arrives twice is counted once. */
+  n: int.min(1) });
 /** The host's monster hurt a guest. */
 export const HurtSchema = z.object({ k: z.literal("hurt"), v: z.literal(PROTOCOL), from: id, to: id, dmg: num(0, 1e4), fx: big, tick: z.boolean() });
 /** A monster fell: everyone who hit it gets their own reward, once. */
 export const KillSchema = z.object({
   k: z.literal("kill"), v: z.literal(PROTOCOL), from: id, id: int.min(1), kind: z.enum(KINDS), max: num(1, 1e6), x: big, y: big, w: num(1, 400), h: num(1, 400),
   boss: z.enum(BOSS_IDS).optional(), to: z.array(id).max(8),
+  /** Bosses: each rewarded player's share of the experience, by damage dealt (0 for none dealt). */
+  shares: z.record(id, num(0, 1)).optional(),
 });
 /** A guest asks the host to change the world. `rid` numbers the ask, so a repeat is answered, not done twice. */
 export const ReqSchema = z.object({

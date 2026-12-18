@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Game, recipes, type SaveData } from "../game/engine";
-import { BOSSES, NPCS, QUESTS } from "../game/story";
+import { BOSSES, KEY_BOSSES, NPCS, QUESTS } from "../game/story";
 import { ZANPAKUTO } from "../game/zanpakuto";
 
 const fakeCanvas = () => ({ getContext: () => ({}), width: 0, height: 0, style: {} }) as unknown as HTMLCanvasElement;
@@ -227,38 +227,81 @@ describe("game engine", () => {
     for (const b of BOSSES) for (const [item] of b.drops) expect(only).not.toContain(item);
     for (const item of only) expect(QUESTS.some((q) => q.reward.some(([i]) => i === item))).toBe(true);
     const rs = recipes(z);
-    expect(rs.find((r) => r.id === "garganta")!.cost.sigil).toBe(1);
-    expect(rs.find((r) => r.id === "senkaimon")!.cost.butterfly).toBe(2);
+    expect(rs.find((r) => r.id === "altar")!.cost.sigil).toBe(1);
     expect(rs.find((r) => r.id === "royal")!.cost.thread).toBeGreaterThan(0);
     expect(rs.find((r) => r.id === "edge4")!.cost.seal).toBe(1);
   });
 
-  it("realms stay locked until their boss falls, and a portal carries you there and back", () => {
+  it("a Garganta Key, fused from every Living World boss fragment, carries you to Hueco Mundo and back", () => {
     const g = new Game(fakeCanvas(), z, 24);
     const tx = Math.floor(g.p.x / 16), ty = Math.floor(g.p.y / 16);
-    g.give("sigil", 1); g.give("gillian", 1); g.give("deepstone", 20); g.give("crystal", 10);
-    g.set(tx + 2, ty, 10);
-    g.craft(recipes(z).find((r) => r.id === "garganta")!);
-    expect(g.inv.garganta).toBe(0); // cannot even be forged before the Menos Grande
-    g.set(tx + 1, ty, 48);
-    expect(g.travel("hueco")).toBe(false);
-    g.story.bosses.push("menos");
-    expect(g.travelBlock("soul")).not.toBeNull();
+    const keyR = recipes(z).find((r) => r.id === "gkey")!, altarR = recipes(z).find((r) => r.id === "altar")!;
+    expect(Object.keys(keyR.cost).sort()).toEqual(KEY_BOSSES.map((b) => b.fragment).sort()); // one fragment from each boss
+    // fragments come from those bosses alone: no recipe makes one, and no ordinary enemy drops one
+    for (const r of recipes(z)) expect(r.item?.item.startsWith("frag_")).toBeFalsy();
+    for (const b of BOSSES) for (const [item] of b.drops) expect(item.startsWith("frag_")).toBe(false);
+    expect(g.travel("hueco", true)).toBe(false); // no key
+    g.set(tx + 1, ty, 48); // an old Garganta someone placed: sealed without a key
+    expect(g.travelBlock("hueco")).toMatch(/Garganta Key/);
+    g.set(tx + 1, ty, 0);
+    // beat every boss: each leaves its fragment
+    for (const b of KEY_BOSSES) g.reward({ kind: "boss", max: b.hp, x: g.p.x, y: g.p.y, w: 10, h: 10, boss: b.id });
+    for (const b of KEY_BOSSES) expect(g.inv[b.fragment!]).toBe(1);
+    g.give("sigil", 1); g.give("sekki", 12); g.give("crystal", 8); g.give("mask", 6);
+    g.set(tx + 2, ty, 10); g.craft(altarR); expect(g.inv.altar).toBe(1);
+    g.set(tx + 3, ty, 54); g.craft(keyR);
+    expect(g.inv.gkey).toBe(1);
+    for (const b of KEY_BOSSES) expect(g.inv[b.fragment!]).toBe(0); // the fragments are spent
     const home = [g.p.x, g.p.y];
-    expect(g.travel("hueco")).toBe(true);
+    expect(g.useKey()).toBe(true);
     expect(g.realm).toBe("hueco");
-    expect(g.story.realms).toContain("hueco");
-    expect(g.portalNear()).toBe(48); // a way back is waiting
-    expect(g.hits(g.p)).toBe(false);
+    expect(g.inv.gkey).toBe(1); // the key stays: use it as often as you like
     const bx = Math.floor(g.p.x / 16) + 4, by = g.top[bx] ?? 0, was = g.get(bx, by);
     g.breakTile(bx, by, was);
     const h = new Game(fakeCanvas(), z, 24, JSON.parse(JSON.stringify(g.serialize())) as SaveData);
     expect(h.realm).toBe("hueco");
     expect(h.get(bx, by)).toBe(0);
-    expect(h.get(tx + 1, ty)).toBe(0); // the living world is not loaded on top of it
-    expect(h.travel("living")).toBe(true);
+    expect(h.inv.gkey).toBe(1);
+    expect(h.useKey()).toBe(true);
+    expect(h.realm).toBe("living");
     expect([h.p.x, h.p.y]).toEqual(home);
-    expect(h.get(tx + 1, ty)).toBe(48);
+    expect(h.travelBlock("soul", true)).toMatch(/No key opens Soul Society/);
+  });
+
+  it("Soul Society opens only through its own gates, and only after the desert's king", () => {
+    for (const seed of [24, 25, 26]) {
+      const g = new Game(fakeCanvas(), z, seed);
+      const gates = g.sites.living!.filter((s) => s.kind === "senkaimon");
+      expect(gates.length).toBe(3);
+      const s0 = gates[0]!;
+      expect(g.get(s0.x + 4, s0.y - 1)).toBe(49); // the gate stands on its dais
+      expect(g.get(s0.x + 1, s0.y - 1)).toBe(47); // with a stone explaining it
+      g.p.x = (s0.x + 4) * 16; g.p.y = (s0.y - 1) * 16 - 14;
+      expect(g.gateNear()).toBe(true);
+      expect(g.travelBlock("soul")).toMatch(/Vasto Lorde/); // sealed until then
+      g.story.bosses.push("menos", "kyoru", "fischer", "vasto");
+      g.give("gkey", 1);
+      expect(g.travelBlock("soul", true)).not.toBeNull(); // the key cannot get round the gates
+      // a Senkaimon the player builds is not one of Soul Society's: it never opens
+      const fx = Math.floor(g.p.x / 16) + 30, fy = g.top[fx]! - 1;
+      g.set(fx, fy, 49); g.p.x = fx * 16; g.p.y = fy * 16 - 14;
+      expect(g.travelBlock("soul")).toMatch(/not raised by Soul Society/);
+      g.p.x = (s0.x + 4) * 16; g.p.y = (s0.y - 1) * 16 - 14;
+      expect(g.travel("soul")).toBe(true);
+      expect(g.realm).toBe("soul");
+      expect(g.gateNear()).toBe(true); // a gate home stands at the arrival
+      expect(g.sites.soul!.some((s) => s.kind === "senkaimon")).toBe(true);
+      expect(g.travel("living")).toBe(true);
+      g.give("butterfly", 1);
+      expect(g.nearestGate()).toMatch(/Senkaimon|gate in front/);
+    }
+  });
+
+  it("the gates stand apart from every other place", () => {
+    const g = new Game(fakeCanvas(), z, 4242);
+    const sites = g.sites.living!.filter((s) => s.kind !== "senkaimon");
+    // gates are laid out last, with dice of their own, so older places keep their spots; and they never crowd them
+    for (const s of g.sites.living!.filter((q) => q.kind === "senkaimon")) for (const o of sites) expect(s.x + s.w + 8 <= o.x || o.x + o.w + 8 <= s.x).toBe(true);
   });
 
   it("everyone stands somewhere open, and the key people are always there", () => {

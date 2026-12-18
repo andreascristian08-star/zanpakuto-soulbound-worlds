@@ -5,7 +5,7 @@ import { Ambience, type Scene } from "./audio";
 import { FORMS, RACES, RACE_NAME, REVEAL_LEVEL, formById, kindName, legacyCharacter, powerById, traitOf, type Character, type FormDef, type Power, type Race } from "./races";
 import { ARROWS, MAX_LEVEL, skillPointsAt, gainXp, masteryLevel, newRpg, respec, skillBlock, skillById, spend, statsOf, weaponOf, xpNeed, WEAPONS, type Attr, type Rpg, type Stats, type WType, type Weapon } from "./rpg";
 import { makeTablets, type Tablet, type TabletSlot } from "./tablets";
-import { BOSSES, BOSS_ORDER, NPCS, REALMS, REALM_ORDER, TABLETS, bossBlockers, bossById, chapterOf, condText, holds, loreById, newStory, npcById, questById, questReady, questsDue, questsActive, questsOffered, reportTo,
+import { BOSSES, BOSS_ORDER, KEY_BOSSES, NPCS, REALMS, REALM_ORDER, TABLETS, bossBlockers, bossById, chapterOf, condText, holds, loreById, newStory, npcById, questById, questReady, questsDue, questsActive, questsOffered, reportTo,
   type BossDef, type BossId, type Cond, type NpcDef, type Realm, type SiteKind, type StoryState } from "./story";
 
 export const TS = 16;
@@ -16,7 +16,7 @@ const AIR = 0, DIRT = 1, GRASS = 2, STONE = 3, LOG = 4, LEAF = 5, SHARD = 6, CRY
   SAND = 12, SANDSTONE = 13, SNOW = 14, ICE = 15, HEART = 16, CHEST = 17, QUARTZ = 18, PINE = 19, DARK = 20, SAKURA = 21, LANTERN = 22, BRICK = 23,
   BENCH = 24, FURNACE = 25, GLASS = 26, SANDBRICK = 27, SNOWBRICK = 28, ICEBRICK = 29, CLAYBRICK = 30, DEEPBRICK = 31, IRONBLOCK = 32, SHARDBLOCK = 33, CRYSTALBLOCK = 34,
   ROOFTILE = 35, SHOJI = 36, QUARTZBLOCK = 37, PLATFORM = 38, FENCE = 39, DOOR = 40, IRONDOOR = 41, SHOJIDOOR = 42, BED = 43, CAMPFIRE = 44, BOOKSHELF = 45, PAPERLAMP = 46,
-  TABLET = 47, GARGANTA = 48, SENKAIMON = 49, MOON = 50, WHITEWALL = 51, RELIC = 52, CHESTBOX = 53;
+  TABLET = 47, GARGANTA = 48, SENKAIMON = 49, MOON = 50, WHITEWALL = 51, RELIC = 52, CHESTBOX = 53, RIFTALTAR = 54;
 const SOLID = new Set([DIRT, GRASS, STONE, SHARD, CRYSTAL, SEKKI, PLANK, SAND, SANDSTONE, SNOW, ICE, DARK, BRICK,
   GLASS, SANDBRICK, SNOWBRICK, ICEBRICK, CLAYBRICK, DEEPBRICK, IRONBLOCK, SHARDBLOCK, CRYSTALBLOCK, ROOFTILE, SHOJI, QUARTZBLOCK, DOOR, IRONDOOR, SHOJIDOOR, MOON, WHITEWALL]);
 const DOORS = new Set([DOOR, IRONDOOR, SHOJIDOOR]);
@@ -44,6 +44,7 @@ function tint(hex: string, f: number) {
 const SHADES: Record<number, string[]> = {};
 for (const k of Object.keys(TILE_COLOR)) { const col = TILE_COLOR[Number(k)] ?? "#f0f"; SHADES[Number(k)] = [tint(col, 0.9), col, tint(col, 1.07)]; }
 HARD[CHESTBOX] = 0.6; TILE_COLOR[CHESTBOX] = "#a8743f"; TOOL_CLASS[CHESTBOX] = "axe";
+HARD[RIFTALTAR] = 1; TILE_COLOR[RIFTALTAR] = "#3b2a55"; SHADES[RIFTALTAR] = ["#33244b", "#3b2a55", "#46335f"];
 /** Natural blocks get a hand-made-looking pixel texture (4 variants each) instead of one flat colour. */
 const NATURAL: Partial<Record<number, "soil" | "stone" | "sand" | "snow" | "ice" | "strata" | "dark">> = {
   [DIRT]: "soil", [GRASS]: "soil", [STONE]: "stone", [SHARD]: "stone", [CRYSTAL]: "stone", [MOON]: "stone", [DARK]: "dark", [SAND]: "sand", [SANDSTONE]: "strata", [SNOW]: "snow", [ICE]: "ice",
@@ -57,7 +58,8 @@ export const ITEMS = ["dirt", "stone", "wood", "planks", "torch", "shrine", "sha
   "pick_stone", "pick_iron", "pick_reishi", "pick_crystal", "axe_stone", "axe_iron", "axe_reishi", "shovel_stone", "shovel_iron", "shovel_reishi",
   "garganta", "senkaimon", "moon", "whitewall", "relic", "gillian", "horn", "sigil", "butterfly", "thread", "seal", "parcel",
   "claws", "boneclaws", "adjuclaws", "vastoclaws", "kojaku", "ginrei", "heilig", "kingbow", "seele", "knife", "dagger", "fangblade", "ironsword", "reishiblade", "shortbow", "longbow", "arrow",
-  "chest", "beacon", "fang", "lure", "respec"] as const;
+  "chest", "beacon", "fang", "lure", "respec",
+  "frag_menos", "frag_kyoru", "frag_fischer", "frag_living4", "gkey", "altar"] as const;
 export type Item = (typeof ITEMS)[number];
 export const ITEM_NAME: Record<Item, string> = {
   dirt: "Dirt", stone: "Stone", wood: "Wood", planks: "Planks", torch: "Torch", shrine: "Zanpakuto Shrine",
@@ -76,6 +78,7 @@ export const ITEM_NAME: Record<Item, string> = {
   claws: "Hollow Claws", boneclaws: "Bone Claws", adjuclaws: "Adjuchas Talons", vastoclaws: "Vasto Lorde Talons", kojaku: "Kojaku Spirit Bow", ginrei: "Ginrei Kojaku", heilig: "Heilig Bogen", kingbow: "Bow of the Lichtreich",
   seele: "Seele Schneider", knife: "Iron Knife", dagger: "Reishi Dagger", fangblade: "Arrancar Fang", ironsword: "Iron Katana", reishiblade: "Reishi Blade", shortbow: "Short Bow", longbow: "Long Bow", arrow: "Arrow",
   chest: "Storage Chest", beacon: "Arrancar Beacon", fang: "Kyoru's Fang", lure: "Angler's Lure", respec: "Kikanshinki",
+  frag_menos: "Menos Grande Fragment", frag_kyoru: "Kyoru Fragment", frag_fischer: "Grand Fischer Fragment", frag_living4: "Fourth Shadow Fragment", gkey: "Garganta Key", altar: "Rift Altar",
 };
 export const ITEM_COLOR: Record<Item, string> = {
   dirt: "#6b4428", stone: "#6c6f78", wood: "#5a3a22", planks: "#a8743f", torch: "#ffb02b", shrine: "#c8102e",
@@ -94,6 +97,7 @@ export const ITEM_COLOR: Record<Item, string> = {
   claws: "#f0ece0", boneclaws: "#e9e3d2", adjuclaws: "#cfd0dc", vastoclaws: "#ff4b5c", kojaku: "#8fd8ff", ginrei: "#b9e6ff", heilig: "#dff6ff", kingbow: "#ffe07a",
   seele: "#8fd8ff", knife: "#c3c9d4", dagger: "#5fd4ff", fangblade: "#f5f5f5", ironsword: "#dfe3ea", reishiblade: "#5fd4ff", shortbow: "#a8743f", longbow: "#7d5129", arrow: "#c9b48a",
   chest: "#a8743f", beacon: "#ff7ad9", fang: "#f5f5f5", lure: "#ff5d8f", respec: "#9fe8ff",
+  frag_menos: "#e8e8e8", frag_kyoru: "#bfe9ff", frag_fischer: "#ff5d8f", frag_living4: "#8d7bd8", gkey: "#a45cff", altar: "#6b4fa0",
 };
 export interface Tool { kind: ToolKind; power: number; tier: number; all?: boolean }
 /** Tools dig their own kind of block `power` times faster than the starting Soul Pick, and other blocks at half speed. */
@@ -104,19 +108,19 @@ export const TOOLS: Partial<Record<Item, Tool>> = {
 };
 const SOUL_PICK: Tool = { kind: "pick", power: 1, tier: 0, all: true };
 export const toolOf = (s: Slot | null | undefined): Tool | undefined => (s === "pick" ? SOUL_PICK : s && s !== "sword" ? TOOLS[s] : undefined);
-export type Station = "bench" | "furnace" | "shrine";
-export const STATION_NAME: Record<Station, string> = { bench: "Workbench", furnace: "Furnace", shrine: "Zanpakuto Shrine" };
+export type Station = "bench" | "furnace" | "shrine" | "altar";
+export const STATION_NAME: Record<Station, string> = { bench: "Workbench", furnace: "Furnace", shrine: "Zanpakuto Shrine", altar: "Rift Altar" };
 const DROP: Record<number, Item> = { 1: "dirt", 2: "dirt", 3: "stone", 4: "wood", 6: "shard", 7: "crystal", 8: "sekki", 9: "planks", 10: "shrine", 11: "torch", 12: "sand", 13: "sandstone", 14: "snow", 15: "ice", 18: "quartz", 20: "deepstone", 22: "lantern", 23: "brick",
   24: "bench", 25: "furnace", 26: "glass", 27: "sandbrick", 28: "snowbrick", 29: "icebrick", 30: "claybrick", 31: "deepbrick", 32: "ironblock", 33: "shardblock", 34: "crystalblock",
-  35: "rooftile", 36: "shoji", 37: "quartzblock", 38: "platform", 39: "fence", 40: "door", 41: "irondoor", 42: "shojidoor", 43: "bed", 44: "campfire", 45: "bookshelf", 46: "paperlamp", 48: "garganta", 49: "senkaimon", 50: "moon", 51: "whitewall", 52: "relic", 53: "chest" };
+  35: "rooftile", 36: "shoji", 37: "quartzblock", 38: "platform", 39: "fence", 40: "door", 41: "irondoor", 42: "shojidoor", 43: "bed", 44: "campfire", 45: "bookshelf", 46: "paperlamp", 48: "garganta", 49: "senkaimon", 50: "moon", 51: "whitewall", 52: "relic", 53: "chest", 54: "altar" };
 /** Tiles drawn from their item's pixel art. */
 const TILE_ART: Record<number, Item> = {};
 for (let t = BENCH; t <= PAPERLAMP; t++) { const it = DROP[t]; if (it && !DOORS.has(t)) TILE_ART[t] = it; }
-TILE_ART[CHESTBOX] = "chest";
+TILE_ART[CHESTBOX] = "chest"; TILE_ART[RIFTALTAR] = "altar";
 const PLACE: Partial<Record<Item, number>> = { dirt: DIRT, stone: STONE, planks: PLANK, torch: TORCH, shrine: SHRINE, sekki: SEKKI, sand: SAND, snow: SNOW, lantern: LANTERN, brick: BRICK,
   sandstone: SANDSTONE, ice: ICE, deepstone: DARK, glass: GLASS, sandbrick: SANDBRICK, snowbrick: SNOWBRICK, icebrick: ICEBRICK, claybrick: CLAYBRICK, deepbrick: DEEPBRICK, ironblock: IRONBLOCK,
   shardblock: SHARDBLOCK, crystalblock: CRYSTALBLOCK, rooftile: ROOFTILE, shoji: SHOJI, quartzblock: QUARTZBLOCK, platform: PLATFORM, fence: FENCE, bench: BENCH, furnace: FURNACE,
-  bed: BED, campfire: CAMPFIRE, bookshelf: BOOKSHELF, paperlamp: PAPERLAMP, door: DOOR, irondoor: IRONDOOR, shojidoor: SHOJIDOOR, garganta: GARGANTA, senkaimon: SENKAIMON, whitewall: WHITEWALL, chest: CHESTBOX };
+  bed: BED, campfire: CAMPFIRE, bookshelf: BOOKSHELF, paperlamp: PAPERLAMP, door: DOOR, irondoor: IRONDOOR, shojidoor: SHOJIDOOR, garganta: GARGANTA, senkaimon: SENKAIMON, whitewall: WHITEWALL, chest: CHESTBOX, altar: RIFTALTAR };
 
 export type Slot = "sword" | "pick" | Item;
 export const ITEM_DESC: Record<Slot, string> = {
@@ -146,7 +150,7 @@ export const ITEM_DESC: Record<Slot, string> = {
   garganta: "A tear between worlds. Place it, stand beside it and press T to cross to Hueco Mundo.", senkaimon: "The gate of souls. Place it, stand beside it and press T to cross to Soul Society.",
   moon: "Pale ore found only under Hueco Mundo.", whitewall: "The white plaster blocks of the Seireitei.", relic: "Left behind in old ruins. Some people would like one.",
   gillian: "The mask of the Menos Grande. It still remembers the tear it came through.", horn: "Blow it in Hueco Mundo to challenge the Vasto Lorde.",
-  sigil: "Only earned from a quest. Holds a Garganta open.", butterfly: "Only earned from quests. Guides a soul through the Senkaimon.",
+  sigil: "Only earned from a quest. Set into a Rift Altar, it lets a Garganta Key be fused there.", butterfly: "Only earned from quests. Hold it and click: it flutters towards the nearest Senkaimon gate.",
   thread: "Only earned from quests. Woven into the finest shihakusho.", seal: "Only earned from quests. Marks you as trusted by the court.", parcel: "Someone is waiting for this. Carry it to them.",
   claws: "A Hollow's own claws. Fast, short, and every hit feeds you.", boneclaws: "Claws layered in bone. Still feed you.", adjuclaws: "Talons of an Adjuchas. Wounds keep bleeding.", vastoclaws: "Talons fit for a Vasto Lorde.",
   kojaku: "A Quincy's bow of gathered spirit. Hold right click to aim, hold left click to draw, release to fire. Spends reiatsu, never arrows.", ginrei: "A finer spirit bow: stronger, faster arrows.",
@@ -156,6 +160,12 @@ export const ITEM_DESC: Record<Slot, string> = {
   shortbow: "A wooden bow. Hold right click to aim, left click to draw and release. Uses arrows.", longbow: "A longer bow: harder hits, flatter flight. Uses arrows.", arrow: "Ammunition for wooden bows.",
   chest: "Place it, then right click it to store and take out items. It can be renamed.", beacon: "Light it at the scorched crater. Something with a sword will answer.",
   fang: "The broken sword-tip of the Arrancar Kyoru. A smith could use it.", lure: "What is left of Grand Fischer's lure. It still looks a little like someone.", respec: "A memory replacer. Use it to take back every attribute point you have spent.",
+  frag_menos: "A shard of the giant's mask, still humming. Only Menos Grande leaves one. One of the fragments of a Garganta Key.",
+  frag_kyoru: "A splinter of Kyoru's blade that will not stop vibrating. Only he leaves one. One of the fragments of a Garganta Key.",
+  frag_fischer: "A scale from the angler's lure, warm to the touch. Only Grand Fischer leaves one. One of the fragments of a Garganta Key.",
+  frag_living4: "A fragment of the fourth shadow. Nobody has seen it yet. One of the fragments of a Garganta Key.",
+  gkey: "Forged from the fragments of every great Hollow of the Living World. Use it to tear the sky open: to Hueco Mundo, and back. It never wears out. It cannot open Soul Society's gates.",
+  altar: "A stone that remembers the shape of the sky. Place it: Garganta Keys are fused at it.",
 };
 export interface SaveData {
   v: 1 | 2; seed: number; wielder: string; diff: number[]; x: number; y: number; hp: number; rei: number; maxHp: number;
@@ -244,9 +254,9 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "charm", cat: "gear", name: "Soul Charm", desc: "Passive: pull items from far away, heal faster", cost: { shard: 20, crystal: 4 }, station: "shrine", ability: "charm" },
     { id: "haori", cat: "gear", name: "Captain's Haori", names: { hollow: "Bone Armour", quincy: "Sanrei Glove" }, desc: "Passive: take 45% less damage, faster reiatsu", cost: { crystal: 15, mask: 15 }, station: "shrine", requires: "armor", ability: "haori" },
     { id: "bait", cat: "realms", name: "Hollow Bait", desc: "Crush it above ground at night to draw out the Menos Grande", cost: { mask: 10, shard: 8 }, station: "shrine", needs: { quest: "rift" }, item: { item: "bait", n: 1 } },
-    { id: "garganta", cat: "realms", name: "Garganta", desc: "A portal to Hueco Mundo. Place it and press T beside it", cost: { sigil: 1, gillian: 1, deepstone: 20, crystal: 10 }, station: "shrine", needs: { boss: "menos" }, item: { item: "garganta", n: 1 } },
+    { id: "altar", cat: "realms", name: "Rift Altar", desc: "Place it: fuse boss fragments into a Garganta Key here", cost: { sigil: 1, sekki: 12, crystal: 8, mask: 6 }, station: "shrine", needs: { boss: "menos" }, item: { item: "altar", n: 1 } },
+    { id: "gkey", cat: "realms", name: "Garganta Key", desc: `Fuses one fragment from each great Hollow of the Living World. Use it to travel to Hueco Mundo and back, as often as you like`, cost: Object.fromEntries(KEY_BOSSES.map((b) => [b.fragment, 1])) as Partial<Record<Item, number>>, station: "altar", needs: REALMS.hueco.needs ?? { boss: "fischer" }, item: { item: "gkey", n: 1 } },
     { id: "horn", cat: "realms", name: "Hollow King's Horn", desc: "Blow it in Hueco Mundo to challenge the Vasto Lorde", cost: { mask: 15, core: 2, moon: 8 }, station: "shrine", needs: { realm: "hueco" }, item: { item: "horn", n: 1 } },
-    { id: "senkaimon", cat: "realms", name: "Senkaimon", desc: "A portal to Soul Society. Place it and press T beside it", cost: { butterfly: 2, moon: 10, shoji: 8, quartzblock: 12 }, station: "shrine", needs: { boss: "vasto" }, item: { item: "senkaimon", n: 1 } },
     { id: "royal", cat: "gear", name: "Royal Guard Shihakusho", names: { hollow: "Vasto Lorde Carapace", quincy: "Schutzstaffel Mantle" }, desc: "Passive: take 65% less damage", cost: { thread: 3, seal: 1, crystal: 30 }, station: "shrine", requires: "haori", ability: "royal" },
     { id: "whitewall", cat: "blocks", name: "Seireitei Wall ×4", desc: "The white plaster blocks of the Seireitei", cost: { quartz: 1, stone: 1 }, station: "bench", item: { item: "whitewall", n: 4 } },
     { id: "edge4", cat: "zanpakuto", name: "Spirit King's Edge", desc: "Passive: +30% damage. Reforged with reishi thread and a court seal", cost: { seal: 1, thread: 2, moon: 12 }, station: "shrine", requires: "edge3", ability: "edge4" },
@@ -413,7 +423,8 @@ export interface Snapshot {
   cds: Record<string, number>; bankai: boolean; hollow: number;
   time: string; night: boolean; nearShrine: boolean; near: Record<Station, boolean>; depth: number; log: string[];
   day: number; place: string; invasion: boolean; muted: boolean;
-  boss: { hp: number; max: number; name: string } | null;
+  /** The boss in this realm, for the health bar: its recent hits (newest last, by id) drive the damage numbers. */
+  boss: { id: number; hp: number; max: number; name: string; title: string; ph: number; hits: { id: number; dmg: number; crit: boolean }[] } | null;
   hotbar: (Slot | null)[]; pickups: { item: Item; n: number }[];
   realm: Realm; story: StoryState; dialog: Dialog | null; prompt: string; note: { title: string; sub: string } | null;
   /** Tiles from the player to each person here and to the nearest place of each kind: [east, down]. */
@@ -739,7 +750,8 @@ export class Game {
   onHit: ((e: Enemy, dmg: number, kx: number, elemental: boolean, crit: boolean) => void) | null = null;
   hurtEnemy(e: Enemy, dmg: number, kx: number, elemental: boolean, crit = false) {
     if (e.kind === "fischer" && (e.state === 9 || this.cine)) return;
-    if (this.onHit) this.onHit(e, dmg, kx, elemental, crit); else e.hp -= dmg;
+    if (this.onHit) this.onHit(e, dmg, kx, elemental, crit);
+    else { this.recordBossDmg(e, "", dmg, crit); e.hp -= dmg; }
     e.hurt = 0.15; e.aggro = true; e.lost = 6;
     const el = this.z.element;
     let kb = 180;
@@ -883,7 +895,7 @@ export class Game {
     for (let y = py - 5; y <= py + 5; y++) for (let x = px - 6; x <= px + 6; x++) if (this.get(x, y) === t) return true;
     return false;
   }
-  nearStation(st: Station) { return this.nearTile(st === "shrine" ? SHRINE : st === "bench" ? BENCH : FURNACE); }
+  nearStation(st: Station) { return this.nearTile(st === "shrine" ? SHRINE : st === "bench" ? BENCH : st === "altar" ? RIFTALTAR : FURNACE); }
   nearShrine() { return this.nearTile(SHRINE); }
   /** Break every breakable block around a blast. */
   blast(x: number, y: number) {
@@ -1038,6 +1050,10 @@ export class Game {
         }
       } else if (slot === "respec") {
         if (click && this.inv.respec > 0) this.useRespec();
+      } else if (slot === "butterfly") {
+        if (click && this.inv.butterfly > 0 && (this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 1.2; this.say(this.nearestGate()); }
+      } else if (slot === "gkey") {
+        if (click && this.inv.gkey > 0 && (this.cds["key"] ?? 0) <= 0) { this.cds["key"] = 1; this.useKey(); }
       } else if (slot === "bait" || slot === "horn" || slot === "beacon") {
         if (click && this.inv[slot] > 0) this.summon(slot);
       } else {
@@ -1380,14 +1396,17 @@ export class Game {
     for (const e of this.enemies) if (e.hp <= 0) {
       if (e.kind === "fischer" && (e.ph ?? 1) < 2) { this.startCine(e); continue; }
       this.onDeath?.(e);
-      this.reward(e);
+      if (isBoss(e) && this.bossShare) { const share = this.bossShare(e); if (share !== null) this.reward(e, share); else this.say(`${bossById(e.boss ?? "menos")?.name ?? "The boss"} fell too far away for you to share in it.`); }
+      else this.reward(e);
+      if (e.id) this.bossDmg.delete(e.id);
     }
     this.enemies = this.enemies.filter((e) => e.hp > 0 && (isBoss(e) || this.everyone().some((t) => Math.abs(e.x - t.x) < 1600)));
   }
   /** Called on the host when an enemy dies, so everyone in a shared world gets their own reward. */
   onDeath: ((e: Enemy) => void) | null = null;
   /** What this player gets when an enemy falls: its drops, experience, quest progress and, for a boss, the story moving on. */
-  reward(e: Pick<Enemy, "kind" | "max" | "x" | "y" | "w" | "h" | "boss">) {
+  /** `share` (0..1): this player's part of a boss's experience, by damage dealt, in a shared fight. */
+  reward(e: Pick<Enemy, "kind" | "max" | "x" | "y" | "w" | "h" | "boss">, share?: number) {
     const ex = e.x + e.w / 2, ey = e.y + e.h / 2;
     this.burst(ex, ey, isBoss(e) ? 120 : 26, "#ffffff", 320, 0.8, 4, 0); this.burst(ex, ey, 14, "#16161a", 260, 0.7, 4);
     this.sfx.play("kill");
@@ -1395,9 +1414,12 @@ export class Game {
     this.onKill(e);
     if (this.st.lifeOnKill) this.p.hp = Math.min(this.hpMax, this.p.hp + this.st.lifeOnKill);
     const b = e.boss ? bossById(e.boss) : undefined;
-    this.addXp(b ? b.xp : Math.round(e.max / 6));
+    const xp = b ? Math.round(b.xp * (share ?? 1)) : Math.round(e.max / 6);
+    if (xp > 0) this.addXp(xp);
+    if (b && share !== undefined) this.text(ex, ey - 30, share > 0 ? `${Math.round(share * 100)}% of the damage · +${xp} XP` : "You dealt no damage: no experience", share > 0 ? "#9fe8ff" : "#aaaaaa");
     if (isBoss(e)) {
       for (const [it, n] of b?.drops ?? []) drop(it, n);
+      if (b?.fragment) { this.give(b.fragment, 1); this.say(`${ITEM_NAME[b.fragment]} taken. ${this.keyProgress()}`); }
       this.say(b?.defeat ?? "It is purified."); this.shake = 16; this.flash = 0.8; this.hitstop = 0.4; this.sfx.play("big");
       this.pillar = { x: ex, y: e.y + e.h, t: 2.4 }; this.hazards = [];
       if (b) this.bossDown(b);
@@ -1550,6 +1572,19 @@ export class Game {
     }
     for (let i = 0; i < (realm === "soul" ? 1 : 3); i++) add("ruin", surface(12, far(30)), 12, { lore: nextLore(), relic: i === 0, name: "Ancient ruins" });
     for (let i = 0; i < (realm === "living" ? 3 : 2); i++) add("deepruin", cavern(), 11, { lore: nextLore(), relic: true, name: "Buried ruins" });
+    // Soul Society's gates, the Senkaimon: added after everything else with their own dice, so worlds made
+    // before them keep every other place exactly where it was
+    if (realm === "living" || realm === "soul") {
+      const g = rng(this.seed + 4243 + REALM_ORDER.indexOf(realm) * 31), lore = realm === "living" ? ["gate1", "gate2", "gate3"] : ["gate4"];
+      const gates: number[] = [];
+      for (const lr of lore) for (let i = 0; i < 600; i++) {
+        const x = 16 + Math.floor(g() * (WW - 40)), sp = span(x, 9);
+        // spread out (when the world has room), so every part of the map has a gate within reach
+        const apart = i < 400 ? Math.floor(WW / (lore.length + 2)) : 30;
+        if (!free(x, 9) || sp.lo - sp.hi > 3 + Math.floor(i / 100) || (realm === "living" && Math.abs(x - mid) < 40) || gates.some((o) => Math.abs(o - x) < apart)) continue;
+        gates.push(x); taken.push([x, x + 9]); add("senkaimon", { x, y: sp.lo }, 9, { lore: lr, name: "A Senkaimon" }); break;
+      }
+    }
     return out;
   }
 
@@ -1647,6 +1682,16 @@ export class Game {
     } else if (k === "arrival" && s.portal) {
       for (let xx = 0; xx < s.w; xx++) { for (let yy = y - 7; yy < y; yy++) put(s.x + xx, yy, AIR); put(s.x + xx, y, realm === "hueco" ? SANDBRICK : BRICK); }
       put(s.x + 2, y - 1, s.portal);
+      if (s.portal === SENKAIMON) this.gateKeys.add(`${realm}:${(y - 1) * WW + s.x + 2}`);
+    } else if (k === "senkaimon") { // a gate of Soul Society: a white stone dais, two lanterns, a sealed gate and a stone explaining it
+      for (let xx = -1; xx <= s.w; xx++) {
+        for (let yy = y - 9; yy < y; yy++) put(s.x + xx, yy, AIR);
+        put(s.x + xx, y, xx < 0 || xx >= s.w ? STONE : QUARTZBLOCK);
+        for (let yy = y + 1; yy < y + 7 && !this.solid(s.x + xx, yy); yy++) put(s.x + xx, yy, STONE);
+      }
+      for (const xx of [0, s.w - 1]) { put(s.x + xx, y - 1, FENCE); put(s.x + xx, y - 2, FENCE); put(s.x + xx, y - 3, LANTERN); }
+      put(s.x + 4, y - 1, SENKAIMON); this.gateKeys.add(`${realm}:${(y - 1) * WW + s.x + 4}`);
+      tab(s.x + 1, y - 1, s.lore);
     }
   }
   /** The Seireitei: level paved ground between two white walls, barracks, the great hall, and a sealed laboratory below. */
@@ -1818,6 +1863,48 @@ export class Game {
       if (++st.n >= o.n) this.say(`"${q.title}": done. Return to ${npcById(reportTo(q))?.name ?? "them"}.`);
     }
   }
+  /** How far the player is towards a Garganta Key. */
+  keyProgress() {
+    if (this.inv.gkey > 0) return "You already hold a Garganta Key.";
+    const have = KEY_BOSSES.filter((b) => b.fragment && this.inv[b.fragment] > 0).length;
+    return have >= KEY_BOSSES.length ? "Every fragment is yours: fuse them at a Rift Altar." : `${have} of ${KEY_BOSSES.length} fragments for a Garganta Key.`;
+  }
+  /** Boss damage per player for the fight in progress, by enemy id ("" is this game's own player). */
+  bossDmg = new Map<number, Map<string, number>>();
+  /** Recent hits on the boss, for the health bar's numbers (every client sees every hit). */
+  bossHits: { id: number; dmg: number; crit: boolean; t: number }[] = [];
+  private hitN = 0;
+  /** Count damage to a boss once, never more than the life it had left. */
+  recordBossDmg(e: Enemy, who: string, dmg: number, crit: boolean) {
+    if (!isBoss(e) || !e.id || !(dmg > 0)) return;
+    const real = Math.min(dmg, Math.max(0, e.hp));
+    let m = this.bossDmg.get(e.id);
+    if (!m) { m = new Map(); this.bossDmg.set(e.id, m); }
+    m.set(who, (m.get(who) ?? 0) + real);
+    this.noteBossHit(dmg, crit);
+  }
+  noteBossHit(dmg: number, crit: boolean) { this.bossHits.push({ id: ++this.hitN, dmg: Math.round(dmg), crit, t: performance.now() / 1000 }); if (this.bossHits.length > 40) this.bossHits.shift(); }
+  private bossBar(e: Enemy) {
+    const b = e.boss ? bossById(e.boss) : undefined, now = performance.now() / 1000;
+    return {
+      id: e.id ?? 0, hp: Math.max(0, Math.round(e.hp)), max: Math.max(1, Math.round(e.max)), name: b?.name ?? "Vasto Lorde", title: b?.title ?? "", ph: Math.floor(e.ph ?? 1),
+      hits: this.bossHits.filter((h) => now - h.t < 1.5).map((h) => ({ id: h.id, dmg: h.dmg, crit: h.crit })),
+    };
+  }
+  /** Paint the current boss's head and shoulders into a small canvas, for the health bar's portrait. */
+  bossPortrait(cv: HTMLCanvasElement) {
+    const e = this.enemies.find(isBoss), c = cv.getContext("2d");
+    if (!e || !c) return;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height);
+    const show = Math.min(e.h, Math.max(28, e.h * 0.55)), k = cv.height / show * 0.95;
+    const was = this.ctx, ghost = { ...e, hurt: 0, state: e.state === 9 ? 0 : e.state, st: 0, x: -e.w / 2, y: 0 } as Enemy;
+    c.imageSmoothingEnabled = false;
+    c.save(); c.translate(cv.width / 2, cv.height * 0.04); c.scale(k, k);
+    this.ctx = c;
+    try { this.drawEnemy(ghost, performance.now()); } finally { this.ctx = was; c.restore(); }
+  }
+  /** Host: decides this player's own share of a boss (null: too far away to be rewarded). Unset: the whole reward. */
+  bossShare: ((e: Enemy) => number | null) | null = null;
   bossDown(b: BossDef) {
     if (!this.story.bosses.includes(b.id)) this.story.bosses.push(b.id);
     this.learn(b.lore); this.banner(`${b.name} defeated`, b.title); this.chapterCheck();
@@ -1848,6 +1935,7 @@ export class Game {
   }
   /** Bring a boss into the world. Its life grows with the party, so a solo fight is never the hard version. */
   spawnBoss(b: BossDef, at?: { x: number; y: number }, near?: { x: number; y: number; face: number }) {
+    this.bossHits.length = 0; // a new fight: its health bar starts clean
     const p = near ?? this.p, e = this.mkEnemy(b.kind, p.x - 200, p.y - 260, true);
     e.hp = e.max = Math.round(b.hp * (1 + 0.6 * (this.party - 1))); e.boss = b.id; e.st = 2.5;
     const side = p.face > 0 ? 1 : -1, ground = (x: number) => (this.top[Math.max(0, Math.min(WW - 1, Math.floor(x / TS)))] ?? Math.floor(p.y / TS)) * TS;
@@ -1867,18 +1955,50 @@ export class Game {
     this.spawnBoss(b, { x: n.x + 6, y: n.y });
     return true;
   }
-  /** Why the player cannot cross to a realm right now, or null when the way is open. */
-  travelBlock(to: Realm): string | null {
+  /** Why the player cannot cross to a realm right now, or null when the way is open. `byKey`: using a Garganta Key. */
+  travelBlock(to: Realm, byKey = false): string | null {
     if (to === this.realm) return "You are here.";
-    const via = this.portalNear();
-    if (!via) return "Stand beside a portal.";
-    const farSide: Realm = via === GARGANTA ? "hueco" : "soul", dest: Realm = this.realm === farSide ? "living" : farSide;
-    if (dest !== to) return `This ${via === GARGANTA ? "Garganta" : "Senkaimon"} does not lead there.`;
+    if (byKey) {
+      if (this.inv.gkey <= 0) return "You need a Garganta Key.";
+      if (this.realm === "soul" || to === "soul") return "No key opens Soul Society. Its gates, the Senkaimon, are the only way in or out.";
+    } else {
+      const via = this.portalNear();
+      if (!via) return "Stand beside a portal.";
+      const farSide: Realm = via === GARGANTA ? "hueco" : "soul", dest: Realm = this.realm === farSide ? "living" : farSide;
+      if (dest !== to) return `This ${via === GARGANTA ? "Garganta" : "Senkaimon"} does not lead there.`;
+      if (via === GARGANTA && to === "hueco" && this.inv.gkey <= 0) return "The tear is sealed. Only a Garganta Key can force it open.";
+      if (via === SENKAIMON && !this.gateNear()) return "This gate was not raised by Soul Society. It will not open.";
+    }
     if (!holds(this.story, REALMS[to].needs)) return condText(REALMS[to].needs);
     return null;
   }
-  travel(to: Realm) {
-    if (this.travelBlock(to)) return false;
+  /** Soul Society's own gates, by tile position: only these open. */
+  gateKeys = new Set<string>();
+  gateNear() {
+    const px = Math.floor((this.p.x + 6) / TS), py = Math.floor((this.p.y + 14) / TS);
+    for (let y = py - 2; y <= py + 2; y++) for (let x = px - 2; x <= px + 2; x++) if (this.get(x, y) === SENKAIMON && this.gateKeys.has(`${this.realm}:${y * WW + x}`)) return true;
+    return false;
+  }
+  /** Where the nearest of Soul Society's gates is, as a Hell Butterfly would show it. */
+  nearestGate() {
+    const px = Math.floor((this.p.x + 6) / TS);
+    let best: Site | null = null;
+    for (const s of this.sites[this.realm] ?? []) if ((s.kind === "senkaimon" || (s.kind === "arrival" && s.portal === SENKAIMON)) && (!best || Math.abs(s.x - px) < Math.abs(best.x - px))) best = s;
+    if (!best) return "The butterfly circles once and settles. No gate stands in this realm.";
+    const d = best.x + 4 - px, far = Math.abs(d);
+    this.parts.push(...Array.from({ length: 12 }, (_, i) => ({ x: this.p.x + 6, y: this.p.y + 4, vx: Math.sign(d || 1) * (60 + i * 12), vy: -20 - i * 3, life: 0.9, color: "#b45cff", s: 2, g: -10 })));
+    return far < 6 ? "The butterfly settles on the gate in front of you." : `The butterfly flutters ${d > 0 ? "east" : "west"}: a Senkaimon stands about ${far} blocks that way.`;
+  }
+  /** Use a Garganta Key: tear the sky open to the other side, then step through. */
+  useKey() {
+    const to: Realm = this.realm === "hueco" ? "living" : "hueco", why = this.travelBlock(to, true);
+    if (why) { if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 1.5; this.say(why); } return false; }
+    const p = this.p;
+    this.burst(p.x + 6 + p.face * 30, p.y + 10, 60, "#a45cff", 260, 0.8, 4, 0); this.burst(p.x + 6 + p.face * 30, p.y + 10, 30, "#07020d", 200, 0.7, 4);
+    return this.travel(to, true);
+  }
+  travel(to: Realm, byKey = false) {
+    if (this.travelBlock(to, byKey)) return false;
     const first = !this.story.realms.includes(to), p = this.p;
     this.swap(to);
     const pos = this.at[to] ?? [this.spawn.x, this.spawn.y];
@@ -2690,12 +2810,17 @@ export class Game {
       return;
     }
     if (t === SENKAIMON) { // a wooden gate with paper doors and light between them
-      const open = 2 + Math.sin(now * 1.5) * 1;
+      const real = this.gateKeys.has(`${this.realm}:${y * WW + x}`), sealed = !real || !holds(this.story, REALMS.soul.needs);
+      const open = sealed ? 0 : 2 + Math.sin(now * 1.5) * 1;
       c.fillStyle = "#5a3a22"; c.fillRect(px - 8, py - 34, 3, 50); c.fillRect(px + 21, py - 34, 3, 50); c.fillStyle = "#c8102e"; c.fillRect(px - 11, py - 38, 38, 4); c.fillStyle = "#16161a"; c.fillRect(px - 13, py - 41, 42, 3);
       c.fillStyle = "#fff6cf"; c.fillRect(px - 5, py - 34, 26, 50);
       c.fillStyle = "#f1ead8"; c.fillRect(px - 5, py - 34, 13 - open, 50); c.fillRect(px + 8 + open, py - 34, 13 - open, 50);
       c.fillStyle = "#7d5129"; for (let yy = -34; yy < 16; yy += 10) { c.fillRect(px - 5, py + yy, 13 - open, 1); c.fillRect(px + 8 + open, py + yy, 13 - open, 1); }
       c.fillRect(px + 1, py - 34, 1, 50); c.fillRect(px + 14, py - 34, 1, 50);
+      if (real && sealed) { // chains across the doors and a paper seal: it opens once the desert's king has fallen
+        c.fillStyle = "#3a3d4a"; for (let i = 0; i < 13; i++) { c.fillRect(px - 5 + i * 2, py - 24 + i * 2, 2, 2); c.fillRect(px + 19 - i * 2, py - 24 + i * 2, 2, 2); }
+        c.fillStyle = "#f4e9c8"; c.fillRect(px + 4, py - 16, 8, 14); c.fillStyle = "#c8102e"; c.fillRect(px + 5, py - 14, 6, 1); c.fillRect(px + 7, py - 12, 2, 8); c.fillRect(px + 5, py - 6, 6, 1);
+      } else if (!real) { c.fillStyle = "rgba(20,18,24,0.45)"; c.fillRect(px - 5, py - 34, 26, 50); }
       return;
     }
     if (artItem && (!SOLID.has(t) || t === GLASS)) {
@@ -3148,8 +3273,8 @@ export class Game {
       hp: this.p.hp, maxHp: this.hpMax, rei: this.p.rei, maxRei: this.maxRei(), inv: { ...this.inv }, sel: this.sel, hotbar: [...this.hotbar],
       unlocked: [...this.unlocked], cds: { ...this.cds }, bankai: this.bankai, hollow: this.hollow,
       time: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`, night: this.isNight(),
-      nearShrine: this.nearShrine(), near: { bench: this.nearStation("bench"), furnace: this.nearStation("furnace"), shrine: this.nearShrine() }, depth, log: [...this.log], day: this.day, invasion: this.invasion, muted: this.sfx.muted,
-      place, boss: boss ? { hp: Math.max(0, boss.hp), max: boss.max, name: (boss.boss ? bossById(boss.boss)?.name : undefined) ?? "Vasto Lorde" } : null,
+      nearShrine: this.nearShrine(), near: { bench: this.nearStation("bench"), furnace: this.nearStation("furnace"), shrine: this.nearShrine(), altar: this.nearStation("altar") }, depth, log: [...this.log], day: this.day, invasion: this.invasion, muted: this.sfx.muted,
+      place, boss: boss ? this.bossBar(boss) : null,
       realm: this.realm, story: { ...this.story, quests: { ...this.story.quests } }, dialog: this.dialog, prompt: this.dialog ? "" : this.target()?.label ?? "",
       note: this.notes[0] ? { title: this.notes[0].title, sub: this.notes[0].sub } : null, where,
       travel: this.dialog?.kind === "travel" ? { living: this.travelBlock("living"), hueco: this.travelBlock("hueco"), soul: this.travelBlock("soul") } : null,

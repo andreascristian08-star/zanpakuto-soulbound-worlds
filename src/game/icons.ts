@@ -106,7 +106,38 @@ const CLAW = [
 const blade = (c: string, rows = BLADE, G = "#d9b44a") => () => art(rows, { L: "#ffffff", C: c, G, H: "#7a2a2a", h: "#3a1010" });
 const bow = (B: string, A: string) => () => art(BOW, { B, s: "#e8e8ee", A, L: "#ffffff" });
 const claw = (c: string) => () => art(CLAW, { ...shade(c), H: "#2a2a34", h: "#15141c" }, 1);
+// fragments: each boss's own shape. Menos: a mask shard; Kyoru: a blade splinter; Fischer: a lure scale; the fourth: a void shard
+const FRAG_MASK = [
+  "......oooo......", "....ooWWWWoo....", "...oWWLLLLWWo...", "..oWLLoLLoLLWo..", "..oWLoooLoooLo..", "..oWLLoLLLoLLo..", "...oWLLLLLLLo...", "...oWLDoDoDLo...",
+  "....oLDoDoDo....", ".....oLLLLo.....", "......oooo......",
+];
+const FRAG_BLADE = [
+  "............oo..", "...........oLo..", "..........oLCo..", ".........oLCo...", "........oLCo....", ".......oLCo.....", "......oLCo......", ".....oLCo.......",
+  "....oLCDo.......", "....oCDo........", "...oDDo.........", "...ooo..........",
+];
+const FRAG_SCALE = [
+  ".......oo.......", "......oLLo......", ".....oLWLLo.....", "....oLWLCCLo....", "...oLLLCCCCLo...", "...oLCCCCCDCo...", "...oCCCCCDDCo...", "....oCCCDDCo....",
+  ".....oCDDCo.....", "......oDDo......", ".......oo.......",
+];
+const FRAG_VOID = [
+  "........o.......", ".......oLo......", "......oLCo......", ".....oLCCDo.....", "....oLCWCDo.....", "....oCCCCDDo....", "...oLCCCDDDo....", "...oCCCDDDo.....",
+  "....oCDDDo......", ".....oDDo.......", "......oo........",
+];
+const KEY = [
+  "....oooo........", "...oLLLLo.......", "..oLCooCLo......", "..oCo..oCo......", "..oCo..oCo......", "..oLCooCDo......", "...oCCCDo.......", "....oCDo........",
+  "....oCDo........", "....oCDooo......", "....oCDDDo......", "....oCDoo.......", "....oCDooo......", "....oCDDDo......", ".....ooo........",
+];
+const ALTAR = [
+  "......oPPo......", ".....oPWWPo.....", "......oPPo......", "...oooooooooo...", "..oLLLLLLLLLLo..", "..oCCCCPCCCCCo..", "...oCCCPCCCCo...", "...oCCPCPCCCo...",
+  "...oCCCCCCCCo...", "..oLLLLLLLLLLo..", "..oCCCCCCCCCCo..", "..oDDDDDDDDDDo..", "..oooooooooooo..",
+];
 const BUILD: Record<IconId, () => Rect[]> = {
+  frag_menos: () => art(FRAG_MASK, { W: "#ffffff", L: "#e8e8e8", D: "#c00010" }, 3),
+  frag_kyoru: () => art(FRAG_BLADE, { L: "#ffffff", C: "#bfe9ff", D: "#5a8aa8" }, 2),
+  frag_fischer: () => art(FRAG_SCALE, { W: "#ffffff", L: "#ffb3c8", C: "#ff5d8f", D: "#a8264f" }, 3),
+  frag_living4: () => art(FRAG_VOID, { W: "#ffffff", L: "#c9b8ff", C: "#8d7bd8", D: "#3b2a6b" }, 3),
+  gkey: () => art(KEY, { L: "#e3c6ff", C: "#a45cff", D: "#4b1f7a" }, 1),
+  altar: () => art(ALTAR, { L: "#6b5a88", C: "#3b2a55", D: "#1d1430", P: "#a45cff", W: "#ffffff" }, 2),
   sword: () => art([
     "..............oL", ".............oLC", "............oLCo", "...........oLCo.", "..........oLCo..", ".........oLCo...", "........oLCo....", ".......oLCo.....",
     "...oo.oLCo......", "...oGoLCo.......", "....oGGo........", "...oHoGGo.......", "..oHho.oo.......", ".oHho...........", ".oho............", "..o.............",

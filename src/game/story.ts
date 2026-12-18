@@ -5,7 +5,7 @@ import type { Look } from "./look";
 
 export type Realm = "living" | "hueco" | "soul";
 export type BossId = "menos" | "kyoru" | "fischer" | "living4" | "vasto";
-export type SiteKind = "house" | "sky" | "cave" | "ruin" | "deepruin" | "rift" | "camp" | "village" | "gate" | "hall" | "barracks" | "lab" | "arrival";
+export type SiteKind = "house" | "sky" | "cave" | "ruin" | "deepruin" | "rift" | "camp" | "village" | "gate" | "hall" | "barracks" | "lab" | "arrival" | "senkaimon";
 export type Foe = "hollow" | "flyer" | "leaper" | "caster" | "menos" | "adjuchas" | "brute" | "any";
 
 /** A condition on story progress. Every field given must hold. */
@@ -24,9 +24,11 @@ export const holds = (s: StoryState, c?: Cond) =>
 export interface RealmDef { name: string; blurb: string; via: Item | null; needs?: Cond; discover: string; lore?: string }
 export const REALMS: Record<Realm, RealmDef> = {
   living: { name: "The Living World", blurb: "Forests, peaks and pale dunes where the living and the dead brush past each other.", via: null, discover: "" },
-  hueco: { name: "Hueco Mundo", blurb: "An endless white desert under a sky that never sees the sun. Home of the Hollows.", via: "garganta", needs: { boss: "menos" },
-    discover: "The Garganta closes behind you. White sand, a black sky, and a moon that does not move.", lore: "desert" },
-  soul: { name: "Soul Society", blurb: "The Seireitei: white walls, tiled roofs and the thirteen squads who guard the cycle of souls.", via: "senkaimon", needs: { boss: "vasto" },
+  // Hueco Mundo opens with a Garganta Key: its `needs` is set below to the last Living World boss that exists
+  hueco: { name: "Hueco Mundo", blurb: "An endless white desert under a sky that never sees the sun. Home of the Hollows.", via: "gkey", needs: { boss: "fischer" },
+    discover: "The tear your Garganta Key opened seals behind you. White sand, a black sky, and a moon that does not move.", lore: "desert" },
+  // Soul Society opens only through its gates, the Senkaimon standing in each world
+  soul: { name: "Soul Society", blurb: "The Seireitei: white walls, tiled roofs and the thirteen squads who guard the cycle of souls.", via: null, needs: { boss: "vasto" },
     discover: "Paper doors slide open onto stone paths and falling petals. You stand before the Seireitei.", lore: "seireitei" },
 };
 export const REALM_ORDER: Realm[] = ["living", "hueco", "soul"];
@@ -44,10 +46,12 @@ export interface BossDef {
   needs?: Cond; night?: boolean; surface?: boolean;
   hp: number; dmg: number; xp: number; atk: Record<string, number>;
   hint: string; intro: string; defeat: string; lines?: string[]; drops: [Item, number][]; lore?: string;
+  /** Living World bosses: the one fragment only this boss leaves behind. Four of them make a Garganta Key. */
+  fragment?: Item;
 }
 export const BOSSES: BossDef[] = [
   {
-    id: "menos", name: "Menos Grande", title: "The giant behind the sky", realm: "living", kind: "grande", summon: "bait",
+    id: "menos", fragment: "frag_menos", name: "Menos Grande", title: "The giant behind the sky", realm: "living", kind: "grande", summon: "bait",
     needs: { quest: "rift" }, night: true, surface: true,
     // contact 8, stomp 15, Cero 8 every half second inside the beam
     hp: 300, dmg: 8, xp: 400, atk: { speed: 24, ceroCharge: 1.5, ceroTime: 2.6, ceroDmg: 8, ceroTick: 0.5, stompDmg: 15, summons: 0, rest: 2.2 },
@@ -57,7 +61,7 @@ export const BOSSES: BossDef[] = [
     drops: [["gillian", 1], ["core", 4], ["crystal", 10], ["mask", 12]], lore: "menos_fall",
   },
   {
-    id: "kyoru", name: "Kyoru", title: "The Arrancar who stepped through", realm: "living", kind: "kyoru", summon: "beacon",
+    id: "kyoru", fragment: "frag_kyoru", name: "Kyoru", title: "The Arrancar who stepped through", realm: "living", kind: "kyoru", summon: "beacon",
     at: "living:rift", atName: "the scorched crater",
     // 250 life; each travelling slash does 20, flies 20 blocks and stands 5 blocks tall
     hp: 250, dmg: 0, xp: 600, atk: { slashDmg: 20, slashLen: 20, slashHigh: 5, slashSpeed: 520, dash: 640, windup: 0.3, rest: 0.35 },
@@ -68,7 +72,7 @@ export const BOSSES: BossDef[] = [
     drops: [["fang", 1], ["core", 2], ["crystal", 12], ["mask", 10]], lore: "kyoru_fall",
   },
   {
-    id: "fischer", name: "Grand Fischer", title: "The angler of souls", realm: "living", kind: "fischer", summon: null,
+    id: "fischer", fragment: "frag_fischer", name: "Grand Fischer", title: "The angler of souls", realm: "living", kind: "fischer", summon: null,
     at: "living:village", atName: "the empty village",
     // phase 1: 500 life, charge 25, falling Ceros 40 after exactly 1 s of warning. phase 2: 700 life, sword 8, same Ceros
     hp: 500, dmg: 0, xp: 1200, atk: { hp2: 700, chargeDmg: 25, chargeWind: 0.7, chargeSpeed: 560, ceroDmg: 40, ceroWarn: 1, ceros: 4, swordDmg: 8, swordReach: 64, cine: 4.2 },
@@ -79,7 +83,7 @@ export const BOSSES: BossDef[] = [
     drops: [["lure", 1], ["core", 5], ["crystal", 20], ["mask", 16]], lore: "fischer_fall",
   },
   {
-    id: "living4", name: "???", title: "The fourth shadow", realm: "living", kind: "boss", summon: null, reserved: true,
+    id: "living4", fragment: "frag_living4", name: "???", title: "The fourth shadow", realm: "living", kind: "boss", summon: null, reserved: true,
     hp: 1, dmg: 0, xp: 0, atk: {}, hint: "The stones count a fourth. Its name has been cut away.", intro: "", defeat: "", drops: [],
   },
   {
@@ -107,6 +111,10 @@ export function bossBlockers(s: StoryState, b: BossDef): string[] {
 // ---------------------------------------------------------------- lore
 export interface LoreDef { id: string; title: string; text: string; when?: Cond }
 export const LORE: LoreDef[] = [
+  { id: "gate1", title: "The gate that is not a door", text: "Soul Society does not let the living walk in. It raised these Senkaimon at the places where the boundary is thinnest, and sealed them. They open for one who has felled the king of the white desert, and for no one else. No key forged in this world will turn them." },
+  { id: "gate2", title: "A warning in two hands", text: "The upper lines are formal: THIS GATE IS THE PROPERTY OF THE GOTEI 13. Below, scratched in a hurry: \"Tried a Garganta Key on it. Nothing. Tried a hammer. Worse than nothing.\"" },
+  { id: "gate3", title: "Three gates, one road", text: "There are three gates in this world, the stone says, and all three lead to the same stone path outside the Seireitei's west wall. Whoever carved this had walked to all of them, and drawn a little map. The map is gone." },
+  { id: "gate4", title: "The way home", text: "A gate stands here so that those who came from the Living World can return to it. The Seireitei is generous with exits. It is the entrances it guards." },
   { id: "worlds", title: "Three worlds", text: "The Living World is where souls are born. Soul Society is where they rest. Hueco Mundo is where the ones who lost their way go to feed. Soul reapers keep the three in balance." },
   { id: "hollows", title: "What a Hollow is", text: "A soul left too long with its regrets loses its heart. A hole opens in its chest and a white mask grows over what it was. A zanpakuto does not kill a Hollow: it washes it clean and sends it on." },
   { id: "rift", title: "Scorched ground", text: "The earth here is fused black. Something pressed against the sky from the other side until it cracked. Whatever it was, it was tall enough to look down on the treetops." },
@@ -274,8 +282,8 @@ export const NPCS: NpcDef[] = [
       { id: "worlds", label: "What are the three worlds?", text: "Here, where the living live. Soul Society, where souls rest. And Hueco Mundo, where the hungry ones go. You, my friend, are the broom that keeps them tidy.", lore: "worlds" },
       { id: "hollows", label: "What is a Hollow?", text: "A soul that lost its heart and grew a mask over the hole. Cut the mask and you free what is underneath. Yellow eyes have not seen you. Red eyes have.", lore: "hollows" },
       { id: "others", label: "Who else is out here?", text: "Yoruichi keeps a house in the sky. Sado trains in a cave. Others drift through: some worlds have them, some do not. Ask around.", knows: ["yoruichi", "chad"] },
-      { id: "garganta", label: "How do I reach Hueco Mundo?", text: "A Garganta: a tear held open by force. You need the mask of the giant that made the tear, and a sigil only I can cut. Forge it at your shrine.", when: { boss: "menos" } },
-      { id: "senkaimon", label: "And Soul Society?", text: "Through a Senkaimon. It needs Hell Butterflies to guide you, and they only come to those the desert's lost souls trust. And nothing opens until the desert's king is gone.", when: { realm: "hueco" } },
+      { id: "garganta", label: "How do I reach Hueco Mundo?", text: "With a Garganta Key. Every great Hollow that falls in this world leaves one fragment behind, and only that one. Gather a fragment from each of them, build a Rift Altar at your shrine, and fuse the fragments there. The key does not wear out: it opens the way there and back, as often as you like.", when: { boss: "menos" } },
+      { id: "senkaimon", label: "And Soul Society?", text: "Not with that key. Soul Society keeps its own gates, the Senkaimon. A few stand around this world. They stay sealed until the desert's king is gone, and then they open for you, there and back.", when: { realm: "hueco" } },
     ] },
   { id: "yoruichi", name: "Yoruichi Shihoin", title: "Goddess of Flash", realm: "living", site: "sky", key: true, look: L("#3d2a55", 3, "#8a5a3c", "#e8712a", "#16161a"), trait: "Playful, quick, hard to impress.",
     greet: [
@@ -359,3 +367,8 @@ export const CHAPTERS: Chapter[] = [
 ];
 export const chapterOf = (s: StoryState) => { const i = CHAPTERS.findIndex((c) => !holds(s, c.done)); return { index: i < 0 ? CHAPTERS.length : i, chapter: i < 0 ? null : CHAPTERS[i] ?? null }; };
 export const EPILOGUE = "The Head Captain says something old is stirring under the court. For now, the three worlds are quiet. This story is not over.";
+
+/** The Living World bosses that exist so far (a reserved slot counts once it is written). Their fragments make the Garganta Key. */
+export const KEY_BOSSES: BossDef[] = BOSSES.filter((b) => b.realm === "living" && !b.reserved && b.fragment);
+// Hueco Mundo opens after the last of them (they are fought in order, so that means all of them).
+REALMS.hueco.needs = { boss: (KEY_BOSSES[KEY_BOSSES.length - 1] ?? BOSSES[0]!).id };

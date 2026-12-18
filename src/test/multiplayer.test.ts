@@ -2,8 +2,10 @@
 // browser uses, over an in-memory network with a controllable clock, latency, loss, duplicates and drops.
 import { describe, expect, it } from "vitest";
 import { Game, WW } from "../game/engine";
+import { BOSSES } from "../game/story";
+import { xpNeed } from "../game/rpg";
 import { MemoryHub, type MemoryTransport } from "../game/net/transport";
-import { MpSession, type SessionEvent } from "../game/net/session";
+import { BOSS_REWARD_RANGE, MpSession, type SessionEvent } from "../game/net/session";
 import { charOf, mergeSave, worldOf, asCharSave, asWorldDoc, type WorldDoc } from "../game/net/saves";
 import { DROP_MS, HOST_AWAY_MS, INTERP_DELAY_MS, PROTOCOL } from "../game/net/protocol";
 import { ZANPAKUTO } from "../game/zanpakuto";
@@ -466,7 +468,8 @@ describe("multiplayer: shared combat and world changes", () => {
     const e = foe(w, w.host.g);
     e.hp = e.max = 1e5;
     w.run(300);
-    const hit = (dmg: number) => bea.t.send({ k: "hit", v: PROTOCOL, from: bea.s.sid, id: e.id!, dmg, kx: 1, el: false, crit: false });
+    let n = 1000;
+    const hit = (dmg: number) => bea.t.send({ k: "hit", v: PROTOCOL, from: bea.s.sid, id: e.id!, dmg, kx: 1, el: false, crit: false, n: ++n });
     hit(99999); w.run(100);
     expect(e.hp).toBe(1e5); // too strong for a level 1
     const home = bea.g.p.x;
@@ -567,6 +570,52 @@ describe("multiplayer: shared combat and world changes", () => {
     expect(boss!.max).toBe(Math.round(300 * 1.6)); // two players in the realm
     expect(bea.g.inv.bait).toBe(0);
     expect(bea.g.snapshot().boss?.name).toBe("Menos Grande");
+  });
+
+  it("a boss rewards everyone within 200 studs: fragments and drops for all, experience by damage dealt, once", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea"), cal = w.guest(2, "Cal"), dan = w.guest(3, "Dan");
+    w.run(800);
+    const fischer = BOSSES.find((b) => b.id === "menos")!;
+    const total = (g: Game) => { let t = g.rpg.xp; for (let l = 1; l < g.rpg.level; l++) t += xpNeed(l); return t; };
+    // Cal wanders off far beyond 200 studs; Bea and Dan stay by the host
+    const hx = w.host.g.p.x;
+    cal.g.p.x = hx > WW * 8 ? hx - BOSS_REWARD_RANGE - 900 : hx + BOSS_REWARD_RANGE + 900;
+    cal.g.p.y = (cal.g.top[Math.floor(cal.g.p.x / 16)]! - 2) * 16;
+    w.run(800);
+    w.host.g.spawnBoss(fischer, { x: hx + 40, y: w.host.g.p.y - 40 });
+    const e = w.host.g.enemies.find((q) => q.boss === "menos")!;
+    e.hp = e.max = 200;
+    w.run(400);
+    const before = new Map([w.host, bea, cal, dan].map((c) => [c, total(c.g)]));
+    // Bea deals 60, sending one hit twice: it only counts once
+    const send = (n: number) => bea.t.send({ k: "hit", v: PROTOCOL, from: bea.s.sid, id: e.id!, dmg: 10, kx: 1, el: false, crit: false, n });
+    for (let i = 1; i <= 6; i++) { send(i); if (i === 3) send(3); w.run(100); }
+    expect(e.hp).toBe(140);
+    expect(w.host.g.bossDmg.get(e.id!)!.get(bea.s.sid)).toBe(60);
+    // the boss's health bar on every screen saw the hits
+    w.run(400);
+    expect(bea.g.bossHits.filter((h) => h.dmg === 10).length).toBeGreaterThanOrEqual(6);
+    // the host finishes it: 140 of 200 (overkill is not counted)
+    w.host.g.hurtEnemy(e, 5000, 1, false);
+    expect(w.host.g.bossDmg.get(e.id!)!.get("")).toBe(140);
+    w.host.g.updateEnemies(1 / 60);
+    w.run(500);
+    const gain = (c: Client) => total(c.g) - before.get(c)!;
+    expect(gain(bea) / gain(w.host)).toBeCloseTo(60 / 140, 1); // experience split by damage
+    expect(gain(dan)).toBe(0); // near, but dealt nothing: no share of the experience
+    expect(gain(cal)).toBe(0); // too far: nothing at all
+    for (const c of [w.host, bea, dan]) expect(c.g.inv.frag_menos).toBe(1); // everyone near gets the fragment
+    expect(cal.g.inv.frag_menos ?? 0).toBe(0);
+    for (const c of [bea, dan]) expect(c.g.story.bosses).toContain("menos");
+    // the kill arriving again pays nothing more
+    const again = total(bea.g);
+    bea.t.onMessage({ k: "kill", v: PROTOCOL, from: w.host.s.sid, id: e.id!, kind: e.kind, max: e.max, x: e.x, y: e.y, w: e.w, h: e.h, boss: "menos", to: [bea.s.sid], shares: { [bea.s.sid]: 1 } });
+    expect(total(bea.g)).toBe(again);
+    expect(bea.g.inv.frag_menos).toBe(1);
+    // and the fragments are saved with each character
+    const saved = new Game(fakeCanvas(), zGuest, SEED, JSON.parse(JSON.stringify(bea.g.serialize())));
+    expect(saved.inv.frag_menos).toBe(1);
   });
 
   it("away from the host's realm a guest has its own monsters and cannot change the world", () => {

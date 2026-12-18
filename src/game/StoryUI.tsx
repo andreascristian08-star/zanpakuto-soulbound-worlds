@@ -126,7 +126,9 @@ function RealmRows({ snap, game }: { snap: Snapshot; game?: Game }) {
               <span className={`text-xs ${here ? "text-primary" : been ? "text-[#7dffa0]" : open ? "text-[#ffd23c]" : "text-[#ff6b7a]"}`}>{here ? "You are here" : been ? "Visited" : open ? "Way open" : "🔒 Locked"}</span>
             </div>
             <div className="text-xs text-white/70">{been || open ? d.blurb : "You do not know the way yet."}</div>
-            {!been && d.via && <div className="mt-1 text-xs text-[#ffd23c]">{open ? `Forge a ${ITEM_NAME[d.via]} at a Zanpakuto Shrine, place it and step through.` : `To unlock: ${condText(d.needs)}, then forge a ${ITEM_NAME[d.via]}.`}</div>}
+            {!been && r !== "living" && <div className="mt-1 text-xs text-[#ffd23c]">{r === "hueco"
+              ? (open ? "Fuse a fragment from each great Hollow of the Living World into a Garganta Key at a Rift Altar, then use the key." : `To unlock: ${condText(d.needs)}, then fuse their fragments into a Garganta Key.`)
+              : (open ? "Find one of Soul Society's gates, a Senkaimon, and step through." : `To unlock: ${condText(d.needs)}. Then any Senkaimon gate opens for you.`)}</div>}
             {game && snap.travel && !here && (block
               ? <div className="mt-1 text-xs text-white/50">{block}</div>
               : <button type="button" className={`${BTN} mt-2 border-primary`} onClick={() => game.travel(r)}>Travel to {d.name}</button>)}

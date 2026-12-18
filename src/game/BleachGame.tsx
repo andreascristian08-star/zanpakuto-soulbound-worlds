@@ -13,6 +13,7 @@ import { RACES, RACE_BLURB, RACE_COLOR, RACE_NAME, buildCharacter, type Characte
 import { peekDice, primaryOf, primaryOfSave, useDice } from "./roll";
 import { CharacterPanel, ChestPanel, NewCharacterReveal } from "./CharacterUI";
 import { Banner, DialogLayer, Journal, Tracker } from "./StoryUI";
+import { BossBar } from "./BossBar";
 import { MpHud, MultiplayerMenu, mpStartSave, useMultiplayer, type MenuAction, type MpPlan } from "./MultiplayerUI";
 import { charOf, mergeSave } from "./net/saves";
 import type { MpSession } from "./net/session";
@@ -35,7 +36,7 @@ const TABS: { id: RecipeCat | "all"; label: string }[] = [
 ];
 const slotName = (s: Slot) => (s === "sword" ? "Zanpakuto" : s === "pick" ? "Soul Pick" : ITEM_NAME[s]);
 const countable = (s: Slot): s is Item => s !== "sword" && s !== "pick" && !TOOLS[s];
-const STATION_MARK: Record<Station, string> = { bench: "🛠", furnace: "🔥", shrine: "⛩" };
+const STATION_MARK: Record<Station, string> = { bench: "🛠", furnace: "🔥", shrine: "⛩", altar: "◈" };
 const recipeIcon = (r: Recipe): IconId => (r.item ? r.item.item : r.cat === "zanpakuto" ? "sword" : r.cat === "kido" ? "scroll" : "robe");
 const BTN = "rounded-sm border-2 border-white/30 bg-black/60 px-3 py-1 text-sm hover:border-primary";
 
@@ -504,12 +505,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
           <Banner note={snap.note} />
           {snap.prompt && <div className="pointer-events-none absolute bottom-[4.75rem] left-1/2 -translate-x-1/2 rounded-sm border border-white/30 bg-black/70 px-3 py-1 text-sm" data-testid="prompt">Press <span className="rounded-sm border border-primary px-1 font-sans text-xs font-bold text-primary">T</span> · {snap.prompt}</div>}
           {/* boss bar */}
-          {snap.boss && (
-            <div className="absolute left-1/2 top-20 w-[min(32rem,60vw)] -translate-x-1/2 text-center">
-              <div className="font-display text-xl text-[#ff5468] drop-shadow-[0_1px_0_#000]">{snap.boss.name}</div>
-              <div className="h-4 w-full rounded-sm border-2 border-white/30 bg-black/70"><div className="h-full bg-[#d7263d]" style={{ width: `${(snap.boss.hp / snap.boss.max) * 100}%` }} /></div>
-            </div>
-          )}
+          {snap.boss && <BossBar boss={snap.boss} game={gameRef.current} />}
           {/* abilities */}
           <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1.5">
             {ABILITY_KEYS.map((a) => {

@@ -65,3 +65,7 @@ use the editor.
 - Tablets are read through Snapshot.reading (Game.tabletAt), never loreById(dialog.id). Why: each tablet has its own saved inscription.
 - Natural blocks draw from Game.tileTex (cached 16x16 textures); body animation comes from the Pose in look.ts bodyRects. Why: one source for every sprite, and fast drawing.
 - src/test/rpg.test.ts covers tablets, rolls, forms, attributes, skills, bows, dodge and chests.
+- Hueco Mundo is reached only with the Garganta Key (one fragment from each boss in story.ts KEY_BOSSES, fused at a Rift Altar); Soul Society only through the generated Senkaimon gates in Game.gateKeys. A boss with `fragment` set joins the key recipe automatically. Why: owner rule; covered in src/test/engine.test.ts.
+- New generated sites are appended at the end of plan() with their own rng (as the Senkaimon are). Why: existing worlds must keep every older place where it was.
+- Boss damage is recorded per player only through Game.recordBossDmg (clamped to remaining life; guest hits carry a hit number the host counts once). On a boss's fall the host's MpSession.bossSplit decides who is within BOSS_REWARD_RANGE (200 blocks) and each one's experience share; everything else in the reward goes to all of them. Why: no duplicate or out-of-range rewards.
+- The boss health bar (src/game/BossBar.tsx) reads Snapshot.boss; hits reach it through Game.noteBossHit (the host relays them to guests in StateMsg.bh). Why: every player sees the same hits.
