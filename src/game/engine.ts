@@ -9,6 +9,8 @@ import { Bag, HOTBAR, PACK, cellsFrom, clickCell, quickMove, type Cell } from ".
 import { hollowFrame, FRAMES as HOLLOW_FRAMES, type HollowAnim, type HollowLook } from "./hollows";
 import { BOSS_FRAMES, bossFrame, type BossAnim, type BossLook } from "./bosses";
 import { LinePicker, speak, type VoiceStyle } from "./voice";
+import { MOVE_XP, AIR_HITS, ARMOUR_OPEN, ARMOUR_OPEN_MULT, ARMOUR_SOAK, BOSS_POSTURE_GROWTH, BREAK_GUARD, BREAK_MULT, BREAK_TIME, COMBO_LEN, COUNTER_MULT, COUNTER_TIME, GUARD, MOVE_COLOR, MOVE_NAME, MOVE_OF, MOVE_PERKS, PARRY_WINDOW, POSTURE_PER_DMG, POSTURE_REGEN_WAIT, armourFor, moveLevel, moveStats, postureMax, type HitSrc, type MoveStyle } from "./combat";
+import { newProg, progFrom, type Prog } from "./progress";
 import { MASK_PANELS, art, drawSheet, maskPanel, preloadSheets, sheetFrame, sheetScale, type SheetName } from "./sheets";
 import { CW, chunkIndex, makeChunk, outerBiome, type Chunk } from "./chunks";
 import { TREE, bareKind, paintCrown, paintTrunk, type Pix, type TreeKind } from "./trees";
@@ -286,6 +288,8 @@ export interface SaveData {
   explored?: Partial<Record<Realm, number[]>>;
   /** The block held in this player's Builder's Hammer slot. */
   hammer?: [Slot, number] | null;
+  /** The character's progress in mastery, trials, loadouts, knowledge and challenges (progress.ts). */
+  prog?: unknown;
   /** Which version of world shaping made this world (missing: before caves were reshaped). Never changes for a world. */
   gen?: number;
   /** The player already knows their power's name (always true for worlds older than races). */
@@ -463,7 +467,7 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "byakurai", cat: "kido", races: RACES, names: { hollow: "Bala", quincy: "Heizen" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Hado #4: Byakurai", desc: "[X] Piercing lightning beam", cost: { shard: 8, stone: 10 }, station: "shrine", ability: "byakurai" },
     { id: "shakkaho", cat: "kido", races: RACES, names: { hollow: "Cero Cornea", quincy: "Gint: Volcore" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Hado #31: Shakkaho", desc: "[Z] Exploding ball of red fire", cost: { shard: 14, mask: 5 }, station: "shrine", ability: "shakkaho" },
     { id: "kaido", cat: "kido", races: ["reaper", "hollow"], names: { hollow: "Instant Regeneration" }, cats: { reaper: "kido", hollow: "hollow_arts" }, name: "Kaido", desc: "[H] Heal 40 health", cost: { shard: 12, mask: 4 }, station: "shrine", ability: "kaido" },
-    { id: "shunpo", cat: "kido", races: RACES, names: { hollow: "Sonido", quincy: "Hirenkyaku" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Shunpo", desc: "[G] Flash step toward your cursor", cost: { shard: 15, mask: 6 }, station: "shrine", ability: "shunpo" },
+    { id: "shunpo", cat: "kido", races: RACES, names: { hollow: "Sonido", quincy: "Hirenkyaku" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Shunpo", desc: "[Shift] Training in your race's own movement: your first mastery level at once", cost: { shard: 15, mask: 6 }, station: "shrine", ability: "shunpo" },
     { id: "rikujo", cat: "kido", races: ["reaper", "quincy"], names: { quincy: "Gritz" }, cats: { reaper: "kido", quincy: "quincy_gear" }, name: "Bakudo #61: Rikujokoro", desc: "[C] Six rods of light bind enemies near your cursor", cost: { crystal: 6, shard: 10 }, station: "shrine", ability: "rikujo" },
     { id: "edge1", cat: "zanpakuto", name: "Tempered Edge I", desc: "Passive: +15% damage", cost: { shard: 12, stone: 20 }, station: "shrine", requires: "shikai", ability: "edge1" },
     { id: "edge2", cat: "zanpakuto", name: "Tempered Edge II", desc: "Passive: another +15% damage", cost: { crystal: 8, mask: 8 }, station: "shrine", requires: "edge1", ability: "edge2" },
@@ -597,11 +601,15 @@ export type Fx =
   | { k: "f"; kind: TreeKind; h: number; x: number; y: number; dir: number; cr: boolean }
   | { k: "c"; x: number; y: number; dir: number }
   | { k: "p"; m: "attack" | "ranged" | "dash" | "hurt" | "block"; d: number }
-  | { k: "v"; x: number; y: number; t: string; s: VoiceStyle };
+  | { k: "v"; x: number; y: number; t: string; s: VoiceStyle }
+  | { k: "m"; s: MoveStyle; x: number; y: number; x2: number; y2: number; c: string };
 type Target = { x: number; y: number; w: number; h: number } & ({ id: string; realm: Realm } | object);
 interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; hurt: number; dot: number; slow: number; bind: number; t: number; state: number; st: number; face: number; aggro: boolean; lost: number; look: number; wdir: number; wt: number; boss?: BossId; aim?: number; ph?: number; tick?: number; id?: number; n?: number; ld?: number;
   /** Boss bookkeeping: low-health line said, a dash that ends behind or in a combo, who phase 2 hunts and for how long. */
-  low?: boolean; behind?: boolean; combo?: boolean; tgt?: number; tgtT?: number; st2?: number }
+  low?: boolean; behind?: boolean; combo?: boolean; tgt?: number; tgtT?: number; st2?: number;
+  /** Posture (separate from life): when it runs out the foe is broken for a moment; brkCd keeps it from breaking
+   *  again straight away. Armour soaks damage until heavy blows break it open (armOpen). air: launched, juggled. */
+  post?: number; postMax?: number; brk?: number; brkCd?: number; lastHit?: number; arm?: number; armMax?: number; armOpen?: number; air?: number }
 interface Proj { ghost?: boolean; struck?: Set<string>; x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
 interface Drop { x: number; y: number; vy: number; item: Item; n: number; wait?: number }
@@ -681,6 +689,10 @@ export interface Snapshot {
   travel: Record<Realm, string | null> | null;
   level: number; xp: number; xpNeed: number; points: number; attrs: Record<Attr, number>; skills: string[]; skillPoints: number; mastery: Partial<Record<WType, number>>;
   stam: number; maxStam: number; char: Character; revealed: boolean;
+  /** Race movement for the weapon in hand: name, mastery level, progress to the next, bursts left in the chain, cooldown. */
+  move: { style: MoveStyle; name: string; lvl: number; xp: number; next: number; left: number; chains: number; cd: number; perk: string; nextPerk: string };
+  /** A counter is ready. */
+  counter: boolean;
   /** Each race's power as the player may see it: nameless until it is revealed. */
   powers: { race: Race; name: string; wielder: string; technique: string; element: Element; second: string }[];
   forms: { id: string; race: Race; name: string; level: number; unlocked: boolean; blurb: string }[];
@@ -791,7 +803,20 @@ export class Game {
   recs: Recipe[] = [];
   told = new Set<string>();
   craftT = 0;
-  ghosts: { x: number; y: number; face: number; life: number }[] = [];
+  ghosts: { x: number; y: number; face: number; life: number; color?: string }[] = [];
+  /** The character's long-term progress in mastery, trials, loadouts, knowledge and challenges (saved with them). */
+  prog: Prog = newProg();
+  /** Race movement: bursts in the current chain, the time left to chain the next, the colour of the trail. */
+  moveChain = { n: 0, t: 0 }; private moveStrikeT = 0; private lastMoveT = -9; private dashColor = "";
+  /** Hirenkyaku glide: time left and direction. */
+  private hirenT = 0; private hirenDir = { x: 0, y: 0 };
+  /** A counter is ready (after a parry, a dodge behind a foe, or a broken posture). */
+  counterT = 0;
+  /** When the guard went up (for the parry), and a guard broken by a heavy blow. */
+  private blockAt = -9; private wasBlock = false; guardBrokenT = 0;
+  private airDodge = true; private airHits = 0; private dodgeT = 0;
+  /** This swing: a dash strike, a launcher, a counter. */
+  private swingMods = { dash: false, launch: false };
   sfx = new Sfx();
   dayL = 1;
 
@@ -1255,13 +1280,14 @@ export class Game {
         else if (e.k === "x") this.boomFx(e.x, e.y, e.c);
         else if (e.k === "f") { if (!this.felled.some((f) => f.x === e.x && f.y === e.y)) this.felled.push({ kind: e.kind, h: e.h, v: this.variant(e.x), x: e.x, y: e.y, dir: e.dir, t: 0, crown: e.cr }); }
         else if (e.k === "c") this.chopFx(e.x, e.y, e.dir);
+        else if (e.k === "m" && from) { for (let i = 0; i < 5; i++) this.remoteGhosts.push({ id: from.id, x: e.x + (e.x2 - e.x) * i / 5, y: e.y + (e.y2 - e.y) * i / 5, face: Math.sign(e.x2 - e.x) || from.face, life: 0.18 + i * 0.05, color: e.c }); }
         else if (e.k === "v") { this.speech.push({ x: e.x, y: e.y, text: e.t, life: 3.2, style: e.s }); if (this.speech.length > 4) this.speech.shift(); if (!this.mutedVoice) speak(e.t, e.s); }
         else if (e.k === "p" && from) { from.act = { mode: e.m, at: performance.now(), dur: Math.min(2, e.d) }; if (e.m === "dash") this.remoteGhosts.push({ id: from.id, x: from.x, y: from.y, face: from.face, life: 0.3 }); }
       }
     } finally { this.fxMute--; }
   }
   /** Dash afterimages of other players. */
-  remoteGhosts: { id: string; x: number; y: number; face: number; life: number }[] = [];
+  remoteGhosts: { id: string; x: number; y: number; face: number; life: number; color?: string }[] = [];
   /** The look of an explosion, no damage. */
   boomFx(x: number, y: number, color: string) {
     this.fxMute++;
@@ -1317,11 +1343,11 @@ export class Game {
   }
   /** Called when the local player damages an enemy, so a shared world can pass it on. */
   /** Guest in the host's realm: a hit is sent to the host, which owns the monster's life. */
-  onHit: ((e: Enemy, dmg: number, kx: number, elemental: boolean, crit: boolean) => void) | null = null;
-  hurtEnemy(e: Enemy, dmg: number, kx: number, elemental: boolean, crit = false) {
+  onHit: ((e: Enemy, dmg: number, kx: number, elemental: boolean, crit: boolean, extra?: { po?: number; heavy?: boolean; parry?: boolean }) => void) | null = null;
+  hurtEnemy(e: Enemy, dmg: number, kx: number, elemental: boolean, crit = false, extra: { po?: number; heavy?: boolean } = {}) {
     if ((e.kind === "fischer" || e.kind === "kyoru") && (e.state === 9 || this.cine)) return; // no damage until an entrance or transformation is over
-    if (this.onHit) this.onHit(e, dmg, kx, elemental, crit);
-    else { this.recordBossDmg(e, "", dmg, crit); e.hp -= dmg; }
+    if (this.onHit) this.onHit(e, dmg, kx, elemental, crit, extra); // the host works out armour and posture
+    else { dmg = this.foeHit(e, dmg, extra); this.recordBossDmg(e, "", dmg, crit); e.hp -= dmg; }
     if (e.kind === "kyoru" && this.r() < 0.12) this.bossVoice(e, "hurt");
     e.hurt = 0.15; e.aggro = true; e.lost = 6;
     const el = this.z.element;
@@ -1340,14 +1366,21 @@ export class Game {
     this.sfx.play("hit");
   }
   /** `tick` is for beams that burn steadily: it ignores the brief safety after a hit and does not throw the player. */
-  hurtPlayer(d: number, fromX: number, tick = false) {
+  hurtPlayer(d: number, fromX: number, tick = false, src?: HitSrc) {
     const p = this.p;
+    if (p.dash > 0 && !tick && this.clock - this.lastMoveT < 0.5) this.moveXp(4); // slipped past a blow by moving: mastery
     if (p.dash > 0 || this.cine || (!tick && p.inv > 0)) return;
     let m = this.st.taken * (p.aim ? 1 - this.st.aimGuard : 1);
     m *= this.unlocked.has("royal") ? 0.35 : this.unlocked.has("haori") ? 0.55 : this.unlocked.has("armor") ? 0.75 : 1;
     if (this.hollow > 0) m *= 0.6;
-    if (p.block && Math.sign(fromX - (p.x + 6)) === p.face && p.stam > 0) { // a guard facing the blow takes most of it
-      m *= 0.25; p.stam = Math.max(0, p.stam - 12); p.stamT = 1.2;
+    if (p.block && !tick && Math.sign(fromX - (p.x + 6)) === p.face && p.stam > 0) { // a guard facing the blow
+      if (!src?.heavy && !src?.noParry && this.clock - this.blockAt <= PARRY_WINDOW) { this.parry(src); return; } // raised just in time: a perfect parry
+      const guard = GUARD[weaponOf(this.hotbar[this.sel] ?? null)?.type ?? "sword"];
+      if (src?.heavy) { // too heavy to hold: most of it comes through, and the guard may break
+        m *= 0.7; p.stam -= 35;
+        if (p.stam <= 0) { p.stam = 0; this.guardBrokenT = 1.2; p.block = false; this.text(p.x + 6, p.y - 14, "GUARD BROKEN", "#ff9a3a"); }
+      } else { m *= guard; p.stam = Math.max(0, p.stam - 12); }
+      p.stamT = 1.2;
       this.burst(p.x + 6 + p.face * 10, p.y + 12, 10, "#ffe9a8", 220, 0.25, 2, 0); this.sfx.play("hit");
     }
     const dmg = Math.max(1, Math.round(d * m));
@@ -1360,6 +1393,106 @@ export class Game {
       p.hp = 0; this.deadT = 1.1; p.inv = 9; p.block = false; this.bankai = false; this.hollow = 0;
       this.burst(p.x + 6, p.y + 14, 30, "#c0102a", 240, 0.7, 3, 200);
     }
+  }
+  /** A perfect parry: the blow is turned aside, the attacker's posture takes it, and a counter is ready. */
+  parry(src?: HitSrc) {
+    const p = this.p, x = p.x + 6 + p.face * 12, y = p.y + 12;
+    this.counterT = COUNTER_TIME; p.inv = Math.max(p.inv, 0.3); this.hitstop = 0.09; this.shake = Math.min(10, this.shake + 4);
+    this.burst(x, y, 18, "#ffe680", 300, 0.3, 2, 0); this.burst(x, y, 8, "#ffffff", 180, 0.2, 3, 0);
+    this.text(p.x + 6, p.y - 16, "PARRY!", "#ffe680"); this.sfx.play("pick"); this.sfx.play("hit");
+    this.fx({ k: "p", m: "block", d: 0.3 });
+    this.prog.abil["parry"] = (this.prog.abil["parry"] ?? 0) + 1;
+    const e = src?.e as Enemy | undefined;
+    if (e && this.enemies.includes(e)) {
+      if (this.onHit) this.onHit(e, 0, e.x - p.x, false, false, { parry: true }); // the host staggers it
+      else this.foeHit(e, 0, { parry: true, from: p.x });
+    }
+  }
+  /** Give a foe its posture and armour the first time it is hit (or drawn). */
+  initFoe(e: Enemy) {
+    if (e.postMax !== undefined) return;
+    e.postMax = postureMax(e.max, isBoss(e)); e.post = e.postMax; e.brk = 0; e.brkCd = 0; e.lastHit = -9;
+    const a = armourFor(e.kind); e.arm = a; e.armMax = a; e.armOpen = 0;
+  }
+  /** The host's word on a hit: armour soaks it until broken, a broken posture opens the foe, and posture breaks
+   *  (with a guard time after, longer and harder each time for a boss: no stun-lock). Returns the damage dealt. */
+  foeHit(e: Enemy, dmg: number, o: { po?: number | undefined; heavy?: boolean | undefined; parry?: boolean | undefined; from?: number } = {}): number {
+    this.initFoe(e);
+    const boss = isBoss(e);
+    if (o.parry) { // a parried blow: its posture takes the shock, and an ordinary foe's attack is knocked aside
+      const from = o.from ?? e.x + e.w / 2 - e.face * 20;
+      o = { po: (e.postMax ?? 30) * (boss ? 0.22 : 0.4) };
+      if (!boss) { e.state = 0; e.cd = Math.max(e.cd, 0.8); e.vx = Math.sign(e.x + e.w / 2 - from || 1) * 220; }
+    }
+    if ((e.brk ?? 0) > 0) dmg *= BREAK_MULT;
+    if ((e.arm ?? 0) > 0 && dmg > 0) {
+      dmg *= ARMOUR_SOAK; e.arm = (e.arm ?? 0) - (o.heavy ? 3 : 1);
+      if ((e.arm ?? 0) <= 0) { e.arm = 0; e.armOpen = ARMOUR_OPEN; this.text(e.x + e.w / 2, e.y - 18, "ARMOUR BROKEN", "#c8ccd8"); this.burst(e.x + e.w / 2, e.y + e.h / 2, 16, "#9aa0ae", 240, 0.5, 3, 300); this.sfx.play("break"); }
+    } else if ((e.armOpen ?? 0) > 0) dmg *= ARMOUR_OPEN_MULT;
+    e.lastHit = this.clock;
+    const po = o.po ?? dmg * 0.5;
+    if (po > 0 && (e.brk ?? 0) <= 0 && (e.brkCd ?? 0) <= 0 && e.state !== 9 && e.state !== 8 && !this.cine) {
+      e.post = (e.post ?? 0) - po;
+      if (e.post <= 0) {
+        e.brk = boss ? BREAK_TIME.boss : BREAK_TIME.foe; e.brkCd = (boss ? BREAK_GUARD.boss : BREAK_GUARD.foe) + e.brk;
+        if (boss) e.postMax = (e.postMax ?? 100) * BOSS_POSTURE_GROWTH;
+        e.post = e.postMax ?? 100; e.vx = 0;
+        if (e.state !== 9 && e.state !== 8) { e.state = 0; e.st = Math.max(e.st, 0.5); } // whatever it was doing is cut short
+        this.counterT = Math.max(this.counterT, e.brk); // the opening: hit it now
+        this.text(e.x + e.w / 2, e.y - 10, boss ? "STAGGERED" : "BROKEN", "#ffd23c"); this.burst(e.x + e.w / 2, e.y + Math.min(e.h, 60) / 2, 22, "#ffd23c", 260, 0.5, 2, 0); this.sfx.play("big");
+      }
+    }
+    return dmg;
+  }
+  /** The race movement for the weapon in hand (a hybrid uses each race's own with its own weapon). */
+  moveStyle(): MoveStyle { return MOVE_OF[this.heldRace()]; }
+  moveLevelOf(style = this.moveStyle()) { return moveLevel(this.prog.move[style] ?? 0); }
+  moveXp(n: number) {
+    const style = this.moveStyle(), was = this.moveLevelOf(style);
+    this.prog.move[style] = (this.prog.move[style] ?? 0) + n;
+    const now = this.moveLevelOf(style);
+    if (now > was) { this.banner(`${MOVE_NAME[style]} mastery ${now}`, MOVE_PERKS[style][now] ?? ""); this.sfx.play("quest"); }
+  }
+  /** [Shift] Shunpo, Sonido or Hirenkyaku: each its own kind of burst, growing with mastery. */
+  raceMove() {
+    const p = this.p, k = this.keys;
+    if (this.paused || this.cine || this.deadT > 0 || this.dialog) return false;
+    const style = this.moveStyle(), st = moveStats(style, this.moveLevelOf(style));
+    const chain = this.moveChain.t > 0 && this.moveChain.n < st.chains;
+    if ((this.cds["move"] ?? 0) > 0 && !chain) return false;
+    if (!p.ground && !st.aerial) { if ((this.cds["moveSay"] ?? 0) <= 0) { this.say(`${MOVE_NAME[style]} in the air opens at mastery 1.`); this.cds["moveSay"] = 3; } return false; }
+    if (this.hollow <= 0 && p.rei < st.rei) { this.say("Not enough reiatsu."); return false; }
+    if (this.hollow <= 0) p.rei -= st.rei;
+    let dx = (k.has("d") || k.has("arrowright") ? 1 : 0) - (k.has("a") || k.has("arrowleft") ? 1 : 0);
+    let dy = (k.has("s") || k.has("arrowdown") ? 1 : 0) - (k.has("w") || k.has("arrowup") ? 1 : 0);
+    if (!dx && !dy) dx = p.face;
+    const l = Math.hypot(dx, dy); dx /= l; dy /= l;
+    if (dx) p.face = Math.sign(dx);
+    const x0 = p.x, y0 = p.y;
+    // a hybrid's trail carries both bloods
+    const races = this.char.races, col = races.length > 1 ? MOVE_COLOR[MOVE_OF[races[(this.moveChain.n + (chain ? 1 : 0)) % races.length] ?? "reaper"]] : MOVE_COLOR[style];
+    if (style === "shunpo") { // a flash step: there, then here, with nothing in between but afterimages
+      let tx = p.x, ty = p.y;
+      for (let d = 4; d <= st.dist; d += 4) { const nx = x0 + dx * d, ny = y0 + dy * d; if (this.hits({ ...p, x: nx, y: ny })) break; tx = nx; ty = ny; }
+      for (let i = 0; i < 4; i++) this.ghosts.push({ x: x0 + (tx - x0) * i / 4, y: y0 + (ty - y0) * i / 4, face: p.face, life: 0.18 + i * 0.05, color: col });
+      p.x = tx; p.y = ty; p.vx = dx * 200; p.vy = dy < 0 ? -120 : 0; p.dash = 0.12; this.dashColor = col;
+      for (let i = 0; i < 10; i++) this.parts.push({ x: x0 + 6 + (Math.random() - 0.5) * 14, y: y0 + 14 + (Math.random() - 0.5) * 24, vx: -dx * 120, vy: -dy * 120, life: 0.25, color: "#ffffff", s: 2, g: 0 });
+      this.sfx.play("jump");
+    } else if (style === "sonido") { // a sharp, buzzing burst: fast, short, dark
+      p.vx = dx * 1500; p.vy = dy * 1500; p.dash = st.dist / 1500; this.dashColor = col;
+      this.burst(x0 + 6, y0 + 14, 10, "#2a0a4a", 160, 0.3, 3, 0); this.sfx.play("cero");
+    } else { // gliding on gathered reishi
+      this.hirenT = st.dist / 620; this.hirenDir = { x: dx, y: dy }; p.dash = 0.1; this.dashColor = col;
+      this.sfx.play("wave");
+    }
+    if (chain) this.moveChain.n++; else this.moveChain = { n: 1, t: 0 };
+    this.moveChain.t = 0.7;
+    this.cds["move"] = this.moveChain.n >= st.chains ? st.cd * this.st.dodgeCd : 0.12;
+    if (st.strike) this.moveStrikeT = 0.5;
+    this.lastMoveT = this.clock;
+    this.fx({ k: "m", s: style, x: x0, y: y0, x2: style === "shunpo" ? p.x : x0 + dx * st.dist, y2: style === "shunpo" ? p.y : y0 + dy * st.dist, c: col });
+    this.moveXp(1);
+    return true;
   }
   /** Keep the story's view of the player current: races, chosen race, awakened forms, the form they are in. */
   syncStory() {
@@ -1396,8 +1529,9 @@ export class Game {
   }
 
   useAbility(id: AbilityId) {
+    if (id === "shunpo") { this.raceMove(); return; } // movement is the race's own now (Shunpo, Sonido, Hirenkyaku)
     if (!this.unlocked.has(id) || (this.cds[id] ?? 0) > 0) return;
-    if (id !== "kaido" && id !== "shunpo" && id !== "hollow" && id !== "pick2") this.castT = 0.35; // the casting pose: a hand thrown out at the target
+    if (id !== "kaido" && id !== "hollow" && id !== "pick2") this.castT = 0.35; // the casting pose: a hand thrown out at the target
     const p = this.p, a = this.aim(), el = this.z.element, col = ELEMENT_COLOR[el];
     const sp = this.st.spirit;
     const pay = (c0: number) => { const c = c0 * this.st.cost * (this.unlocked.has("blend") ? 0.8 : 1); if (this.hollow > 0) return true; if (p.rei < c) { this.say("Not enough reiatsu."); return false; } p.rei -= c; return true; };
@@ -1419,8 +1553,6 @@ export class Game {
       let n = 0;
       for (const e of this.enemies) if (Math.hypot(e.x + e.w / 2 - a.wx, e.y + e.h / 2 - a.wy) < 100 + e.w / 2) { e.bind = isBoss(e) ? 1.5 : e.kind === "menos" ? 2.5 : 4.5; n++; this.burst(e.x + e.w / 2, e.y + e.h / 2, 10, "#ffe680", 160, 0.5, 3, 0); }
       this.cds[id] = n ? 7 : 1; this.say(n ? "Bakudo #61: Rikujokoro!" : "No enemy near your cursor."); if (n) this.sfx.play("heal");
-    } else if (id === "shunpo" && pay(12)) {
-      p.vx = a.dx * 1100; p.vy = a.dy * 1100; p.dash = 0.15; this.cds[id] = 0.6 * this.st.dodgeCd; this.sfx.play("jump");
     } else if (id === "kaido" && pay(40)) {
       p.hp = Math.min(this.hpMax, p.hp + 40); this.cds[id] = 6; this.text(cx, p.y - 6, "+40", "#7dffa0"); this.sfx.play("heal");
       for (let i = 0; i < 24; i++) this.parts.push({ x: cx + (Math.random() - 0.5) * 20, y: cy + 10, vx: 0, vy: -40 - Math.random() * 120, life: 0.8, color: "#7dffa0", s: 3, g: 0 });
@@ -1480,6 +1612,7 @@ export class Game {
     if (!made) return this.say("Missing materials.");
     if (rc.ability) {
       this.unlocked.add(rc.ability); this.say(`Learned ${rc.name}!`); this.sfx.play("big");
+      if (rc.ability === "shunpo") { const st = this.moveStyle(); this.prog.move[st] = Math.max(this.prog.move[st] ?? 0, 15); }
       this.burst(this.p.x + 6, this.p.y + 12, 40, ELEMENT_COLOR[this.z.element], 260, 0.8, 3, 0);
     } else this.sfx.play("pick");
   }
@@ -1628,7 +1761,19 @@ export class Game {
     // guarding: hold the right button with a blade or claws (not a bow)
     const guardW = weaponOf(this.hotbar[this.sel]);
     p.block = !dead && !!this.mouse.right && !this.dialog && p.swing <= 0 && p.stam > 0 && (this.hotbar[this.sel] === "sword" || (!!guardW && guardW.type !== "bow"));
+    if (this.guardBrokenT > 0) { this.guardBrokenT -= dt; p.block = false; } // a broken guard cannot go up at once
+    if (p.block && !this.wasBlock) this.blockAt = this.clock; // the moment the guard rises: a parry if a blow lands now
+    this.wasBlock = !!p.block;
     if (p.block) { p.stam = Math.max(0, p.stam - 8 * dt); p.stamT = 0.8; }
+    this.counterT = Math.max(0, this.counterT - dt); this.moveStrikeT = Math.max(0, this.moveStrikeT - dt);
+    if (this.counterT > 0 && Math.random() < dt * 20) this.parts.push({ x: p.x + 6 + (Math.random() - 0.5) * 18, y: p.y + 4 + Math.random() * 22, vx: 0, vy: -50, life: 0.3, color: "#9fe8ff", s: 2, g: 0 }); // a counter is ready
+    if ((this.moveChain.t -= dt) <= 0) this.moveChain.n = 0;
+    if (p.ground) { this.airDodge = true; this.airHits = 0; }
+    if (this.dodgeT > 0 && (this.dodgeT -= dt) <= 0) { // where did the dodge end? behind a foe that faces away: an opening
+      for (const e of this.enemies) if (Math.abs(e.x + e.w / 2 - (p.x + 6)) < e.w / 2 + 50 && Math.abs(e.y + e.h - (p.y + p.h)) < 60 && Math.sign(p.x + 6 - (e.x + e.w / 2)) === -Math.sign(e.face || 1)) {
+        this.counterT = COUNTER_TIME; this.text(p.x + 6, p.y - 14, "OPENING", "#9fe8ff"); break;
+      }
+    }
     this.castT = Math.max(0, this.castT - dt);
     if (this.morph && (this.morph.t -= dt) <= 0) this.morph = null;
     this.swapT = Math.max(0, this.swapT - dt);
@@ -1676,9 +1821,14 @@ export class Game {
       if (jump && this.winged() && p.vy > 70) p.vy = 70; // wings: hold jump to glide
       p.vy = Math.min(p.vy + 1500 * dt, 900);
     } else {
-      this.ghosts.push({ x: p.x, y: p.y, face: p.face, life: 0.3 });
+      this.ghosts.push({ x: p.x, y: p.y, face: p.face, life: 0.3, ...(this.dashColor ? { color: this.dashColor } : {}) });
     }
     this.jumpHeld = jump;
+    if (this.hirenT > 0) { // Hirenkyaku: carried on a plate of reishi, no falling while it lasts
+      this.hirenT -= dt; p.vx = this.hirenDir.x * 620; p.vy = this.hirenDir.y * 620;
+      if (Math.random() < 0.7) this.parts.push({ x: p.x + 6 + (Math.random() - 0.5) * 16, y: p.y + 29, vx: -this.hirenDir.x * 60, vy: 20, life: 0.35, color: Math.random() < 0.5 ? "#5fd4ff" : "#e8f8ff", s: 2, g: 0 });
+      if (Math.random() < 0.5) this.ghosts.push({ x: p.x, y: p.y, face: p.face, life: 0.22, color: this.dashColor || "#5fd4ff" });
+    }
     const vy0 = p.vy, wasGround = p.ground;
     this.move(p, dt);
     if (p.ground) p.jumps = 1;
@@ -1722,22 +1872,27 @@ export class Game {
     if (this.mouse.down && slot) {
       if (wpn) {
         if (wpn.type !== "bow" && p.swing <= 0) {
-          p.combo = p.comboT > 0 ? (p.combo + 1) % 3 : 0;
+          const len = COMBO_LEN[wpn.type] ?? 3; // each weapon has its own chain; the last swing is the heavy finisher
+          p.combo = p.comboT > 0 ? (p.combo + 1) % len : 0;
+          const fin = p.combo === len - 1;
           const bk = this.bladeBankai(slot);
-          const dur = (p.combo === 2 ? 1.4 : 1) / (wpn.speed * this.st.atkSpeed) * (this.bankai ? 0.75 : 1) / (bk?.speed ?? 1);
-          p.swing = p.swingDur = dur; p.swingA = Math.atan2(a.dy, a.dx); p.swingDir = p.combo === 1 ? -1 : 1;
+          const dur = (fin ? 1.4 : 1) / (wpn.speed * this.st.atkSpeed) * (this.bankai ? 0.75 : 1) / (bk?.speed ?? 1);
+          p.swing = p.swingDur = dur; p.swingA = Math.atan2(a.dy, a.dx); p.swingDir = p.combo % 2 === 1 ? -1 : 1;
           p.swingHit = new Set(); p.face = Math.sign(a.dx) || 1; p.comboT = dur + 0.4; this.sfx.play("swing");
-          if (p.combo === 2) {
+          // a swing straight out of a race burst is a dash strike; a finisher on the ground with [W] held launches
+          this.swingMods = { dash: this.moveStrikeT > 0, launch: fin && p.ground && (this.keys.has("w") || this.keys.has("arrowup")) };
+          if (this.swingMods.dash) { p.vx = p.face * 420; this.moveStrikeT = 0; }
+          if (fin) {
             p.vx += a.dx * 240;
             if (this.imbued(slot)) this.shoot({ x: p.x + 6, y: p.y + 12, vx: a.dx * 430, vy: a.dy * 430, life: 0.35, dmg: 9 * this.mult() * this.st.spirit, color: ELEMENT_COLOR[this.z.element], r: 9, shape: "wave", elemental: true });
           }
           // each Bankai fights its own way: a storm of blade petals, or a wave of its element with every cut
           const style = bladeStyle(this.z);
           if (bk && style.bankai === "storm") for (let i = 0; i < 5; i++) { const ang = Math.atan2(a.dy, a.dx) + (i - 2) * 0.22; this.shoot({ x: p.x + 6, y: p.y + 12, vx: Math.cos(ang) * 380, vy: Math.sin(ang) * 380, life: 0.45, dmg: 5 * this.mult() * this.st.spirit, color: ELEMENT_COLOR[this.z.element], r: 4, shape: "orb", elemental: true }); }
-          if (bk && style.bankai === "aura" && p.combo !== 2 && this.formId !== "true") this.shoot({ x: p.x + 6, y: p.y + 12, vx: a.dx * 460, vy: a.dy * 460, life: 0.4, dmg: 9 * this.mult() * this.st.spirit, color: ELEMENT_COLOR[this.z.element], r: 9, shape: "wave", elemental: true });
-          if (bk && style.bankai === "heavy" && p.combo === 2) { this.shake = Math.min(12, this.shake + 5); this.explode(p.x + 6 + a.dx * 40, p.y + 12 + a.dy * 40, 50, 18 * this.mult(), ELEMENT_COLOR[this.z.element], true); }
+          if (bk && style.bankai === "aura" && !fin && this.formId !== "true") this.shoot({ x: p.x + 6, y: p.y + 12, vx: a.dx * 460, vy: a.dy * 460, life: 0.4, dmg: 9 * this.mult() * this.st.spirit, color: ELEMENT_COLOR[this.z.element], r: 9, shape: "wave", elemental: true });
+          if (bk && style.bankai === "heavy" && fin) { this.shake = Math.min(12, this.shake + 5); this.explode(p.x + 6 + a.dx * 40, p.y + 12 + a.dy * 40, 50, 18 * this.mult(), ELEMENT_COLOR[this.z.element], true); }
           // True Bankai: every swing throws the blade's element
-          if (this.bankai && this.formId === "true" && slot === "sword" && p.combo !== 2) this.shoot({ x: p.x + 6, y: p.y + 12, vx: a.dx * 520, vy: a.dy * 520, life: 0.5, dmg: 14 * this.mult() * this.st.spirit, color: ELEMENT_COLOR[this.z.element], r: 11, shape: "wave", elemental: true });
+          if (this.bankai && this.formId === "true" && slot === "sword" && !fin) this.shoot({ x: p.x + 6, y: p.y + 12, vx: a.dx * 520, vy: a.dy * 520, life: 0.5, dmg: 14 * this.mult() * this.st.spirit, color: ELEMENT_COLOR[this.z.element], r: 11, shape: "wave", elemental: true });
         }
       } else if (slot === "elixir" || slot === "candy" || slot === "ginto") {
         if (click && this.inv[slot] > 0 && (this.cds["potion"] ?? 0) <= 0) {
@@ -1805,7 +1960,8 @@ export class Game {
     if (p.swing > 0 && wpn) {
       const imbued = this.imbued(slot), ml = 1 + masteryLevel(this.rpg.mastery[wpn.type]) * 0.02;
       const bk = this.bladeBankai(slot);
-      const reach = (wpn.range + (slot === "sword" && shikai ? 14 : 0)) * (this.bankai ? (bk ? bk.reach * 1.15 : 1.3) : 1) * (this.z.element === "light" ? 1.2 : 1) * (p.combo === 2 ? 1.25 : 1);
+      const fin = p.combo === (COMBO_LEN[wpn.type] ?? 3) - 1;
+      const reach = (wpn.range + (slot === "sword" && shikai ? 14 : 0)) * (this.bankai ? (bk ? bk.reach * 1.15 : 1.3) : 1) * (this.z.element === "light" ? 1.2 : 1) * (fin ? 1.25 : 1);
       const cx = p.x + p.w / 2, cy = p.y + 12;
       for (const e of this.enemies) {
         if (p.swingHit.has(e)) continue;
@@ -1815,15 +1971,27 @@ export class Game {
         const ea = Math.atan2(e.y + e.h / 2 - cy, e.x + e.w / 2 - cx) - p.swingA;
         if (d > 16 && Math.abs(Math.atan2(Math.sin(ea), Math.cos(ea))) > 1.5) continue;
         p.swingHit.add(e);
-        const crit = Math.random() < this.st.crit + (this.unlocked.has("lurecharm") ? 0.08 : 0) + (this.unlocked.has("ink") ? 0.06 : 0);
-        const dealt = wpn.dmg * this.mult() * this.st.melee * ml * (bk?.dmg ?? 1) * (p.combo === 2 ? 1.8 + this.st.finisher : 1) * (0.85 + Math.random() * 0.3) * (crit ? 2 : 1);
-        this.hurtEnemy(e, dealt, Math.cos(p.swingA), imbued, crit);
+        const counter = this.counterT > 0;
+        const crit = counter || Math.random() < this.st.crit + (this.unlocked.has("lurecharm") ? 0.08 : 0) + (this.unlocked.has("ink") ? 0.06 : 0);
+        const air = !p.ground && this.airHits < AIR_HITS;
+        let dealt = wpn.dmg * this.mult() * this.st.melee * ml * (bk?.dmg ?? 1) * (fin ? 1.8 + this.st.finisher : 1) * (0.85 + Math.random() * 0.3) * (crit && !counter ? 2 : 1);
+        if (counter) { dealt *= COUNTER_MULT * 1.5; this.counterT = 0; this.text(e.x + e.w / 2, e.y - 16, "COUNTER", "#9fe8ff"); }
+        if (this.swingMods.dash) dealt *= 1.4;
+        if (air) dealt *= 1.1;
+        const po = dealt * (POSTURE_PER_DMG[wpn.type] ?? 0.5) * (fin ? 2 : 1) * (this.swingMods.dash ? 1.5 : 1) * (counter ? 2 : 1);
+        this.hurtEnemy(e, dealt, Math.cos(p.swingA), imbued, crit, { po, heavy: fin || counter });
+        if (!isBoss(e) && e.kind !== "menos") {
+          if (this.swingMods.launch) { e.vy = -470; e.air = 1.6; this.text(e.x + e.w / 2, e.y - 10, "LAUNCH", "#ffffff"); }
+          else if (air && (e.air ?? 0) > 0) { e.vy = Math.min(e.vy, -150); e.air = 0.8; } // juggled in the air
+        }
+        if (air) { p.vy = Math.min(p.vy, -60); this.airHits++; } // an aerial combo holds you up, for a few hits
+        if (this.moveStyle() === "sonido" && moveStats("sonido", this.moveLevelOf("sonido")).refund && this.clock - this.lastMoveT < 1.2) this.cds["move"] = 0; // Sonido comes back on a hit
         this.rpg.mastery[wpn.type] = (this.rpg.mastery[wpn.type] ?? 0) + 1;
         if (wpn.perk === "leech") p.hp = Math.min(this.hpMax, p.hp + dealt * 0.06);
         else if (wpn.perk === "bleed") e.dot = 3;
         else if (wpn.perk === "chill") e.slow = 2;
         else if (wpn.perk === "drain") p.rei = Math.min(maxRei, p.rei + 3);
-        if (p.combo === 2 || crit) this.hitstop = 0.05;
+        if (fin || crit) this.hitstop = 0.05;
       }
     }
 
@@ -1870,7 +2038,7 @@ export class Game {
         for (const t of this.everyone()) {
           if (pr.x + pr.r * 0.6 > t.x && pr.x - pr.r * 0.6 < t.x + t.w && pr.y + (pr.tall ?? pr.r * 0.6) > t.y && pr.y - (pr.tall ?? pr.r * 0.6) < t.y + t.h) {
             if ("id" in t) { const hit = (pr.struck ??= new Set<string>()); if (hit.has(t.id)) continue; hit.add(t.id); }
-            this.strike(t, pr.dmg, pr.x - pr.vx); if (!pr.tall) { pr.life = 0; break; }
+            this.strike(t, pr.dmg, pr.x - pr.vx, false, { heavy: pr.r >= 10 && !pr.tall }); // small shots and slashes can be parried; big Ceros cannot if (!pr.tall) { pr.life = 0; break; }
           }
         }
       }
@@ -1993,6 +2161,17 @@ export class Game {
     for (const e of this.enemies) {
       const p = this.targetOf(e);
       e.t += dt; e.cd -= dt; e.hurt -= dt; e.slow -= dt;
+      this.initFoe(e);
+      if ((e.brkCd ?? 0) > 0) e.brkCd = (e.brkCd ?? 0) - dt;
+      if ((e.armOpen ?? 0) > 0 && (e.armOpen = (e.armOpen ?? 0) - dt) <= 0 && (e.armMax ?? 0) > 0) e.arm = e.armMax ?? 0; // the plates close again
+      if ((e.post ?? 0) < (e.postMax ?? 0) && this.clock - (e.lastHit ?? -9) > POSTURE_REGEN_WAIT) e.post = Math.min(e.postMax ?? 0, (e.post ?? 0) + (e.postMax ?? 0) * 0.3 * dt);
+      if ((e.air ?? 0) > 0) e.air = (e.air ?? 0) - dt;
+      if ((e.brk ?? 0) > 0) { // broken: reeling, open to anything
+        e.brk = (e.brk ?? 0) - dt; e.vx *= 0.8;
+        if (e.kind === "flyer" || e.kind === "rift" || isBoss(e)) e.vy = 0; else { e.vy = Math.min(e.vy + 1500 * dt, 900); this.move(e, dt); }
+        if (Math.random() < dt * 8) this.parts.push({ x: e.x + e.w / 2 + (Math.random() - 0.5) * 16, y: e.y - 6, vx: (Math.random() - 0.5) * 30, vy: -20, life: 0.4, color: "#ffd23c", s: 2, g: 0 });
+        continue;
+      }
       if (e.dot > 0) { e.dot -= dt; e.hp -= 6 * dt; if (Math.random() < dt * 6) this.parts.push({ x: e.x + Math.random() * e.w, y: e.y + Math.random() * e.h, vx: 0, vy: -40, life: 0.4, color: ELEMENT_COLOR[this.z.element], s: 2, g: 0 }); }
       const sm = e.slow > 0 ? 0.45 : 1;
       const dx = p.x + p.w / 2 - (e.x + e.w / 2), dy = p.y + p.h / 2 - (e.y + e.h / 2), l = Math.hypot(dx, dy) || 1;
@@ -2090,7 +2269,7 @@ export class Game {
           if (e.st <= 0) {
             this.shake = 14; this.sfx.play("boom");
             const fy = e.y + e.h - 12;
-            for (const t of this.everyone()) if (Math.abs(t.x + 6 - (e.x + e.w / 2 + e.face * 26)) < 64 && t.y + t.h > e.y + e.h - 56) this.strike(t, A["stompDmg"] ?? 15, e.x + e.w / 2);
+            for (const t of this.everyone()) if (Math.abs(t.x + 6 - (e.x + e.w / 2 + e.face * 26)) < 64 && t.y + t.h > e.y + e.h - 56) this.strike(t, A["stompDmg"] ?? 15, e.x + e.w / 2, false, { e, heavy: true });
             for (const sd of [-1, 1]) this.shoot({ x: e.x + e.w / 2 + sd * 30, y: fy, vx: sd * 310, vy: 0, life: 1.7, dmg: A["stompDmg"] ?? 15, friendly: false, color: "#a45cff", r: 11, shape: "wave" });
             this.burst(e.x + e.w / 2, e.y + e.h, 30, "#cfc9b8", 260, 0.7, 3, 300); this.burst(e.x + e.w / 2 + e.face * 30, e.y + e.h, 40, "#b77bff", 340, 0.8, 3, -60);
             e.state = 0; e.st = rest;
@@ -2137,7 +2316,7 @@ export class Game {
       }
       const hitTop = e.kind === "grande" ? e.y + e.h - 46 : e.y; // only the giant's feet crush
       const touch = ((e.boss ? bossById(e.boss)?.dmg : undefined) ?? KIND[e.kind].dmg) * (e.kind === "boss" && e.state === 2 ? 1.3 : 1);
-      if (touch > 0 && !(e.kind === "grande" && e.state === 9)) for (const t of this.everyone()) if (t.x < e.x + e.w && t.x + t.w > e.x && t.y < e.y + e.h && t.y + t.h > hitTop) this.strike(t, touch, e.x + e.w / 2);
+      if (touch > 0 && !(e.kind === "grande" && e.state === 9)) for (const t of this.everyone()) if (t.x < e.x + e.w && t.x + t.w > e.x && t.y < e.y + e.h && t.y + t.h > hitTop) this.strike(t, touch, e.x + e.w / 2, false, { e, ...(e.kind === "grande" ? { heavy: true } : {}) });
     }
     for (const e of this.enemies) if (e.hp <= 0) {
       if (e.kind === "fischer" && (e.ph ?? 1) < 2) { this.startCine(e); continue; }
@@ -2215,7 +2394,7 @@ export class Game {
       e.st -= dt; if (!sword) e.vx = 0;
       if (!e.tick) {
         const hx = e.x + e.w / 2 + e.face * (sword ? 22 : 34), hw = sword ? 30 : 46;
-        for (const t of this.everyone()) if (Math.abs(t.x + 6 - hx) < hw && t.y + t.h > e.y - 6 && t.y < e.y + e.h + 4) { this.strike(t, sword ? 20 : 30, e.x + e.w / 2); e.tick = 1; }
+        for (const t of this.everyone()) if (Math.abs(t.x + 6 - hx) < hw && t.y + t.h > e.y - 6 && t.y < e.y + e.h + 4) { this.strike(t, sword ? 20 : 30, e.x + e.w / 2, false, { e }); e.tick = 1; }
         if (!sword && (e.st < 0.24)) { // the club lands
           e.tick = 1; this.shake = Math.min(12, this.shake + 6); this.sfx.play("boom");
           this.burst(hx, e.y + e.h, 18, "#b8a8e0", 200, 0.5, 3, 400);
@@ -2380,6 +2559,24 @@ export class Game {
       const last = maskPanel(MASK_PANELS - 1), aw = art("art_awakened"), t = clamp01((k - 0.8) / 0.08);
       if (last) card(last.img, last.sx, last.sy, last.sw, last.sh, (1 - t) * fadeOut);
       if (aw) card(aw, 0, 0, aw.naturalWidth, aw.naturalHeight, t * fadeOut);
+    }
+  }
+  /** Posture (a gold bar under the foe once dented), armour plates (grey; cracked red while broken open), and the
+   *  dizzy sparks of a broken foe. Bosses show their posture under the big health bar too (snapshot). */
+  drawGuardState(e: Enemy, now: number) {
+    const c = this.ctx, boss = isBoss(e), top = boss ? e.y + e.h + 6 : e.y - 12, w = boss ? Math.min(120, e.w + 30) : e.w + 2, x0 = e.x + e.w / 2 - w / 2;
+    const ratio = e.postMax ? (e.post ?? 0) / e.postMax : 1;
+    if ((e.brk ?? 0) > 0) { // broken: circling sparks over its head
+      for (let i = 0; i < 3; i++) { const a = now * 6 + i * 2.1, sx = e.x + e.w / 2 + Math.cos(a) * 10, sy = e.y - 8 + Math.sin(a) * 3; c.fillStyle = "#ffd23c"; c.fillRect(sx - 1.5, sy - 1.5, 3, 3); }
+    } else if (ratio < 0.999) {
+      c.fillStyle = "#000"; c.fillRect(x0, top, w, 3);
+      c.fillStyle = ratio < 0.3 ? "#ff9a3a" : "#ffd23c"; c.fillRect(x0 + 0.5, top + 0.5, (w - 1) * Math.max(0, ratio), 2);
+    }
+    if ((e.armMax ?? 0) > 0) { // a little plate beside the bar
+      const px = x0 - 6, py = top - 2, open = (e.armOpen ?? 0) > 0;
+      c.fillStyle = open ? "#ff5468" : (e.arm ?? 0) > 0 ? "#c8ccd8" : "#555a66";
+      c.beginPath(); c.moveTo(px, py); c.lineTo(px + 5, py); c.lineTo(px + 5, py + 4); c.lineTo(px + 2.5, py + 7); c.lineTo(px, py + 4); c.closePath(); c.fill();
+      if (open) { c.strokeStyle = "#2a0006"; c.lineWidth = 1; c.beginPath(); c.moveTo(px + 1, py + 1); c.lineTo(px + 4, py + 5); c.stroke(); }
     }
   }
   /** Which frame of the owner's sheets shows this boss's animation. Where a sheet has no such animation (hurt for
@@ -3233,11 +3430,18 @@ export class Game {
     for (const r of [first, ...this.char.races.filter((q) => q !== first)]) if (this.unlocked.has(map[r])) { this.useAbility(map[r]); return; }
   }
   /** A quick dash that cannot be hit, paid for with stamina. */
+  /** [Ctrl] A dodge in any direction, on the ground or once in the air; brief safety while it lasts. Ending up
+   *  behind a foe opens it for a counter. */
   dodge() {
     const p = this.p, k = this.keys;
     if (this.paused || (this.cds["dodge"] ?? 0) > 0 || p.stam < 25 || p.dash > 0) return false;
+    if (!p.ground && !this.airDodge) return false;
     const dir = (k.has("d") || k.has("arrowright") ? 1 : 0) - (k.has("a") || k.has("arrowleft") ? 1 : 0) || p.face;
-    p.stam -= 25; p.stamT = 0.6; p.dash = 0.2; p.vx = dir * 520; p.vy = 0; this.cds["dodge"] = 0.8 * this.st.dodgeCd; this.sfx.play("jump");
+    const up = (k.has("s") || k.has("arrowdown") ? 1 : 0) - (k.has("w") || k.has("arrowup") ? 1 : 0);
+    p.stam -= 25; p.stamT = 0.6; p.dash = 0.2; p.vx = dir * 520; p.vy = p.ground ? 0 : up * 380; this.cds["dodge"] = 0.8 * this.st.dodgeCd; this.sfx.play("jump");
+    if (!p.ground) this.airDodge = false;
+    this.dodgeT = 0.25; this.dashColor = "";
+    this.fx({ k: "p", m: "dash", d: 0.2 });
     return true;
   }
   /** Spend attribute points as planned. All or nothing. */
@@ -3484,8 +3688,8 @@ export class Game {
     return best;
   }
   /** Called on the host when an enemy hurts another player: that player's game takes the damage. */
-  onStrike: ((id: string, dmg: number, fromX: number, tick: boolean) => void) | null = null;
-  strike(t: Target, dmg: number, fromX: number, tick = false) { if (t === this.p) this.hurtPlayer(dmg, fromX, tick); else if ("id" in t) this.onStrike?.(t.id, dmg, fromX, tick); }
+  onStrike: ((id: string, dmg: number, fromX: number, tick: boolean, src?: { e?: number | undefined; heavy: boolean }) => void) | null = null;
+  strike(t: Target, dmg: number, fromX: number, tick = false, src?: HitSrc) { if (t === this.p) this.hurtPlayer(dmg, fromX, tick, src); else if ("id" in t) this.onStrike?.(t.id, dmg, fromX, tick, src ? { e: (src.e as Enemy | undefined)?.id, heavy: !!src.heavy || !!src.noParry } : undefined); }
   /** A guest only carries the host's enemies forward between updates. */
   guestEnemies(dt: number) { for (const e of this.enemies) { e.x += e.vx * dt; e.y += e.vy * dt; e.t += dt; e.hurt -= dt; } }
 
@@ -3497,7 +3701,7 @@ export class Game {
         if (h.warn <= 0) { // the warning is over: the Cero lands
           h.fire = 0.3; this.sfx.play("boom"); this.shake = Math.min(12, this.shake + 5);
           this.burst(h.x, h.gy, 18, "#ff3b5c", 240, 0.5); this.burst(h.x, h.gy, 8, "#ffffff", 160, 0.3, 3, 0);
-          if (!this.guest) for (const t of this.everyone()) if (Math.abs(t.x + 6 - h.x) < 22 && t.y < h.gy + 8) this.strike(t, h.dmg, h.x);
+          if (!this.guest) for (const t of this.everyone()) if (Math.abs(t.x + 6 - h.x) < 22 && t.y < h.gy + 8) this.strike(t, h.dmg, h.x, false, { heavy: true }); // a falling Cero: dodge it, a guard will not stop it
         }
       } else h.fire -= dt;
     }
@@ -3538,7 +3742,7 @@ export class Game {
       const tx = e.aim ?? e.x, d = tx - cx, step = (A["dash"] ?? 720) * sm * dt;
       e.face = Math.sign(d) || e.face;
       if (Math.random() < dt * 60) this.parts.push({ x: cx - e.face * 6, y: e.y + 10 + Math.random() * e.h * 0.8, vx: -e.face * 120, vy: 0, life: 0.25, color: Math.random() < 0.5 ? "#a45cff" : "#e2c4ff", s: 2, g: 0 });
-      for (const t of this.everyone()) if (e.cd <= 0 && t.x < e.x + e.w && t.x + t.w > e.x && t.y < e.y + e.h && t.y + t.h > e.y) { this.strike(t, A["dashDmg"] ?? 12, cx); e.cd = 0.4; }
+      for (const t of this.everyone()) if (e.cd <= 0 && t.x < e.x + e.w && t.x + t.w > e.x && t.y < e.y + e.h && t.y + t.h > e.y) { this.strike(t, A["dashDmg"] ?? 12, cx, false, { e }); e.cd = 0.4; }
       if (Math.abs(d) <= step || e.st <= 0) {
         if (Math.abs(d) <= step) e.x = tx - e.w / 2;
         e.n = (e.n ?? 0) - 1;
@@ -3550,7 +3754,7 @@ export class Game {
       const f = Math.min(5, Math.floor((1 - e.st / 0.62) * 6));
       if ((f === 1 || f === 2 || f === 4) && e.n !== f) {
         e.n = f; this.sfx.play("swing");
-        for (const t of this.everyone()) { const tx = t.x + 6 - (e.x + e.w / 2); if (Math.sign(tx || e.face) === e.face && Math.abs(tx) < 46 && Math.abs(t.y + 14 - (e.y + e.h / 2)) < 44) this.strike(t, A["swordDmg"] ?? 20, e.x + e.w / 2); }
+        for (const t of this.everyone()) { const tx = t.x + 6 - (e.x + e.w / 2); if (Math.sign(tx || e.face) === e.face && Math.abs(tx) < 46 && Math.abs(t.y + 14 - (e.y + e.h / 2)) < 44) this.strike(t, A["swordDmg"] ?? 20, e.x + e.w / 2, false, { e }); }
         if (f === 4) this.shoot({ x: e.x + e.w / 2 + e.face * 18, y: e.y + e.h * 0.45, vx: e.face * 60, vy: 0, life: 0.25, dmg: 0, friendly: false, color: "#c08cff", r: 14, tall: 30, shape: "slash" });
       }
       e.x += e.face * 40 * dt;
@@ -3608,7 +3812,7 @@ export class Game {
       if (e.st <= 0) { e.state = 2; e.st = 0.85; e.vx = e.face * (A["chargeSpeed"] ?? 560) * sm; this.sfx.play("swing"); }
     } else if (e.state === 2) { // charging: only now does touching him hurt
       const wall = this.move(e, dt);
-      for (const t of this.everyone()) if (e.cd <= 0 && t.x < e.x + e.w && t.x + t.w > e.x && t.y < e.y + e.h && t.y + t.h > e.y) { this.strike(t, A["chargeDmg"] ?? 25, cx); e.cd = 0.5; }
+      for (const t of this.everyone()) if (e.cd <= 0 && t.x < e.x + e.w && t.x + t.w > e.x && t.y < e.y + e.h && t.y + t.h > e.y) { this.strike(t, A["chargeDmg"] ?? 25, cx, false, { e, heavy: true }); e.cd = 0.5; }
       if (Math.random() < dt * 40) this.parts.push({ x: cx - e.face * 30, y: e.y + e.h - 2, vx: -e.face * 60, vy: -40, life: 0.4, color: "#cfc9b8", s: 3, g: 200 });
       if (wall || e.st <= 0) { if (wall) this.shake = Math.min(12, this.shake + 6); e.state = 0; e.st = wall ? 1.6 : 1.2; e.vx = 0; }
     } else if (e.state === 3) { // a roar, then the sky answers
@@ -3621,7 +3825,7 @@ export class Game {
       e.vx += (Math.sign(dx) * 90 * sm - e.vx) * Math.min(1, dt * 5); this.move(e, dt);
       if (e.st <= 0) {
         const reach = A["swordReach"] ?? 70;
-        for (const t of this.everyone()) { const tx = t.x + 6 - cx; if (Math.sign(tx || e.face) === e.face && Math.abs(tx) < reach + 12 && Math.abs(t.y + 14 - (e.y + e.h / 2)) < 60) this.strike(t, A["swordDmg"] ?? 8, cx); }
+        for (const t of this.everyone()) { const tx = t.x + 6 - cx; if (Math.sign(tx || e.face) === e.face && Math.abs(tx) < reach + 12 && Math.abs(t.y + 14 - (e.y + e.h / 2)) < 60) this.strike(t, A["swordDmg"] ?? 8, cx, false, { e }); }
         this.shoot({ x: cx + e.face * 22, y: e.y + e.h * 0.45, vx: e.face * 90, vy: 0, life: 0.22, dmg: 0, friendly: false, color: "#c08cff", r: 14, tall: 26, shape: "slash" });
         this.sfx.play("swing");
         e.n = (e.n ?? 1) - 1;
@@ -3707,6 +3911,7 @@ export class Game {
       tablets: this.tablets, chests: JSON.parse(JSON.stringify(this.chests)) as Record<string, Chest>, rpg: JSON.parse(JSON.stringify(this.rpg)) as Rpg, char: this.char,
       stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(), pwalls: JSON.parse(JSON.stringify(this.pwalls)) as typeof this.pwalls, explored: this.exploredSave(),
       hammer: this.hammerCell ? [this.hammerCell.id, this.hammerCell.n] : null,
+      prog: JSON.parse(JSON.stringify(this.prog)) as unknown,
     };
   }
   load(s: SaveData) {
@@ -3732,7 +3937,9 @@ export class Game {
   }
 
   /** The part of a save that belongs to one player: in a shared world each player keeps their own. */
-  loadPlayer(s: Pick<SaveData, "hp" | "rei" | "maxHp" | "inv" | "hotbar" | "unlocked" | "story" | "rpg" | "known" | "stam" | "arrow" | "pack" | "hammer">) {
+  loadPlayer(s: Pick<SaveData, "hp" | "rei" | "maxHp" | "inv" | "hotbar" | "unlocked" | "story" | "rpg" | "known" | "stam" | "arrow" | "pack" | "hammer" | "prog">) {
+    this.prog = progFrom(s.prog);
+    { const own = MOVE_OF[this.char.pick]; if (this.unlocked.has("shunpo") && !this.prog.move[own]) this.prog.move[own] = 15; } // the old training counts as the first mastery level
     this.hammerCell = s.hammer && ITEMS.includes(s.hammer[0] as Item) && WALL_OF[s.hammer[0] as Item] && s.hammer[1] > 0 ? { id: s.hammer[0], n: Math.min(100, Math.floor(s.hammer[1])) } : null;
     const empty = newRpg();
     this.rpg = s.rpg ? { ...empty, ...s.rpg, attrs: { ...empty.attrs, ...s.rpg.attrs } } : empty;
@@ -3982,7 +4189,7 @@ export class Game {
     for (const gh of this.ghosts) {
       const b = bodyRects(this.look, 0, {}, { mode: "dash", phase: 0, t: 0 });
       c.save(); c.translate(Math.round(gh.x) + 6, Math.round(gh.y)); c.scale(gh.face, 1);
-      c.globalAlpha = Math.min(0.6, gh.life * 2); c.fillStyle = ELEMENT_COLOR[this.z.element];
+      c.globalAlpha = Math.min(0.6, gh.life * 2); c.fillStyle = gh.color ?? ELEMENT_COLOR[this.z.element];
       for (const q of [...b.legs, ...b.upper]) c.fillRect(q[0], q[1], q[2], q[3]);
       c.restore(); c.globalAlpha = 1;
     }
@@ -3991,8 +4198,8 @@ export class Game {
       if (!o || o.realm !== this.realm) continue;
       const b = bodyRects(o.look, 0, {}, { mode: "dash", phase: 0, t: 0 });
       c.save(); c.translate(Math.round(gh.x) + 6, Math.round(gh.y)); c.scale(gh.face < 0 ? -1 : 1, 1);
-      c.globalAlpha = Math.min(0.5, gh.life * 2); c.fillStyle = "#cfe8ff";
-      for (const q of b.upper) c.fillRect(q[0], q[1], q[2], q[3]);
+      c.globalAlpha = Math.min(0.5, gh.life * 2); c.fillStyle = gh.color ?? "#cfe8ff";
+      for (const q of gh.color ? [...b.legs, ...b.upper] : b.upper) c.fillRect(q[0], q[1], q[2], q[3]);
       c.restore(); c.globalAlpha = 1;
     }
     for (const o of this.others.values()) if (o.realm === this.realm) this.drawRemote(o, now);
@@ -4134,6 +4341,7 @@ export class Game {
         c.globalAlpha = 1;
       }
       if (e.hp < e.max && !isBoss(e)) { c.fillStyle = "#000"; c.fillRect(e.x - 1, e.y - 8, e.w + 2, 4); c.fillStyle = "#e0253f"; c.fillRect(e.x, e.y - 7, e.w * Math.max(0, e.hp / e.max), 2); }
+      this.drawGuardState(e, now);
     }
     c.font = "bold 9px 'Pixelify Sans', monospace"; c.textAlign = "center"; c.lineWidth = 2; c.strokeStyle = "#000";
     for (const t of this.texts) { c.globalAlpha = Math.min(1, t.life * 3); c.strokeText(t.text, t.x, t.y); c.fillStyle = t.color; c.fillText(t.text, t.x, t.y); }
@@ -5138,6 +5346,9 @@ export class Game {
       pickups: this.pickups.map((q) => ({ item: q.item, n: q.n })),
       level: this.rpg.level, xp: this.rpg.xp, xpNeed: xpNeed(this.rpg.level), points: this.rpg.points, attrs: { ...this.rpg.attrs }, skills: [...this.rpg.skills], skillPoints: Math.max(0, skillPointsAt(this.rpg.level) - this.rpg.skills.length),
       mastery: { ...this.rpg.mastery }, stam: this.p.stam, maxStam: this.st.stamina, char: this.char, revealed: known,
+      move: (() => { const st = this.moveStyle(), lvl = this.moveLevelOf(st), ms = moveStats(st, lvl), chainLeft = this.moveChain.t > 0 ? ms.chains - this.moveChain.n : ms.chains;
+        return { style: st, name: MOVE_NAME[st], lvl, xp: this.prog.move[st] ?? 0, next: MOVE_XP[lvl + 1] ?? 0, left: (this.cds["move"] ?? 0) > 0.15 ? 0 : Math.max(0, chainLeft), chains: ms.chains, cd: Math.max(0, this.cds["move"] ?? 0), perk: MOVE_PERKS[st][lvl] ?? "", nextPerk: MOVE_PERKS[st][lvl + 1] ?? "" }; })(),
+      counter: this.counterT > 0,
       powers: this.char.races.flatMap((r) => { const pw = this.power(r); return pw ? [{ race: r, name: known ? pw.name : "???", wielder: known ? pw.wielder : "???", technique: known ? pw.technique : "???", element: pw.element, second: this.unlocked.has("schrift") || r !== "quincy" ? pw.second ?? "" : "" }] : []; }),
       forms: FORMS.filter((f) => this.char.races.includes(f.race)).map((f) => ({ id: f.id, race: f.race, name: f.name, level: f.level, unlocked: this.unlocked.has(f.id), blurb: f.blurb })),
       form: this.bankai ? formById(this.formId)?.name ?? "Bankai" : "", aiming: this.p.aim, charge: this.p.charge, arrow: this.arrow, arrows: this.arrowsKnown(),

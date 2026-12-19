@@ -455,7 +455,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
       if (k === "x") g.useAbility("byakurai");
       if (k === "z") g.useAbility("shakkaho");
       if (k === "c") g.useAbility("rikujo");
-      if (k === "shift") g.useAbility("shunpo");
+      if (k === "shift") g.raceMove(); // Shunpo, Sonido or Hirenkyaku: the race of the weapon in hand
       if (k === "h") g.useAbility("kaido");
       if (k === "r") g.transform();
       if (k === "control" && !e.repeat) g.dodge();
@@ -555,6 +555,12 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
             <div>Reiatsu {Math.floor(snap.rei)}/{snap.maxRei}</div>
             <div className="h-3 w-full rounded-sm bg-black/60"><div className="h-full rounded-sm" style={{ width: `${(snap.rei / snap.maxRei) * 100}%`, background: col }} /></div>
             <div className="h-1.5 w-full rounded-sm bg-black/60" title={`Stamina ${Math.floor(snap.stam)}/${snap.maxStam}`} data-testid="stamina"><div className="h-full rounded-sm bg-[#f0c04a]" style={{ width: `${(snap.stam / Math.max(1, snap.maxStam)) * 100}%` }} /></div>
+            <div className="flex items-center justify-end gap-1.5 text-xs" data-testid="move-chip" title={`${snap.move.name} mastery ${snap.move.lvl}: ${snap.move.perk}${snap.move.nextPerk ? `\nNext: ${snap.move.nextPerk}` : ""}`}>
+              {snap.counter && <span className="animate-pulse rounded-sm bg-[#9fe8ff]/20 px-1 font-bold text-[#9fe8ff]" data-testid="counter-ready">COUNTER</span>}
+              <span className="text-white/60">[Shift]</span><span>{snap.move.name}</span>
+              <span className="flex gap-0.5">{Array.from({ length: snap.move.chains }, (_, i) => <i key={i} className={`inline-block h-2 w-2 rounded-full ${i < snap.move.left ? "bg-[#9fe8ff]" : "bg-white/15"}`} />)}</span>
+              <span className="rounded-sm bg-black/50 px-1 text-[10px] text-white/70">M{snap.move.lvl}{snap.move.next ? ` ${snap.move.xp}/${snap.move.next}` : ""}</span>
+            </div>
             <button type="button" onClick={() => setCharOpen((o) => !o)} className="block w-full text-right" data-testid="level">
               <span>Level {snap.level}</span>{snap.points > 0 && <span className="ml-2 rounded-sm bg-primary px-1.5 text-xs text-primary-foreground">+{snap.points} points · K</span>}
               <span className="mt-0.5 block h-1.5 w-full rounded-sm bg-black/60"><span className="block h-full rounded-sm bg-[#9fe8ff]" style={{ width: `${snap.xpNeed ? (snap.xp / snap.xpNeed) * 100 : 100}%` }} /></span>

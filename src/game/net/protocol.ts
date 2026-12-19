@@ -39,6 +39,8 @@ export const FoeSchema = z.object({
   id: int.min(1), kind: z.enum(KINDS), x: big, y: big, vx: big, vy: big, w: num(1, 600), h: num(1, 600), hp: num(-1e6, 1e6), max: num(1, 1e6),
   face: num(-1, 1), state: big, st: big, t: big, hurt: big, aggro: z.boolean(), bind: big, slow: big,
   boss: z.enum(BOSS_IDS).optional(), ph: big.optional(), aim: big.optional(), n: big.optional(), tick: big.optional(),
+  /** Posture left (0..1), broken now, armour: 0 none, 1 plated, 2 broken open. */
+  po: num(0, 1).optional(), bk: z.boolean().optional(), ar: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
 });
 export type Foe = z.infer<typeof FoeSchema>;
 export const ShotSchema = z.object({
@@ -57,6 +59,8 @@ export const FxSchema = z.discriminatedUnion("k", [
   z.object({ k: z.literal("c"), x: z.number().int().min(-2_000_000).max(2_000_000), y: z.number().int().min(0).max(WH), dir: num(-1, 1) }),
   z.object({ k: z.literal("p"), m: z.enum(["attack", "ranged", "dash", "hurt", "block"]), d: num(0, 3) }),
   z.object({ k: z.literal("v"), x: big2, y: big2, t: z.string().max(120), s: z.enum(["girl", "fischer1", "fischer2", "kyoru", "menos"]) }),
+  /** A race movement burst (Shunpo, Sonido, Hirenkyaku): where from, where to, the trail's colour. */
+  z.object({ k: z.literal("m"), s: z.enum(["shunpo", "sonido", "hirenkyaku"]), x: big2, y: big2, x2: big2, y2: big2, c: fxColor }),
 ]);
 export const HazSchema = z.object({ x: big, gy: big, warn: num(-10, 30), fire: num(-10, 30), dmg: num(0, 1e4) });
 
@@ -113,9 +117,13 @@ export const ByeSchema = z.object({ k: z.literal("bye"), v: z.literal(PROTOCOL),
 /** A guest hit one of the host's monsters. The host checks it is near, not too strong and not too often. */
 export const HitSchema = z.object({ k: z.literal("hit"), v: z.literal(PROTOCOL), from: id, id: int.min(1), dmg: num(0, 1e5), kx: big, el: z.boolean(), crit: z.boolean(),
   /** This guest's hit number: a hit that arrives twice is counted once. */
-  n: int.min(1) });
-/** The host's monster hurt a guest. */
-export const HurtSchema = z.object({ k: z.literal("hurt"), v: z.literal(PROTOCOL), from: id, to: id, dmg: num(0, 1e4), fx: big, tick: z.boolean() });
+  n: int.min(1),
+  /** Posture this blow breaks (a parry sends only this, with no damage), and whether it is a heavy blow (finisher, counter). */
+  po: num(0, 1e4).optional(), hv: z.boolean().optional(),
+  /** A perfect parry of this monster's blow: the host staggers it. */
+  pr: z.boolean().optional() });
+/** The host's monster hurt a guest. `e`: which monster (a parry staggers it); `hv`: too heavy to parry. */
+export const HurtSchema = z.object({ k: z.literal("hurt"), v: z.literal(PROTOCOL), from: id, to: id, dmg: num(0, 1e4), fx: big, tick: z.boolean(), e: int.min(1).optional(), hv: z.boolean().optional() });
 /** A monster fell: everyone who hit it gets their own reward, once. */
 export const KillSchema = z.object({
   k: z.literal("kill"), v: z.literal(PROTOCOL), from: id, id: int.min(1), kind: z.enum(KINDS), max: num(1, 1e6), x: big, y: big, w: num(1, 600), h: num(1, 600),

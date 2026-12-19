@@ -155,7 +155,7 @@ export class MpSession {
     g.onSet = on ? (x, y, t) => this.recordTile(g.realm, x, y, t) : null;
     g.onWall = on ? (realm, x, y, w) => this.recordTile(realm, x, y, WALL_CODE + w) : null;
     // the host's monsters hurt guests, and their deaths reward everyone who fought them
-    g.onStrike = on ? (to, dmg, fx, tick) => this.send({ k: "hurt", v: PROTOCOL, from: this.sid, to, dmg: Math.max(0, Math.min(1e4, dmg)), fx, tick }) : null;
+    g.onStrike = on ? (to, dmg, fx, tick, src) => this.send({ k: "hurt", v: PROTOCOL, from: this.sid, to, dmg: Math.max(0, Math.min(1e4, dmg)), fx, tick, ...(src?.e ? { e: src.e } : {}), ...(src?.heavy ? { hv: true } : {}) }) : null;
     g.onDeath = on ? (e) => this.onDeath(e) : null;
     g.bossShare = on ? (e) => this.bossSplit(e).host : null;
     g.onChest = on ? (key, c) => this.send({ k: "chest", v: PROTOCOL, from: this.sid, key, chest: cleanChest(c) }) : null;
@@ -333,7 +333,7 @@ export class MpSession {
       case "pong": if (m.to === this.sid) { const rtt = this.now() - m.t; if (rtt >= 0 && rtt < 60000) this.ping = this.ping ? this.ping * 0.7 + rtt * 0.3 : rtt; } return;
       case "bye": return this.onBye(m);
       case "hit": return this.onHitMsg(m);
-      case "hurt": if (!this.leading && m.to === this.sid && this.fromHost(m.from) && this.sharing) this.g.hurtPlayer(m.dmg, m.fx, m.tick); return;
+      case "hurt": if (!this.leading && m.to === this.sid && this.fromHost(m.from) && this.sharing) { const e = m.e ? this.g.enemies.find((q) => q.id === m.e) : undefined; this.g.hurtPlayer(m.dmg, m.fx, m.tick, { ...(e ? { e } : {}), heavy: !!m.hv }); } return;
       case "kill": return this.onKill(m);
       case "req": return this.onReq(m);
       case "ack": { if (m.to !== this.sid || !this.fromHost(m.from)) return; const a = this.asks.get(m.rid); if (a) { this.asks.delete(m.rid); a.done(m); } return; }
@@ -458,6 +458,8 @@ export class MpSession {
         id: e.id, kind: e.kind, x: e.x, y: e.y, vx: e.vx, vy: e.vy, w: e.w, h: e.h, hp: e.hp, max: e.max, face: Math.max(-1, Math.min(1, e.face)), state: e.state, st: e.st, t: e.t,
         hurt: e.hurt, aggro: e.aggro, bind: e.bind, slow: e.slow, ...(e.boss ? { boss: e.boss } : {}), ...(e.ph !== undefined ? { ph: e.ph } : {}), ...(e.aim !== undefined ? { aim: e.aim } : {}),
         ...(e.n !== undefined ? { n: e.n } : {}), ...(e.tick !== undefined ? { tick: e.tick } : {}),
+        ...(e.postMax ? { po: Math.max(0, Math.min(1, Math.round(((e.post ?? 0) / e.postMax) * 100) / 100)) } : {}), ...((e.brk ?? 0) > 0 ? { bk: true } : {}),
+        ...((e.armMax ?? 0) > 0 ? { ar: (e.armOpen ?? 0) > 0 ? 2 as const : (e.arm ?? 0) > 0 ? 1 as const : 0 as const } : {}),
       };
     });
     const shots = g.projs.filter((p) => !p.friendly).slice(0, 160).map((p) => ({
@@ -493,9 +495,10 @@ export class MpSession {
     if (seen.has(m.n)) return; // the same hit, delivered twice: counted once
     seen.add(m.n); if (seen.size > 2000) seen.delete(seen.values().next().value as number);
     if (!this.allow(m.from, "hits", HITS_PER_S)) return;
-    g.recordBossDmg(e, m.from, m.dmg, m.crit);
-    e.hp -= m.dmg; e.hurt = 0.15; e.aggro = true; e.lost = 6;
-    g.text(e.x + e.w / 2, e.y - 4, String(Math.round(m.dmg)), m.crit ? "#ffd23c" : "#9fe8ff");
+    const dmg = g.foeHit(e, m.dmg, { po: m.po, heavy: m.hv, parry: m.pr }); // armour, posture and breaks are the host's to judge
+    g.recordBossDmg(e, m.from, dmg, m.crit);
+    e.hp -= dmg; e.hurt = Math.max(e.hurt, dmg > 0 ? 0.15 : 0); e.aggro = true; e.lost = 6;
+    if (dmg > 0) g.text(e.x + e.w / 2, e.y - 4, String(Math.round(dmg)), m.crit ? "#ffd23c" : "#9fe8ff");
     let who = this.hitters.get(m.id);
     if (!who) { who = new Set(); this.hitters.set(m.id, who); }
     who.add(m.from);
@@ -589,7 +592,7 @@ export class MpSession {
     g.enemies = []; g.projs = g.projs.filter((p) => p.friendly); g.hazards = []; g.asked.clear();
     g.guest = should; // no monsters of its own: it sees the host's
     g.net = should ? this.hooks() : null;
-    g.onHit = should ? (e, dmg, kx, el, crit) => { if (e.id) this.send({ k: "hit", v: PROTOCOL, from: this.sid, id: e.id, dmg: Math.max(0, Math.min(1e5, dmg)), kx, el, crit, n: ++this.hitNo }); } : null;
+    g.onHit = should ? (e, dmg, kx, el, crit, extra) => { if (e.id) this.send({ k: "hit", v: PROTOCOL, from: this.sid, id: e.id, dmg: Math.max(0, Math.min(1e5, dmg)), kx, el, crit, n: ++this.hitNo, ...(extra?.po ? { po: Math.min(1e4, extra.po) } : {}), ...(extra?.heavy ? { hv: true } : {}), ...(extra?.parry ? { pr: true } : {}) }); } : null;
     if (!should && g.dialog?.kind === "chest") g.closeDialog();
   }
 
@@ -599,7 +602,10 @@ export class MpSession {
     g.enemies = (m.foes ?? []).map((f) => {
       const e = have.get(f.id) ?? ({ ground: false, cd: 0, dot: 0, lost: 6, look: 0, wdir: 1, wt: 0 } as unknown as Enemy);
       const hurt = Math.max(e.hurt ?? 0, f.hurt); // a hit this guest just made keeps its flash
-      Object.assign(e, f, { hurt });
+      const { po, bk, ar, ...rest } = f;
+      Object.assign(e, rest, { hurt });
+      if (po !== undefined) { e.postMax = 1; e.post = po; } // posture, breaks and armour as the host sees them
+      e.brk = bk ? 1 : 0; e.armMax = ar ? 1 : 0; e.arm = ar === 1 ? 1 : 0; e.armOpen = ar === 2 ? 1 : 0;
       return e;
     });
     const shots: Proj[] = (m.shots ?? []).map((s) => ({ ...s, dmg: 0, friendly: false, pierce: true, hit: new Set(), explode: 0, home: false, elemental: false, bomb: false } as Proj));

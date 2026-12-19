@@ -841,6 +841,54 @@ describe("shared animations: everyone sees what everyone does", () => {
   });
 });
 
+describe("posture, parries and race movement are shared", () => {
+  const foe = (w: ReturnType<typeof world>, near: Game, kind: Parameters<Game["mkEnemy"]>[0] = "hollow") => w.host.g.mkEnemy(kind, near.p.x + 40, near.p.y - 4);
+  it("the host judges posture and armour from a guest's blows; everyone sees the break", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const e = foe(w, w.host.g, "brute");
+    e.hp = e.max = 5000; e.state = 0;
+    w.run(300);
+    const mine = bea.g.enemies.find((q) => q.id === e.id)!;
+    bea.g.hurtEnemy(mine, 100, 1, false, false, { po: 0 });
+    w.run(200);
+    expect(e.hp).toBeCloseTo(5000 - 60); // armour soaked part of it, on the host
+    for (let i = 0; i < 3; i++) bea.g.hurtEnemy(mine, 1, 1, false, false, { po: 0, heavy: true });
+    bea.g.hurtEnemy(mine, 0, 1, false, false, { po: 1e4 });
+    w.run(300);
+    expect(e.armOpen!).toBeGreaterThan(0);
+    expect(e.brk!).toBeGreaterThan(0);
+    const seen = bea.g.enemies.find((q) => q.id === e.id)!;
+    expect(seen.brk).toBe(1); expect(seen.armOpen).toBe(1); // the guest draws the break and the open armour
+  });
+  it("a guest's perfect parry staggers the host's monster", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const e = foe(w, w.host.g);
+    e.hp = e.max = 5000;
+    w.run(300);
+    w.host.g.initFoe(e);
+    const before = e.post!;
+    const mine = bea.g.enemies.find((q) => q.id === e.id)!;
+    bea.g.p.inv = 0; bea.g.parry({ e: mine });
+    w.run(300);
+    expect(e.post!).toBeLessThan(before);
+    expect(bea.g.counterT).toBeGreaterThan(0);
+  });
+  it("other players see a Sonido or Shunpo trail", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const g = w.host.g; g.paused = false; g.p.rei = 999; g.dialog = null;
+    g.cds["move"] = 0; g.prog.move[g.moveStyle()] = 15; // mastery 1: works in the air too
+    expect(g.raceMove()).toBe(true);
+    w.run(300);
+    expect(bea.g.remoteGhosts.some((gh) => !!gh.color)).toBe(true);
+  });
+});
+
 describe("the Quincy bow is seen by everyone", () => {
   it("a guest sees the host drawing a bow, how far, and where it points", () => {
     const w = world();

@@ -366,12 +366,13 @@ describe("characters and zanpakuto", () => {
   });
   it("a guard facing the blow takes most of it; the player falls, then reforms", () => {
     const g = new Game(fakeCanvas(), z, 77);
-    g.sel = 0; g.mouse.right = true; g.update(1 / 60);
+    g.sel = 0; g.mouse.right = true; for (let i = 0; i < 20; i++) g.update(1 / 60); // held a moment: a block, not a parry
     expect(g.p.block).toBe(true);
     const hp = g.p.hp; g.p.inv = 0;
     g.hurtPlayer(40, g.p.x + 6 + g.p.face * 30);
+    expect(hp - g.p.hp).toBeGreaterThan(0);
     expect(hp - g.p.hp).toBeLessThanOrEqual(12);
-    g.mouse.right = false; g.p.inv = 0;
+    g.mouse.right = false; g.update(1 / 60); g.p.inv = 0;
     g.hurtPlayer(1e6, g.p.x + 50);
     expect(g.deadT).toBeGreaterThan(0);
     for (let i = 0; i < 80; i++) g.update(1 / 60);
