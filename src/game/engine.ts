@@ -2,7 +2,7 @@ import { ELEMENT_COLOR, type Element, type Zanpakuto } from "./zanpakuto";
 import { ARM_STEPS, POSE_FRAMES, bodyRects, defaultLook, spritePix, type BodyOpts, type Look, type Pose, type Sprite } from "./look";
 import { bankaiEffect, bladePix, bladeStyle, type Stage } from "./blades";
 import { iconRects } from "./icons";
-import { Ambience, type Scene } from "./audio";
+import { Ambience, type Env, type Scene, type Spot } from "./audio";
 import { FORMS, RACES, RACE_NAME, REVEAL_LEVEL, formById, type FormId, kindName, legacyCharacter, powerById, traitOf, type Character, type FormDef, type Power, type Race } from "./races";
 import { ARROWS, MAX_LEVEL, skillPointsAt, gainXp, masteryLevel, newRpg, respec, skillBlock, skillById, spend, statsOf, weaponOf, xpNeed, WEAPONS, type Attr, type Rpg, type Stats, type WType, type Weapon } from "./rpg";
 import { Bag, HOTBAR, PACK, cellsFrom, clickCell, quickMove, type Cell } from "./bag";
@@ -13,7 +13,7 @@ import { MOVE_XP, AIR_HITS, ARMOUR_OPEN, ARMOUR_OPEN_MULT, ARMOUR_SOAK, BOSS_POS
 import { ABIL_NAME, ABIL_PERKS, ABIL_XP, COMBOS, DEFAULT_SLOTS, MASTERED, MAX_LOADOUTS, SLOTTABLE, SLOT_KEYS, SLOT_LEVEL, SLOT_SHORT, abilCd, abilDmg, abilLevel, type MasteredId, type SlotAbility } from "./abilities";
 import { CHAL_NAME, CHAL_DESC, CHALLENGES, TRAILS, chalAtk, chalHp, chalRewards, chalTitles, difficulty, has as chalHas, REMATCH, maskOf, modsOf, type ChalId } from "./challenges";
 import { COLLECTIONS, INSCRIPTION_CAT } from "./knowledge";
-import { BLOCK, BLOCKS, BLOCK_COLOR, BLOCK_DESC, BLOCK_ITEM_KEYS, BLOCK_NAME, DECO, TURFS, WATER, WINDOW, STREETLAMP, MOSS_GRASS as MOSS_GRASS_T, blockPixels, turfPixels, type Grid } from "./blocks";
+import { BLOCK, BLOCKS, BLOCK_COLOR, BLOCK_DESC, BLOCK_ITEM_KEYS, BLOCK_NAME, DECO, TURFS, WATER, WINDOW, STREETLAMP, MOSS_GRASS as MOSS_GRASS_T, BAMBOO as BAMBOO_T, ASPHALT as ASPHALT_T, PAVING as PAVING_T, blockPixels, turfPixels, type Grid } from "./blocks";
 import { BREACH, INSCRIPTIONS, MODS, ROOM_NAME, breachesIn, chestLoot, layoutBreach, type Breach, type BreachInfo, type ModId, type Room } from "./dungeons";
 import { newProg, progFrom, type Prog } from "./progress";
 import { HAZARD_NAME, STEP, TRIALS, hashOf, linesFor, personaOf, spiritLook, spiritTitle, themeFor, voiceOf, type Moment, type Theme, type TrialDef } from "./trials";
@@ -2293,7 +2293,7 @@ export class Game {
     if (dep > 14 && Math.random() < dt * 6) this.parts.push({ x: p.x + (Math.random() - 0.5) * 500, y: p.y + (Math.random() - 0.5) * 320, vx: 0, vy: -8 - Math.random() * 10, life: 3, color: "rgba(140,220,255,0.5)", s: 1.5, g: 0 });
     this.storyT -= dt;
     if (this.storyT <= 0) { this.storyT = 0.4; this.discover(); }
-    this.amb.tick(this.sfx.ac, this.scene(), this.sfx.muted, dt);
+    this.amb.tick(this.sfx.ac, this.scene(), this.sfx.muted, dt, this.soundEnv(dt));
   }
   jumpHeld = false;
   prevRight = false;
@@ -3588,9 +3588,17 @@ export class Game {
     if (this.dialog?.kind === "talk" && this.dialog.id === "girl") return "girl";
     const ptx = Math.floor(this.p.x / TS), depth = Math.floor(this.p.y / TS) - (this.topAt(ptx) ?? 0);
     if (this.realm === "hueco") return depth > 12 ? "huecocave" : "hueco";
-    if (depth > 12) return "cave";
+    if (depth > 12) return depth > 80 ? "deepcave" : "cave";
     if (this.realm === "soul") return "soul";
     if (depth < -14) return "sky";
+    const lb = this.lbiome(ptx), night = this.isNight();
+    if (lb) {
+      if (lb === "town") return night ? "townnight" : "town";
+      if (lb === "forest" || lb === "plains" || lb === "river") return night ? "night" : lb === "forest" ? "forest" : lb;
+      if (lb === "snow") return "snow";
+      if (lb === "desert") return "dunes";
+      return lb;
+    }
     const b = this.biome(ptx);
     return b === "snow" ? "snow" : b === "desert" ? "dunes" : this.isNight() ? "night" : "forest";
   }
@@ -6354,6 +6362,37 @@ export class Game {
   /** The player was in water last frame (for the splash). */ inWater = false;
   /** How hard the wind blows now, in pixels of sway (the weather can raise it). */
   windNow() { return 0.6 + Math.abs(this.wind) * 1.2; }
+  // ---------- the sound of the place (audio.ts) ----------
+  private envT = 0; private envWater = 0; private stepT = 0;
+  /** What the ambience needs to hear: weather, how deep, water nearby; and the sounds of things near the player. */
+  soundEnv(dt: number): Env {
+    const p = this.p, ptx = Math.floor((p.x + 6) / TS), pty = Math.floor((p.y + 14) / TS), depth = pty - (this.topAt(ptx) ?? 0), ac = this.sfx.ac;
+    this.envT -= dt;
+    if (this.envT <= 0 && !this.pocket) { // look around every so often: water to hear, things that make a sound
+      this.envT = 0.5;
+      let water = 0, best: { kind: Spot; d: number; dx: number } | null = null;
+      const near = (kind: Spot, x: number, y: number) => { const dx = x - ptx, d = Math.hypot(dx, y - pty); if (!best || d < best.d) best = { kind, d, dx }; };
+      for (let y = pty - 10; y <= pty + 10; y += 2) for (let x = ptx - 16; x <= ptx + 16; x += 2) {
+        const t = this.get(x, y);
+        if (t === WATER) { water++; if (this.get(x, y + 1) === WATER && this.get(x + 1, y) === AIR) near("waterfall", x, y); else if (this.get(x, y - 1) === AIR) near("stream", x, y); }
+        else if (t === SHRINE) near("bell", x, y);
+        else if (t === CAMPFIRE) near("fire", x, y);
+        else if (t === BAMBOO_T && Math.abs(this.wind) > 0.5) near("creak", x, y);
+        else if (t === STREETLAMP && this.isNight()) near("hum", x, y);
+      }
+      this.envWater = Math.min(1, water / 30);
+      const b = best as { kind: Spot; d: number; dx: number } | null;
+      if (b && ac) this.amb.spot(ac, b.kind, b.dx / 16, Math.max(0, 1 - b.d / 18), depth > 12);
+    }
+    // footsteps: the ground decides the sound; caves give them an echo
+    if (this.p.ground && Math.abs(p.vx) > 40 && (this.stepT -= dt * Math.abs(p.vx) / 190) <= 0 && ac && !this.sfx.muted) {
+      this.stepT = 0.38;
+      const under = this.get(ptx, Math.floor((p.y + 30) / TS)), wet = this.get(ptx, pty) === WATER;
+      const kind: Spot = wet ? "step_water" : under === ASPHALT_T || under === PAVING_T ? "step_road" : under === SAND || under === SNOW ? "step_sand" : TOOL_CLASS[under] === "axe" ? "step_wood" : TOOL_CLASS[under] === "shovel" || TURFS.has(under) ? "step_soft" : "step_stone";
+      this.amb.spot(ac, kind, 0, 0.8, depth > 12);
+    }
+    return { rain: this.weather.rain + this.weather.storm * 0.4, wind: this.weather.wind, depth, water: this.envWater, waves: this.lbiome(ptx) === "coast", duck: !!this.dialog || this.speech.length > 0 };
+  }
   // ---------- weather (weather.ts) ----------
   weather: WeatherNow = weatherAt(0, "living", 1, 0.3);
   /** The climate here: a pocket has none (clear), the Living World's biomes have their own. */
