@@ -9,6 +9,7 @@ import { Bag, HOTBAR, PACK, cellsFrom, clickCell, quickMove, type Cell } from ".
 import { hollowFrame, FRAMES as HOLLOW_FRAMES, type HollowAnim, type HollowLook } from "./hollows";
 import { BOSS_FRAMES, bossFrame, type BossAnim, type BossLook } from "./bosses";
 import { LinePicker, speak, type VoiceStyle } from "./voice";
+import { MASK_PANELS, art, drawSheet, maskPanel, preloadSheets, sheetFrame, sheetScale, type SheetName } from "./sheets";
 import { CW, chunkIndex, makeChunk, outerBiome, type Chunk } from "./chunks";
 import { TREE, bareKind, paintCrown, paintTrunk, type Pix, type TreeKind } from "./trees";
 import { makeTablets, type Tablet, type TabletSlot } from "./tablets";
@@ -846,6 +847,7 @@ export class Game {
     this.stamp("living", !this.legacy);
     this.orig = this.tiles.slice();
     this.endless = true;
+    if (typeof document !== "undefined") preloadSheets(); // the bosses' frames from the owner's sheets
     const sr = rng(seed + 7);
     for (let i = 0; i < 110; i++) this.stars.push([sr(), sr() * 0.7, sr() < 0.15 ? 2 : 1, sr() * 6]);
     this.look = look ?? defaultLook(z.wielder);
@@ -2320,7 +2322,13 @@ export class Game {
     const cineK = this.cine ? clamp01(1 - this.cine.t / this.cine.dur) : 1;
     if (e.kind === "fischer" && e.state === 9) { this.drawGirlChange(bx, by, f, this.cine?.kind === "girl" ? cineK : 1, now); return; }
     const [look, anim, fr] = this.namedAnim(e, now), im = this.bossImg(look, anim, fr);
-    const put = (x: number, alpha: number, filter = "none") => { c.save(); c.globalAlpha = alpha; c.filter = filter; c.translate(x, by); c.scale(f, 1); c.drawImage(im.cv, -im.p.ox, -im.p.oy); c.restore(); };
+    const sh = this.sheetFor(e, look, anim, fr, now);
+    const put = (x: number, alpha: number, filter = "none") => {
+      c.save(); c.globalAlpha = alpha;
+      if (sh) { c.filter = filter !== "none" ? filter : sh.flash ? "brightness(2.4) saturate(0.4)" : "none"; drawSheet(c, sh.fr, x, by, f, sheetScale(sh.name)); } // the owner's own frames
+      else { c.filter = filter; c.translate(x, by); c.scale(f, 1); c.drawImage(im.cv, -im.p.ox, -im.p.oy); }
+      c.restore();
+    };
     if (look === "kyoru" && e.state === 1) for (let i = 3; i >= 1; i--) put(bx - f * i * 11, 0.42 / i, "sepia(1) hue-rotate(220deg) saturate(5) brightness(0.8)"); // violet afterimages
     let alpha = 1;
     if (look === "kyoru" && e.state === 9) { // stepping out of a violet seam in the air
@@ -2336,10 +2344,56 @@ export class Game {
       const k = (cineK - 0.7) / 0.3;
       c.save(); c.globalCompositeOperation = "lighter"; c.fillStyle = `rgba(190,130,255,${(0.7 * k).toFixed(3)})`;
       c.beginPath(); c.ellipse(bx, by - 30, 30 + k * 40, 40 + k * 30, 0, 0, Math.PI * 2); c.fill(); c.restore();
-      const im2 = this.bossImg("fischer2", "idle", 0);
-      c.save(); c.globalAlpha = k; c.translate(bx, by); c.scale(f, 1); c.drawImage(im2.cv, -im2.p.ox, -im2.p.oy); c.restore();
+      const im2 = this.bossImg("fischer2", "idle", 0), s2 = sheetFrame("fischer2", "idle", 0);
+      if (s2) { c.save(); c.globalAlpha = k; drawSheet(c, s2, bx, by, f, sheetScale("fischer2")); c.restore(); }
+      else { c.save(); c.globalAlpha = k; c.translate(bx, by); c.scale(f, 1); c.drawImage(im2.cv, -im2.p.ox, -im2.p.oy); c.restore(); }
       if (k > 0.6) { c.save(); c.globalAlpha = (k - 0.6) / 0.4; c.strokeStyle = "#e2c4ff"; c.lineWidth = 2; c.beginPath(); c.moveTo(bx + f * 6, by - 24); c.lineTo(bx + f * 34, by - 52); c.stroke(); c.restore(); } // the sword appearing
     }
+  }
+  /** The painted pictures from the owner's Grand Fischer sheet, shown during his two cinematics: the lost girl giving
+   *  way to the Hollow; then the six panels of the mask coming off, one after another, and the awakened form. */
+  private drawCineArt(W: number, H: number, k: number) {
+    const cine = this.cine, c = this.ctx;
+    if (!cine || (cine.kind !== "girl" && cine.kind !== "mask")) return;
+    const card = (img: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, alpha: number) => {
+      if (alpha <= 0) return;
+      const maxH = H * 0.5, maxW = W * 0.42, sc = Math.min(maxH / sh, maxW / sw), w = sw * sc, h = sh * sc, x = W / 2 - w / 2, y = H * 0.14;
+      c.save(); c.globalAlpha = alpha;
+      c.fillStyle = "#0a0612"; c.fillRect(x - 6, y - 6, w + 12, h + 12);
+      c.strokeStyle = "#a45cff"; c.lineWidth = 2; c.strokeRect(x - 5, y - 5, w + 10, h + 10);
+      c.imageSmoothingEnabled = false; c.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+      c.restore();
+    };
+    const fadeOut = Math.min(1, cine.t * 2.5);
+    if (cine.kind === "girl") {
+      const g = art("art_girl"), h = art("art_hollow");
+      if (g) card(g, 0, 0, g.naturalWidth, g.naturalHeight, Math.min(1, k * 4) * clamp01(1 - (k - 0.4) / 0.15) * fadeOut);
+      if (h) card(h, 0, 0, h.naturalWidth, h.naturalHeight, clamp01((k - 0.5) / 0.12) * fadeOut);
+      return;
+    }
+    const span = 0.8 / MASK_PANELS, i = Math.min(MASK_PANELS - 1, Math.floor(k / span)), within = (k - i * span) / span;
+    if (k < 0.8) {
+      const prev = i > 0 ? maskPanel(i - 1) : null, cur = maskPanel(i);
+      if (prev && within < 0.3) card(prev.img, prev.sx, prev.sy, prev.sw, prev.sh, 1 - within / 0.3);
+      if (cur) card(cur.img, cur.sx, cur.sy, cur.sw, cur.sh, i === 0 ? Math.min(1, k * 8) : Math.min(1, within / 0.3));
+    } else {
+      const last = maskPanel(MASK_PANELS - 1), aw = art("art_awakened"), t = clamp01((k - 0.8) / 0.08);
+      if (last) card(last.img, last.sx, last.sy, last.sw, last.sh, (1 - t) * fadeOut);
+      if (aw) card(aw, 0, 0, aw.naturalWidth, aw.naturalHeight, t * fadeOut);
+    }
+  }
+  /** Which frame of the owner's sheets shows this boss's animation. Where a sheet has no such animation (hurt for
+   *  Grand Fischer, his mask coming off), the nearest frame stands in: a flash for hurt; the cinematic shows the
+   *  sheet's own mask-removal panels on screen. */
+  private sheetFor(e: Enemy, look: BossLook, anim: BossAnim, fr: number, now: number): { name: SheetName; fr: NonNullable<ReturnType<typeof sheetFrame>>; flash: boolean } | null {
+    if (typeof document === "undefined") return null;
+    const of = BOSS_FRAMES[look][anim] ?? 1, cyc = (fps: number) => Math.floor(now * fps + (e.id ?? 0));
+    let name: SheetName = look === "kyoru" ? "kyoru" : look, a: string = anim, i = fr, n: number | undefined = of, flash = false;
+    if (look === "kyoru" && anim === "idle" && Math.abs(e.vx) > 8) { a = Math.abs(e.vx) > 90 ? "run" : "walk"; i = cyc(Math.abs(e.vx) > 90 ? 14 : 9); n = undefined; } // he walks and runs on his own frames
+    if (look !== "kyoru" && (anim === "hurt" || anim === "maskoff" || anim === "death")) { a = "idle"; i = cyc(5); n = undefined; flash = anim === "hurt"; }
+    if (look === "fischer1" && anim === "maskoff") name = "fischer1";
+    const got = sheetFrame(name, a, i, n);
+    return got ? { name, fr: got, flash } : null;
   }
   /** The girl becoming Grand Fischer: she shakes, darkness pours out of her, the Hollow rises out of it. */
   drawGirlChange(bx: number, by: number, f: number, k: number, now: number) {
@@ -2347,7 +2401,9 @@ export class Game {
     if (k < 0.5 && girl) {
       const shake = k > 0.15 ? Math.sin(now * 60) * (k * 4) : 0, stretch = 1 + Math.max(0, k - 0.3) * 1.2;
       c.save(); c.filter = k > 0.25 ? `brightness(${(1 - (k - 0.25) * 2).toFixed(2)})` : "none";
-      this.drawBody(girl.look, {}, { mode: k < 0.15 ? "talk" : "hurt", phase: 0, t: now, frame: Math.floor(now * 8) % 4 }, bx + shake, by - 28 - (stretch - 1) * 28, f, 1, stretch);
+      const gf = sheetFrame("girl", k < 0.15 ? "talk" : "hurt", Math.floor(now * 8));
+      if (gf) { c.translate(bx + shake, by); c.scale(1, stretch); drawSheet(c, gf, 0, 0, f, sheetScale("girl")); } // her own frames, shaking
+      else this.drawBody(girl.look, {}, { mode: k < 0.15 ? "talk" : "hurt", phase: 0, t: now, frame: Math.floor(now * 8) % 4 }, bx + shake, by - 28 - (stretch - 1) * 28, f, 1, stretch);
       c.restore();
     }
     const dk = clamp01((k - 0.2) / 0.5), r = 8 + dk * 70;
@@ -2360,7 +2416,9 @@ export class Game {
     }
     if (k > 0.5) {
       const hk = clamp01((k - 0.5) / 0.4), im = this.bossImg("fischer1", "idle", Math.floor(now * 5) % 4), s0 = 0.35 + 0.65 * hk;
-      c.save(); c.globalAlpha = hk; c.translate(bx, by); c.scale(f * s0, s0); c.drawImage(im.cv, -im.p.ox, -im.p.oy); c.restore();
+      const hf = sheetFrame("fischer1", "idle", Math.floor(now * 5));
+      if (hf) { c.save(); c.globalAlpha = hk; drawSheet(c, hf, bx, by, f, sheetScale("fischer1") * s0); c.restore(); }
+      else { c.save(); c.globalAlpha = hk; c.translate(bx, by); c.scale(f * s0, s0); c.drawImage(im.cv, -im.p.ox, -im.p.oy); c.restore(); }
     }
   }
   /** Fading remains of fallen Hollows (the Menos Grande plays its own death frames). */
@@ -2371,12 +2429,24 @@ export class Game {
     const c = this.ctx;
     for (const d of this.deathFx) {
       if (d.boss) {
+        const fade = Math.max(0, 1 - Math.max(0, d.t - 1.2) / 0.4);
+        if (d.boss === "kyoru") { const fr = sheetFrame("kyoru", "death", Math.min(4, Math.floor((d.t / 1.4) * 5)), 5); if (fr) { c.save(); c.globalAlpha = fade; drawSheet(c, fr, Math.round(d.x), Math.round(d.y), d.face || 1, sheetScale("kyoru")); c.restore(); continue; } }
+        if (d.boss === "fischer2") { // his sheet has no death frames: his own standing frame comes apart into violet light
+          const fr = sheetFrame("fischer2", "idle", 0);
+          if (fr) {
+            const k = clamp01(d.t / 1.4);
+            c.save(); c.globalAlpha = 1 - k; c.filter = `brightness(${(1 + k * 1.5).toFixed(2)}) sepia(${k.toFixed(2)}) hue-rotate(${Math.round(k * 220)}deg)`;
+            drawSheet(c, fr, Math.round(d.x), Math.round(d.y + k * 6), d.face || 1, sheetScale("fischer2") * (1 - k * 0.15));
+            c.restore(); continue;
+          }
+        }
         const im = this.bossImg(d.boss, "death", Math.min(4, Math.floor((d.t / 1.4) * 5)));
         c.save(); c.translate(Math.round(d.x), Math.round(d.y)); c.scale(d.face || 1, 1); c.globalAlpha = Math.max(0, 1 - Math.max(0, d.t - 1.2) / 0.4);
         c.drawImage(im.cv, -im.p.ox, -im.p.oy); c.restore(); continue;
       }
       if (!d.look) continue;
       const grande = d.look === "grande", life = grande ? 1.6 : 0.55;
+      if (grande) { const fr = sheetFrame("menos", "death", Math.min(4, Math.floor((d.t / life) * 5)), 5); if (fr) { c.save(); c.globalAlpha = Math.max(0, 1 - Math.max(0, d.t - 1.1) / 0.5); drawSheet(c, fr, Math.round(d.x), Math.round(d.y), d.face || 1, sheetScale("menos")); c.restore(); continue; } }
       const im = grande ? this.hollowImg("grande", "death", Math.min(4, Math.floor((d.t / life) * 5))) : this.hollowImg(d.look, "idle", 0);
       c.save(); c.translate(Math.round(d.x), Math.round(d.y)); c.scale(d.face || 1, 1);
       c.globalAlpha = grande ? Math.max(0, 1 - Math.max(0, d.t - 1.1) / 0.5) : Math.max(0, 1 - d.t / life);
@@ -2398,12 +2468,17 @@ export class Game {
       c.fillStyle = "#05010a"; c.beginPath(); c.ellipse(bx, cy, 18 + 60 * k, e.h * 0.58, 0, 0, Math.PI * 2); c.fill();
       c.globalAlpha = k;
     }
-    c.save(); c.translate(bx, by); c.scale(e.face || 1, 1);
-    if (e.hurt > 0 && look !== "grande") c.filter = "brightness(2.6) saturate(0.3)";
-    const kick = e.hurt > 0 ? -Math.round(e.hurt * 10) : 0; // a little recoil when hit
-    c.drawImage(im.cv, -im.p.ox + kick, -im.p.oy);
-    c.filter = "none";
-    c.restore(); c.globalAlpha = 1;
+    const sheet = look === "grande" ? sheetFrame("menos", anim, f, HOLLOW_FRAMES.grande[anim]) : null;
+    if (sheet) drawSheet(c, sheet, bx, by, e.face || 1, sheetScale("menos")); // the owner's own Menos Grande frames
+    else {
+      c.save(); c.translate(bx, by); c.scale(e.face || 1, 1);
+      if (e.hurt > 0 && look !== "grande") c.filter = "brightness(2.6) saturate(0.3)";
+      const kick = e.hurt > 0 ? -Math.round(e.hurt * 10) : 0; // a little recoil when hit
+      c.drawImage(im.cv, -im.p.ox + kick, -im.p.oy);
+      c.filter = "none";
+      c.restore();
+    }
+    c.globalAlpha = 1;
     if (look === "grande" && e.state === 2) { // the Cero: one violet beam from its beak
       const mx = e.x + e.w / 2 + (e.face || 1) * 30, my = e.y + 20, a = e.aim ?? 0, w = 16 + Math.sin(now * 40) * 3;
       c.save(); c.translate(mx, my); c.rotate(a);
@@ -3899,7 +3974,10 @@ export class Game {
       if (n.x < cx - 40 || n.x > cx + vw + 40) continue;
       if (Math.abs(p.x - n.x) > 8) n.face = p.x > n.x ? 1 : -1;
       lights.push([(n.x + 6) / TS, (n.y + 14) / TS, 5, 0.75]);
-      if (typeof document !== "undefined") this.drawBody(n.def.look, { arm: true }, this.framed({ mode: this.dialog?.kind === "talk" && this.dialog.id === n.id ? "talk" : "idle", phase: 0, t: now + n.x * 0.37 }), Math.round(n.x) + 6, Math.round(n.y) + 1, n.face); // people talk while you talk to them
+      const talking = this.dialog?.kind === "talk" && this.dialog.id === n.id;
+      const own = n.id === "girl" && typeof document !== "undefined" ? sheetFrame("girl", talking ? "talk" : "idle", Math.floor(now * (talking ? 6 : 4) + n.x)) : null;
+      if (own) drawSheet(c, own, Math.round(n.x) + 6, Math.round(n.y) + 28, n.face, sheetScale("girl")); // the lost girl, from the owner's sheet
+      else if (typeof document !== "undefined") this.drawBody(n.def.look, { arm: true }, this.framed({ mode: talking ? "talk" : "idle", phase: 0, t: now + n.x * 0.37 }), Math.round(n.x) + 6, Math.round(n.y) + 1, n.face); // people talk while you talk to them
     }
     for (const gh of this.ghosts) {
       const b = bodyRects(this.look, 0, {}, { mode: "dash", phase: 0, t: 0 });
@@ -3997,7 +4075,7 @@ export class Game {
     c.globalCompositeOperation = "source-over";
     // eyes that shine in the dark: yellow while unaware, red once they have seen you
     for (const e of this.enemies) {
-      if (e.hurt > 0 || this.lookOf(e)) continue; // Hollow sprites have their own eyes
+      if (e.hurt > 0 || this.lookOf(e) || e.kind === "kyoru" || e.kind === "fischer") continue; // drawn sprites have their own eyes
       const ec = e.aggro ? "#ff3838" : "#ffd23c", mx = e.x + e.w / 2;
       const eyes = e.kind === "grande" ? (e.state === 9 ? [] : [[-3.5, 22.5], [5.5, 22.5]]) : e.kind === "adjuchas" ? [[15.5, 7.5]] : e.kind === "brute" ? [[11.5, 5.5]] : e.kind === "menos" ? [[-5, 18], [6, 18]] : e.kind === "boss" ? [[-3.5, 5.5], [3.5, 5.5]] : e.kind === "flyer" ? [[3.5, 4.5]] : e.kind === "leaper" ? [[11.5, 5.5]] : e.kind === "caster" ? [[2.5, 3.5]] : [[7.5, 3.5]];
       for (const [ox = 0, oy = 0] of eyes) { this.glow(mx + ox * e.face, e.y + oy, 6, ec, 0.8); c.fillStyle = ec; c.fillRect(mx + ox * e.face - 1, e.y + oy - 1, 2, 2); }
@@ -4063,6 +4141,7 @@ export class Game {
     // spoken lines: over the speaker (bosses move, so the line follows the boss that said it)
     c.font = "bold 10px 'Pixelify Sans', monospace";
     for (const q of this.speech) {
+      if (this.cine?.kind === "girl" || this.cine?.kind === "mask") continue; // shown as a subtitle under the picture instead
       const b = this.enemies.find((e) => isBoss(e) && Math.abs(e.x + e.w / 2 - q.x) < 400);
       const x = b ? b.x + b.w / 2 : q.x, y = (b ? b.y : q.y) - 14, w = c.measureText(q.text).width + 10;
       c.globalAlpha = Math.min(1, q.life * 2);
@@ -4098,6 +4177,14 @@ export class Game {
     if (this.flash > 0) { c.fillStyle = `rgba(255,255,255,${Math.min(0.7, this.flash)})`; c.fillRect(0, 0, W, H); }
     if (this.cine) { // letterbox bars slide in; the title rises in the last part
       const k = 1 - this.cine.t / this.cine.dur, bar = H * 0.11 * Math.min(1, k * 5, this.cine.t * 3);
+      this.drawCineArt(W, H, k);
+      const line = (this.cine.kind === "girl" || this.cine.kind === "mask") ? this.speech[this.speech.length - 1] : undefined;
+      if (line) { // the spoken line, as a subtitle under the picture
+        const fs = Math.round(Math.min(W / 40, 22));
+        c.save(); c.globalAlpha = Math.min(1, line.life * 2); c.textAlign = "center"; c.font = `bold ${fs}px 'Pixelify Sans', monospace`;
+        c.lineWidth = 5; c.strokeStyle = "#0a0612"; c.strokeText(line.text, W / 2, H * 0.69);
+        c.fillStyle = line.style === "girl" ? "#f4e8ff" : "#ff9ac0"; c.fillText(line.text, W / 2, H * 0.69); c.restore();
+      }
       c.fillStyle = "#000"; c.fillRect(0, 0, W, bar); c.fillRect(0, H - bar, W, bar);
       const tk = clamp01((k - 0.5) / 0.2);
       if (tk > 0) {
