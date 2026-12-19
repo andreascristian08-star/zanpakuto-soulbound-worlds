@@ -9,7 +9,8 @@ import { Bag, HOTBAR, PACK, cellsFrom, clickCell, quickMove, type Cell } from ".
 import { hollowFrame, FRAMES as HOLLOW_FRAMES, type HollowAnim, type HollowLook } from "./hollows";
 import { BOSS_FRAMES, bossFrame, type BossAnim, type BossLook } from "./bosses";
 import { LinePicker, speak, type VoiceStyle } from "./voice";
-import { MOVE_XP, AIR_HITS, ARMOUR_OPEN, ARMOUR_OPEN_MULT, ARMOUR_SOAK, BOSS_POSTURE_GROWTH, BREAK_GUARD, BREAK_MULT, BREAK_TIME, COMBO_LEN, COUNTER_MULT, COUNTER_TIME, GUARD, MOVE_COLOR, MOVE_NAME, MOVE_OF, MOVE_PERKS, PARRY_WINDOW, POSTURE_PER_DMG, POSTURE_REGEN_WAIT, armourFor, moveLevel, moveStats, postureMax, type HitSrc, type MoveStyle } from "./combat";
+import { MOVE_XP, AIR_HITS, ARMOUR_OPEN, ARMOUR_OPEN_MULT, ARMOUR_SOAK, BOSS_POSTURE_GROWTH, BREAK_GUARD, BREAK_MULT, BREAK_TIME, COMBO_LEN, COUNTER_MULT, COUNTER_TIME, GUARD, MOVE_COLOR, MOVE_NAME, MOVE_OF, MOVE_PERKS, PARRY_WINDOW, POSTURE_PER_DMG, POSTURE_REGEN_WAIT, armourFor, moveLevel, moveStats, postureMax, ELITES, ELITE_CHANCE, ELITE_COLOR, ELITE_DMG, ELITE_HP, ELITE_NAME, type EliteId, type HitSrc, type MoveStyle } from "./combat";
+import { BREACH, INSCRIPTIONS, MODS, ROOM_NAME, breachesIn, chestLoot, layoutBreach, type Breach, type BreachInfo, type ModId, type Room } from "./dungeons";
 import { newProg, progFrom, type Prog } from "./progress";
 import { HAZARD_NAME, STEP, TRIALS, hashOf, linesFor, personaOf, spiritLook, spiritTitle, themeFor, voiceOf, type Moment, type Theme, type TrialDef } from "./trials";
 import { MASK_PANELS, art, drawSheet, maskPanel, preloadSheets, sheetFrame, sheetScale, type SheetName } from "./sheets";
@@ -135,7 +136,8 @@ export const ITEMS = ["dirt", "stone", "wood", "planks", "torch", "shrine", "sha
   "chest", "beacon", "fang", "lure", "respec",
   "frag_menos", "frag_kyoru", "frag_fischer", "frag_living4", "gkey", "altar",
   "chest2", "chest3", "chest4", "chest5", "essence", "ginto",
-  "pine_wood", "birch_wood", "dark_wood", "ancient_wood", "dead_wood", "sakura_wood", "pine_planks", "birch_planks", "dark_planks", "ancient_planks", "sakura_planks", "ancientbow", "hammer"] as const;
+  "pine_wood", "birch_wood", "dark_wood", "ancient_wood", "dead_wood", "sakura_wood", "pine_planks", "birch_planks", "dark_planks", "ancient_planks", "sakura_planks", "ancientbow", "hammer",
+  "breachshard", "ember", "inscription"] as const;
 export type Item = (typeof ITEMS)[number];
 export const ITEM_NAME: Record<Item, string> = {
   dirt: "Dirt", stone: "Stone", wood: "Oak Wood", planks: "Planks", torch: "Torch", shrine: "Zanpakuto Shrine",
@@ -159,6 +161,7 @@ export const ITEM_NAME: Record<Item, string> = {
   essence: "Hollow Essence", ginto: "Gintō Tube",
   pine_wood: "Pine Wood", birch_wood: "Birch Wood", dark_wood: "Dark Wood", ancient_wood: "Ancient Wood", dead_wood: "Dead Wood", sakura_wood: "Sakura Wood",
   pine_planks: "Pine Planks", birch_planks: "Birch Planks", dark_planks: "Dark Planks", ancient_planks: "Ancient Planks", sakura_planks: "Sakura Planks", ancientbow: "Ancient Bow", hammer: "Builder's Hammer",
+  breachshard: "Breach Shard", ember: "Mastery Ember", inscription: "Ancient Inscription",
 };
 export const ITEM_COLOR: Record<Item, string> = {
   dirt: "#6b4428", stone: "#6c6f78", wood: "#5a3a22", planks: "#a8743f", torch: "#ffb02b", shrine: "#c8102e",
@@ -182,6 +185,7 @@ export const ITEM_COLOR: Record<Item, string> = {
   essence: "#c8102e", ginto: "#9fd8ff",
   pine_wood: "#4a3222", birch_wood: "#dfe3ea", dark_wood: "#3a2a42", ancient_wood: "#5a4030", dead_wood: "#6e4a32", sakura_wood: "#d98aa8",
   pine_planks: "#c08a52", birch_planks: "#e0c896", dark_planks: "#4a3448", ancient_planks: "#7f6248", sakura_planks: "#d98aa8", ancientbow: "#7f6248", hammer: "#b9c0cc",
+  breachshard: "#6ae0c8", ember: "#ff9a3a", inscription: "#d9cfb0",
 };
 export interface Tool { kind: ToolKind; power: number; tier: number; all?: boolean }
 /** Tools dig their own kind of block `power` times faster than the starting Soul Pick, and other blocks at half speed. */
@@ -268,6 +272,9 @@ export const ITEM_DESC: Record<Slot, string> = {
   pine_planks: "A warm golden building block.", birch_planks: "A pale, clean building block.", dark_planks: "A dark, elegant building block.",
   ancient_planks: "A deep brown building block, heavy with age.", sakura_planks: "A soft pink building block.",
   ancientbow: "A bow carved from ancient wood. Right click to aim, left click to shoot. Uses arrows.",
+  breachshard: "A splinter of a Spiritual Breach, still humming. Found only in breaches; forges rare things.",
+  ember: "Use it to feed your mastery: your movement and the ability you use most grow at once.",
+  inscription: "A rubbing of words cut into a breach's wall. Use it to read what it remembers.",
   hammer: "Builds behind the world. Put a block in its slot (in your inventory) to place it as a background wall; with the slot empty it knocks out walls you placed. Natural cave walls do not move.",
 };
 export interface SaveData {
@@ -549,11 +556,19 @@ const isBoss = (e: { kind: Kind }) => e.kind === "boss" || e.kind === "grande" |
 interface Hazard { x: number; gy: number; warn: number; fire: number; dmg: number; hit: boolean; c?: string; w?: number }
 /** The player's Inner World while a trial runs: its own small arena (tiles, floor), the trial being taken and how
  *  far along, and the world left behind (restored on the way out). */
-interface Inner {
-  def: TrialDef; race: Race; power: Power; theme: Theme; look: Look; tune: { pitch: number; rate: number };
-  w: number; tiles: Uint8Array; top: Int16Array;
-  step: number; wave: number; t: number; hazT: number; doneT: number; won: boolean; saidHalf: boolean; hint: boolean;
+/** A private place this player steps into (their Inner World, a Spiritual Breach): its own small map, light and
+ *  name, and the world left behind (restored on the way out). Nothing done in it touches the shared world. */
+interface Pocket {
+  w: number; tiles: Uint8Array; top: Int16Array; light: number; tint: [number, number, number]; label: string; mote: string;
   stash: { x: number; y: number; enemies: Enemy[]; projs: Proj[]; drops: Drop[]; hazards: Hazard[]; npcs: Npc[] };
+}
+interface Inner extends Pocket {
+  def: TrialDef; race: Race; power: Power; theme: Theme; look: Look; tune: { pitch: number; rate: number };
+  step: number; wave: number; t: number; hazT: number; doneT: number; won: boolean; saidHalf: boolean; hint: boolean;
+}
+/** A Spiritual Breach while this player is inside: its rooms and modifiers, and how far along. */
+interface Dungeon extends Pocket {
+  b: Breach; info: BreachInfo; rooms: Room[]; mods: ModId[]; t: number; puzzleT: number; trapT: number; corrT: number; done: boolean; startX: number;
 }
 const REALM_SEED: Record<Realm, number> = { living: 0, hueco: 7919, soul: 15401 };
 function applyDiff(tiles: Uint8Array, d: number[]) { for (let i = 0; i + 1 < d.length; i += 2) { const idx = d[i] ?? -1; if (idx >= 0 && idx < tiles.length) tiles[idx] = d[i + 1] ?? 0; } }
@@ -625,7 +640,9 @@ interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; 
    *  again straight away. Armour soaks damage until heavy blows break it open (armOpen). air: launched, juggled. */
   post?: number; postMax?: number; brk?: number; brkCd?: number; lastHit?: number; arm?: number; armMax?: number; armOpen?: number; air?: number;
   /** Part of an awakening trial: gives nothing when it falls, never leaves the Inner World. */
-  trial?: boolean }
+  trial?: boolean;
+  /** An elite variant, and its own clock (shots, auras). */ el?: EliteId; elT?: number;
+  /** In a Spiritual Breach: the room it guards (its fall opens the way on). */ room?: number }
 interface Proj { ghost?: boolean; struck?: Set<string>; x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
 interface Drop { x: number; y: number; vy: number; item: Item; n: number; wait?: number }
@@ -689,7 +706,10 @@ class Sfx {
   }
 }
 
+export interface BreachSnap { name: string; room: number; rooms: number; here: string; mods: string[]; foes: number; puzzle: number; done: boolean; secret: boolean }
 export interface Snapshot {
+  /** Spiritual sensing: on now, cooldown left, its cost. */ sense: { on: boolean; cd: number; cost: number };
+  /** Inside a Spiritual Breach: where, and what is left. */ breach: BreachSnap | null;
   hp: number; maxHp: number; rei: number; maxRei: number;
   inv: Record<Item, number>; sel: number; unlocked: AbilityId[];
   cds: Record<string, number>; bankai: boolean; hollow: number;
@@ -914,8 +934,8 @@ export class Game {
 
   get(x: number, y: number) {
     if (y < 0 || y >= WH) return SEKKI;
-    const inn = this.inner;
-    if (inn) return x < 0 || x >= inn.w ? SEKKI : inn.tiles[y * inn.w + x] ?? AIR; // the Inner World has its own ground
+    const inn = this.pocket;
+    if (inn) return x < 0 || x >= inn.w ? SEKKI : inn.tiles[y * inn.w + x] ?? AIR; // a private place has its own ground
     if (x < 0 || x >= WW) { if (!this.endless) return SEKKI; const c = this.chunkAt(x); return c.tiles[y * CW + (x - c.x0)] ?? AIR; }
     return this.tiles[y * WW + x] ?? AIR;
   }
@@ -954,7 +974,8 @@ export class Game {
   private chunkTop(c: Chunk, lx: number) { let y = 0; while (y < WH && !SOLID.has(c.tiles[y * CW + lx] ?? AIR)) y++; c.top[lx] = y; }
   /** The surface row of column x (the first solid block from the top). */
   topAt(x: number): number | undefined {
-    if (this.inner) return x >= 0 && x < this.inner.w ? this.inner.top[x] : 0;
+    const pk = this.pocket;
+    if (pk) return x >= 0 && x < pk.w ? pk.top[x] : 0;
     if (x >= 0 && x < WW) return this.top[x];
     if (!this.endless || !Number.isFinite(x)) return undefined;
     const c = this.chunkAt(x); return c.top[x - c.x0];
@@ -1093,7 +1114,7 @@ export class Game {
     else { this.hammerCell = h; this.hand = c; }
     this.sfx.play("pick");
   }
-  wallAt(x: number, y: number) { if (y < 0 || y >= WH || this.inner) return 0; if (x >= 0 && x < WW) return this.walls[y * WW + x] ?? 0; if (!this.endless) return 0; const c = this.chunkAt(x); return c.walls[y * CW + (x - c.x0)] ?? 0; }
+  wallAt(x: number, y: number) { if (y < 0 || y >= WH || this.pocket) return 0; if (x >= 0 && x < WW) return this.walls[y * WW + x] ?? 0; if (!this.endless) return 0; const c = this.chunkAt(x); return c.walls[y * CW + (x - c.x0)] ?? 0; }
   /** A key for one block (chests, tablets): the map's own blocks by index, blocks past its edges by x,y. */
   tkey(x: number, y: number, realm: Realm = this.realm) { return this.inCore(x) ? `${realm}:${y * WW + x}` : `${realm}:${x},${y}`; }
   /** Seconds since the game started (chunks remember when they were last needed). */
@@ -1127,7 +1148,8 @@ export class Game {
   onSet: ((x: number, y: number, t: number) => void) | null = null;
   set(x: number, y: number, t: number) {
     if (y < 0 || y >= WH) return;
-    if (this.inner) { if (x >= 0 && x < this.inner.w) this.inner.tiles[y * this.inner.w + x] = t; return; } // nothing done here touches the world
+    const pk = this.pocket;
+    if (pk) { if (x >= 0 && x < pk.w) pk.tiles[y * pk.w + x] = t; return; } // nothing done here touches the world
     if (this.mapCells.size) this.mapCells.delete(`${this.realm}:${Math.floor(x / MAP_CW)},${Math.floor(y / MAP_CH)}`);
     if (x < 0 || x >= WW) { // past the map's edges
       if (!this.endless) return;
@@ -1291,7 +1313,7 @@ export class Game {
   /** Shared worlds: the effects this player made since the session last sent them. Null when playing alone. */
   fxOut: Fx[] | null = null;
   private fxMute = 0;
-  private fx(e: Fx) { if (this.fxOut && !this.fxMute && !this.inner && this.fxOut.length < 60) this.fxOut.push(e); }
+  private fx(e: Fx) { if (this.fxOut && !this.fxMute && !this.pocket && this.fxOut.length < 60) this.fxOut.push(e); }
   /** Play effects another player made, look only: their shots hurt nothing here and nothing is sent back. */
   playFx(list: readonly Fx[], from: Remote | null) {
     this.fxMute++;
@@ -1368,7 +1390,7 @@ export class Game {
   onHit: ((e: Enemy, dmg: number, kx: number, elemental: boolean, crit: boolean, extra?: { po?: number; heavy?: boolean; parry?: boolean }) => void) | null = null;
   hurtEnemy(e: Enemy, dmg: number, kx: number, elemental: boolean, crit = false, extra: { po?: number; heavy?: boolean } = {}) {
     if ((e.kind === "fischer" || e.kind === "kyoru") && (e.state === 9 || this.cine)) return; // no damage until an entrance or transformation is over
-    if (this.onHit && !this.inner) this.onHit(e, dmg, kx, elemental, crit, extra); // the host works out armour and posture
+    if (this.onHit && !this.pocket) this.onHit(e, dmg, kx, elemental, crit, extra); // the host works out armour and posture
     else { dmg = this.foeHit(e, dmg, extra); this.recordBossDmg(e, "", dmg, crit); e.hp -= dmg; }
     if (e.kind === "kyoru" && this.r() < 0.12) this.bossVoice(e, "hurt");
     e.hurt = 0.15; e.aggro = true; e.lost = 6;
@@ -1426,7 +1448,7 @@ export class Game {
     this.prog.abil["parry"] = (this.prog.abil["parry"] ?? 0) + 1;
     const e = src?.e as Enemy | undefined;
     if (e && this.enemies.includes(e)) {
-      if (this.onHit && !this.inner) this.onHit(e, 0, e.x - p.x, false, false, { parry: true }); // the host staggers it
+      if (this.onHit && !this.pocket) this.onHit(e, 0, e.x - p.x, false, false, { parry: true }); // the host staggers it
       else this.foeHit(e, 0, { parry: true, from: p.x });
     }
   }
@@ -1531,6 +1553,7 @@ export class Game {
   respawn() {
     const p = this.p;
     if (this.inner) { this.trialLost(); return; }
+    if (this.dungeon) { this.exitBreach(false); this.p.hp = Math.max(1, Math.round(this.hpMax * 0.5)); this.say("The breach spits you out, broken but alive."); return; }
     {
       this.say("You fell... your soul reforms at the spawn point.");
       p.hp = this.hpMax; p.rei = this.maxRei(); this.hazards = []; p.x = this.spawn.x; p.y = this.spawn.y; p.vx = p.vy = 0; p.inv = 2;
@@ -1561,7 +1584,7 @@ export class Game {
     if (id !== "kaido" && id !== "hollow" && id !== "pick2") this.castT = 0.35; // the casting pose: a hand thrown out at the target
     const p = this.p, a = this.aim(), el = this.z.element, col = ELEMENT_COLOR[el];
     const sp = this.st.spirit;
-    const pay = (c0: number) => { const c = c0 * this.st.cost * (this.unlocked.has("blend") ? 0.8 : 1); if (this.hollow > 0) return true; if (p.rei < c) { this.say("Not enough reiatsu."); return false; } p.rei -= c; return true; };
+    const pay = (c0: number) => { const c = c0 * this.st.cost * this.costMod() * (this.unlocked.has("blend") ? 0.8 : 1); if (this.hollow > 0) return true; if (p.rei < c) { this.say("Not enough reiatsu."); return false; } p.rei -= c; return true; };
     const cx = p.x + p.w / 2, cy = p.y + 12, base = Math.atan2(a.dy, a.dx);
     if (id === "wave" && pay(25)) {
       const w = WAVE[el];
@@ -1690,7 +1713,7 @@ export class Game {
   }
   /** Things worth keeping at hand go to an empty hotbar cell first; materials go to the pack. */
   private handy(item: Item) {
-    return PLACE[item] !== undefined || !!TOOLS[item] || !!WEAPONS[item] || ["beacon", "respec", "bait", "horn", "elixir", "candy", "bomb", "gkey", "butterfly", "ginto"].includes(item);
+    return PLACE[item] !== undefined || !!TOOLS[item] || !!WEAPONS[item] || ["beacon", "respec", "bait", "horn", "elixir", "candy", "bomb", "gkey", "butterfly", "ginto", "ember", "inscription"].includes(item);
   }
   /** Put items in the pack (an empty cell from `at` first, if given). What does not fit falls at the player's feet. */
   private store(item: Item, n: number, at?: number) {
@@ -1765,7 +1788,7 @@ export class Game {
   // ---------- update ----------
   update(dt: number) {
     if (this.paused) return;
-    if ((this.exploreT -= dt) <= 0 && !this.inner) { this.exploreT = 0.25; this.explore(); }
+    if ((this.exploreT -= dt) <= 0 && !this.pocket) { this.exploreT = 0.25; this.explore(); }
     this.shake = Math.max(0, this.shake - dt * 28); this.flash = Math.max(0, this.flash - dt);
     for (const q of this.pickups) q.t -= dt;
     this.pickups = this.pickups.filter((q) => q.t > 0);
@@ -1936,14 +1959,16 @@ export class Game {
         }
       } else if (slot === "respec") {
         if (click && this.inv.respec > 0) this.useRespec();
+      } else if (slot === "ember" || slot === "inscription") {
+        if (click && this.inv[slot] > 0 && (this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 0.6; if (slot === "ember") this.useEmber(); else this.readInscription(); }
       } else if (slot === "butterfly") {
         if (click && this.inv.butterfly > 0 && (this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 1.2; this.say(this.nearestGate()); }
       } else if (slot === "gkey") {
         if (click && this.inv.gkey > 0 && (this.cds["key"] ?? 0) <= 0) { this.cds["key"] = 1; this.useKey(); }
       } else if (slot === "bait" || slot === "horn" || slot === "beacon") {
         if (click && this.inv[slot] > 0) this.summon(slot);
-      } else if (this.inner) {
-        // nothing is dug or built in an Inner World
+      } else if (this.pocket) {
+        // nothing is dug or built in a private place
       } else {
         const tx = Math.floor(a.wx / TS), ty = Math.floor(a.wy / TS);
         const reach = Math.hypot(tx * TS + 8 - (p.x + 6), ty * TS + 8 - (p.y + 14)) < TS * 6.5;
@@ -2076,12 +2101,14 @@ export class Game {
     this.projs = this.projs.filter((x) => x.life > 0);
 
     if (this.inner) this.updateTrial(dt);
-    if (!this.guest || this.inner) this.updateEnemies(dt); else this.guestEnemies(dt); // a trial's foes are this player's alone
+    if (this.dungeon) this.updateDungeon(dt);
+    if (this.senseT > 0) this.senseT = Math.max(0, this.senseT - dt);
+    if (!this.guest || this.pocket) this.updateEnemies(dt); else this.guestEnemies(dt); // a trial's foes are this player's alone
     this.updateHazards(dt);
 
     // spawning
     this.spawnT -= dt;
-    if (this.spawnT <= 0 && !this.inner) {
+    if (this.spawnT <= 0 && !this.pocket) {
       this.spawnT = 1;
       const crowd = this.everyone(), anchor = crowd[Math.floor(this.r() * crowd.length)] ?? p;
       const ptx = Math.floor(anchor.x / TS), depth = Math.floor(anchor.y / TS) - (this.topAt(ptx) ?? 60);
@@ -2106,7 +2133,7 @@ export class Game {
     for (const pa of this.parts) { pa.x += pa.vx * dt; pa.y += pa.vy * dt; pa.vy += pa.g * dt; pa.life -= dt; }
     this.updateTrees(dt);
     this.clock += dt;
-    if (this.endless && !this.inner && Math.floor(this.clock / 3) !== Math.floor((this.clock - dt) / 3)) this.unloadChunks();
+    if (this.endless && !this.pocket && Math.floor(this.clock / 3) !== Math.floor((this.clock - dt) / 3)) this.unloadChunks();
     for (const d of this.deathFx) {
       d.t += dt;
       if (Math.random() < dt * (d.look === "grande" ? 90 : 30)) { const h = d.look === "grande" ? 440 : 30; this.parts.push({ x: d.x + (Math.random() - 0.5) * (d.look === "grande" ? 110 : 26), y: d.y - Math.random() * h, vx: (Math.random() - 0.5) * 40, vy: -40 - Math.random() * 60, life: 0.8, color: Math.random() < 0.5 ? "#a45cff" : "#e8d8ff", s: 2, g: -20 }); }
@@ -2203,8 +2230,11 @@ export class Game {
         continue;
       }
       if (e.dot > 0) { e.dot -= dt; e.hp -= 6 * dt; if (Math.random() < dt * 6) this.parts.push({ x: e.x + Math.random() * e.w, y: e.y + Math.random() * e.h, vx: 0, vy: -40, life: 0.4, color: ELEMENT_COLOR[this.z.element], s: 2, g: 0 }); }
-      const sm = e.slow > 0 ? 0.45 : 1;
+      const sm = (e.slow > 0 ? 0.45 : 1) * (e.el === "swift" ? 1.6 : 1) * (e.room !== undefined && this.dungeon?.mods.includes("swift") ? 1.35 : 1);
+      if (e.el === "swift") e.cd -= dt * 0.6; // and it strikes sooner
       const dx = p.x + p.w / 2 - (e.x + e.w / 2), dy = p.y + p.h / 2 - (e.y + e.h / 2), l = Math.hypot(dx, dy) || 1;
+      if (e.el) this.eliteTick(e, dx, dy, l, dt);
+      if (e.el === "hunter" || e.room !== undefined) { e.aggro = true; e.lost = Math.max(e.lost, 5); } // it always knows where you are
       if (e.bind > 0) {
         e.bind -= dt; e.vx = 0;
         if (e.kind === "flyer" || e.kind === "rift" || isBoss(e)) e.vy = 0; else { e.vy = Math.min(e.vy + 1500 * dt, 900); this.move(e, dt); }
@@ -2354,6 +2384,7 @@ export class Game {
       if (e.trial) { if (e.kind === "spirit") this.trialWon(e); else this.burst(e.x + e.w / 2, e.y + e.h / 2, 18, this.inner?.theme.mote ?? "#ffffff", 220, 0.5, 3, 0); continue; } // an echo dissolves; nothing to take from it
       if (e.kind === "fischer" && (e.ph ?? 1) < 2) { this.startCine(e); continue; }
       if (e.kind === "rift" && e.n === -1) { this.burst(e.x + e.w / 2, e.y + e.h / 2, 30, "#a45cff", 220, 0.6, 3, 0); continue; } // closed by itself: nobody is rewarded
+      if (e.el === "corrupted" || (e.room !== undefined && this.dungeon?.mods.includes("unstable"))) this.deathBurst(e);
       this.onDeath?.(e);
       if (e.kind === "kyoru") this.bossVoice(e, "defeat");
       this.deathFx.push({ look: this.lookOf(e), boss: e.kind === "kyoru" ? "kyoru" : e.kind === "fischer" ? "fischer2" : undefined, x: e.x + e.w / 2, y: e.y + e.h, face: e.face, t: 0, frame: 0 });
@@ -2367,7 +2398,7 @@ export class Game {
   onDeath: ((e: Enemy) => void) | null = null;
   /** What this player gets when an enemy falls: its drops, experience, quest progress and, for a boss, the story moving on. */
   /** `share` (0..1): this player's part of a boss's experience, by damage dealt, in a shared fight. */
-  reward(e: Pick<Enemy, "kind" | "max" | "x" | "y" | "w" | "h" | "boss">, share?: number) {
+  reward(e: Pick<Enemy, "kind" | "max" | "x" | "y" | "w" | "h" | "boss"> & { el?: EliteId | undefined }, share?: number) {
     const ex = e.x + e.w / 2, ey = e.y + e.h / 2;
     this.burst(ex, ey, isBoss(e) ? 120 : 26, "#ffffff", 320, 0.8, 4, 0); this.burst(ex, ey, 14, "#16161a", 260, 0.7, 4);
     this.sfx.play("kill");
@@ -2376,6 +2407,13 @@ export class Game {
     if (this.st.lifeOnKill) this.p.hp = Math.min(this.hpMax, this.p.hp + this.st.lifeOnKill);
     const b = e.boss ? bossById(e.boss) : undefined;
     const xp = b ? Math.round(b.xp * (share ?? 1)) : Math.round(e.max / 6);
+    if (e.el) { // an elite leaves more than an ordinary foe: breach shards, often an ember, an ancient one an inscription
+      this.prog.elites[e.el] = (this.prog.elites[e.el] ?? 0) + 1;
+      drop("breachshard", 1 + Math.floor(this.r() * 3) + (e.el === "ancient" ? 4 : 0));
+      if (e.el === "ancient" || this.r() < 0.3) drop("ember", 1);
+      if (e.el === "ancient" && this.r() < 0.5) drop("inscription", 1);
+      this.text(ex, ey - 22, `${ELITE_NAME[e.el]} foe defeated`, ELITE_COLOR[e.el]);
+    }
     if (xp > 0) this.addXp(xp);
     if (b && share !== undefined) this.text(ex, ey - 30, share > 0 ? `${Math.round(share * 100)}% of the damage · +${xp} XP` : "You dealt no damage: no experience", share > 0 ? "#9fe8ff" : "#aaaaaa");
     if (isBoss(e)) {
@@ -2766,6 +2804,10 @@ export class Game {
       if (kind === "rift") { e.y -= 28; e.st = 22; e.cd = 1.2; e.aggro = true; }
       else if (this.hits(e)) continue;
       this.enemies.push(e);
+      if (kind !== "rift" && this.r() < this.eliteChance * (this.invasion ? 1.5 : 1)) { // now and then, an elite
+        const pool = ELITES.filter((v) => v !== "ancient" || this.day >= 3 || depth > 60 || this.realm !== "living");
+        this.makeElite(e, pool[Math.floor(this.r() * pool.length)] ?? "swift");
+      }
       if (big) { this.say("You feel a heavy reiatsu... a Menos is wandering close."); this.sfx.play("cero"); }
       return;
     }
@@ -3154,13 +3196,16 @@ export class Game {
     return null;
   }
   /** What pressing T would do right now. */
-  target(): { kind: "npc"; id: string; label: string } | { kind: "lore"; id: string; label: string } | { kind: "portal"; id: Realm; label: string } | null {
+  target(): { kind: "npc"; id: string; label: string } | { kind: "lore"; id: string; label: string } | { kind: "portal"; id: Realm; label: string } | { kind: "breach" | "lantern" | "bchest" | "bexit"; id: string; label: string } | null {
     const cx = this.p.x + 6, cy = this.p.y + 14;
     let best: Npc | null = null, bd = 46;
     for (const n of this.npcs) { const d = Math.hypot(n.x + 6 - cx, n.y + 14 - cy); if (d < bd) { bd = d; best = n; } }
     if (best) return { kind: "npc", id: best.id, label: `Talk to ${best.def.name}` };
     const px = Math.floor(cx / TS), py = Math.floor(cy / TS);
     for (let y = py - 2; y <= py + 1; y++) for (let x = px - 2; x <= px + 2; x++) if (this.get(x, y) === TABLET) return { kind: "lore", id: `${this.realm}:${y * WW + x}`, label: "Read the carved stone" };
+    if (this.dungeon) return this.dungeonTarget();
+    const br = this.breachNear();
+    if (br) return { kind: "breach", id: br.id, label: `Enter the breach: ${BREACH[br.kind].name}` };
     const via = this.portalNear();
     if (via) return { kind: "portal", id: via === GARGANTA ? "hueco" : "soul", label: via === GARGANTA ? "Step up to the Garganta" : "Step up to the Senkaimon" };
     return null;
@@ -3170,6 +3215,8 @@ export class Game {
     this.syncStory();
     const t = this.target();
     if (!t) return;
+    if (t.kind === "breach") { const b = this.breachNear(); if (b) this.enterBreach(b); return; }
+    if (t.kind === "lantern" || t.kind === "bchest" || t.kind === "bexit") { this.dungeonUse(t.kind, t.id); return; }
     if (t.kind === "npc") {
       if (!this.story.met.includes(t.id)) { this.story.met.push(t.id); this.know([t.id]); }
       this.dialog = { kind: "talk", id: t.id }; this.sfx.play("talk"); this.chapterCheck();
@@ -3282,7 +3329,7 @@ export class Game {
     return null;
   }
   summon(item: Item) {
-    if (this.inner) { this.say("Nothing answers in here."); return; }
+    if (this.pocket) { this.say("Nothing answers in here."); return; }
     const b = BOSSES.find((q) => q.summon === item), p = this.p;
     if (!b) return false;
     const why = this.summonBlock(b);
@@ -3362,7 +3409,7 @@ export class Game {
   }
   /** Use a Garganta Key: tear the sky open to the other side, then step through. */
   useKey() {
-    if (this.inner) { this.say("There is no way out of here but through."); return; }
+    if (this.pocket) { this.say("There is no way out of here but through."); return; }
     const to: Realm = this.realm === "hueco" ? "living" : "hueco", why = this.travelBlock(to, true);
     if (why) { if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 1.5; this.say(why); } return false; }
     const p = this.p;
@@ -3460,12 +3507,14 @@ export class Game {
   /** Pass a trial (the trial's own ending calls this; tests stand in for the fight with it). */
   passTrial(id: FormId) { const f = formById(id); if (!f || !this.char.races.includes(f.race) || this.rpg.level < f.level || this.unlocked.has(f.id)) return false; this.awardForm(f); return true; }
   /** The world's monsters, shots and hazards (kept aside while this player is in their Inner World). */
-  worldEnemies() { return this.inner ? this.inner.stash.enemies : this.enemies; }
-  worldProjs() { return this.inner ? this.inner.stash.projs : this.projs; }
-  worldHazards() { return this.inner ? this.inner.stash.hazards : this.hazards; }
+  worldEnemies() { return this.pocket ? this.pocket.stash.enemies : this.enemies; }
+  worldProjs() { return this.pocket ? this.pocket.stash.projs : this.projs; }
+  worldHazards() { return this.pocket ? this.pocket.stash.hazards : this.hazards; }
+  /** The private place this player is in (Inner World or Spiritual Breach), if any. */
+  get pocket(): Pocket | null { return this.inner ?? this.dungeon; }
   /** [I] Step into the Inner World to take the open trial. Its own arena, shaped by the power; the world waits. */
   enterTrial(): boolean {
-    if (this.inner) return false;
+    if (this.pocket) return false;
     const f = this.trialOpen();
     if (!f) { this.say("No voice calls to you yet."); return false; }
     if (this.enemies.some(isBoss) || this.cine || this.deadT > 0 || this.dialog) { this.say("Not now: the fight here is not over."); return false; }
@@ -3484,7 +3533,7 @@ export class Game {
     const plat = theme.deco === "islands" ? 6 : theme.deco === "city" || theme.deco === "cathedral" ? 5 : 3;
     for (let i = 0; i < plat; i++) { const px = 12 + Math.floor(r() * (w - 34)), py = floor - 5 - Math.floor(r() * 8), len = 5 + Math.floor(r() * 6); for (let x = px; x < px + len; x++) tiles[py * w + x] = theme.ground; }
     const robe = f.race === "hollow" ? "#f4f2ee" : f.race === "quincy" ? "#eef4ff" : def.tier >= 3 ? "#0a0a0e" : "#17171d";
-    this.inner = { def, race: f.race, power, theme, look: spiritLook(f.race, power, def.tier, robe), tune: voiceOf(f.race, personaOf(power)), w, tiles, top,
+    this.inner = { def, race: f.race, power, theme, look: spiritLook(f.race, power, def.tier, robe), tune: voiceOf(f.race, personaOf(power)), w, tiles, top, light: theme.light, tint: theme.tint, label: "Inner World", mote: theme.mote,
       step: st.step, wave: 0, t: 0, hazT: def.hazardEvery, doneT: 0, won: false, saidHalf: false, hint: false,
       stash: { x: p.x, y: p.y, enemies: this.enemies, projs: this.projs, drops: this.drops, hazards: this.hazards, npcs: this.npcs } };
     this.enemies = []; this.projs = this.projs.filter(() => false); this.drops = []; this.hazards = []; this.npcs = [];
@@ -3631,6 +3680,367 @@ export class Game {
     this.exitTrial(false);
     this.p.hp = Math.max(1, Math.round(this.hpMax * 0.5));
   }
+  // ---------- Spiritual Breaches (dungeons.ts) ----------
+  /** The breach this player is inside (null in the world). */
+  dungeon: Dungeon | null = null;
+  private breachCache = new Map<string, Breach[]>();
+  /** Whether a block was solid as the realm was generated (digging and building never move a breach). */
+  private origSolid(x: number, y: number) {
+    if (y < 0 || y >= WH) return true;
+    if (x >= 0 && x < WW) return SOLID.has(this.orig[y * WW + x] ?? AIR);
+    if (!this.endless) return true;
+    const c = this.chunkAt(x); return SOLID.has(c.orig[y * CW + (x - c.x0)] ?? AIR);
+  }
+  private origTop(x: number) { let y = x >= 0 && x < WW ? this.skyFloor[x] ?? 0 : 0; while (y < WH && !this.origSolid(x, y)) y++; return y; }
+  /** The breaches of this realm within `range` columns of column x (the same for every player: from the seed). */
+  breachesNear(x: number, range = 400): Breach[] {
+    const step = 140, out: Breach[] = [];
+    if (this.pocket || !this.orig.length) return out;
+    for (let cell = Math.floor((x - range) / step); cell <= Math.floor((x + range) / step); cell++) {
+      if (!this.endless && (cell * step >= WW || cell * step + step <= 0)) continue;
+      const key = `${this.realm}:${cell}`;
+      let list = this.breachCache.get(key);
+      if (!list) {
+        list = breachesIn(this.seed, this.realm, cell * step, cell * step + step, (cx) => this.origTop(cx), (cx, cy) => !this.origSolid(cx, cy))
+          .filter((b) => b.y > 4 && b.y < WH - 4 && !(this.safe && b.x > this.safe[0] - 6 && b.x < this.safe[1] + 6));
+        this.breachCache.set(key, list);
+      }
+      out.push(...list);
+    }
+    return out;
+  }
+  breachShown(b: Breach) { return !b.hidden || this.prog.breaches.found.includes(b.id); }
+  /** The breach mouth the player stands at, if one is in sight. */
+  breachNear(): Breach | undefined {
+    const tx = Math.floor((this.p.x + 6) / TS), ty = Math.floor((this.p.y + 14) / TS);
+    return this.breachesNear(tx, 10).find((b) => this.breachShown(b) && Math.abs(b.x - tx) <= 2 && ty >= b.y - 3 && ty <= b.y + 3);
+  }
+  /** Spiritual abilities cost more in a breach with reiatsu interference. */
+  costMod() { return this.dungeon?.mods.includes("interference") ? 1.5 : 1; }
+  /** [T] at a breach mouth: step inside. A fresh layout every time; the world waits outside. */
+  enterBreach(b: Breach): boolean {
+    if (this.pocket) return false;
+    if (this.enemies.some(isBoss) || this.cine || this.deadT > 0 || this.dialog) { this.say("Not now: the fight here is not over."); return false; }
+    const info = BREACH[b.kind], lay = layoutBreach(b, Math.floor(this.r() * 1e9), WH), p = this.p;
+    this.dungeon = { w: lay.w, tiles: lay.tiles, top: lay.top, light: info.light * (lay.mods.includes("dark") ? 0.5 : 1), tint: info.tint, label: info.name, mote: info.mote,
+      b, info, rooms: lay.rooms, mods: lay.mods, t: 0, puzzleT: 0, trapT: 2, corrT: 4, done: false, startX: lay.startX,
+      stash: { x: p.x, y: p.y, enemies: this.enemies, projs: this.projs, drops: this.drops, hazards: this.hazards, npcs: this.npcs } };
+    this.enemies = []; this.projs = []; this.drops = []; this.hazards = []; this.npcs = [];
+    p.x = lay.startX * TS; p.y = lay.startY * TS; p.vx = p.vy = 0; p.inv = 1.5; this.bankai = false;
+    this.cam = { x: -1, y: -1 }; this.flash = 0.6; this.sfx.play("portal");
+    this.banner(info.name, lay.mods.map((m) => MODS[m].name).join(" · "));
+    this.say(`You step into the ${info.name}. ${lay.mods.map((m) => MODS[m].desc).join(". ")}.`);
+    if (!this.prog.breaches.firsts.includes(b.id)) { // the first to find this one: a reward, once
+      this.prog.breaches.firsts.push(b.id); this.give("breachshard", 3 + b.tier * 2); this.addXp(30 * b.tier);
+      this.banner("First discovery", `${info.name}: +${3 + b.tier * 2} Breach Shards`);
+    }
+    return true;
+  }
+  /** Back out to the world where the breach is. Anything left lying inside comes along. */
+  exitBreach(cleared = false) {
+    const d = this.dungeon;
+    if (!d) return;
+    for (const q of this.drops) this.give(q.item, q.n);
+    const p = this.p, s = d.stash;
+    this.dungeon = null;
+    this.enemies = s.enemies; this.projs = s.projs; this.drops = s.drops; this.hazards = s.hazards; this.npcs = s.npcs;
+    p.x = s.x; p.y = s.y; p.vx = p.vy = 0; p.inv = 1.5; this.cam = { x: -1, y: -1 }; this.bankai = false; this.flash = 0.5; this.sfx.play("portal");
+    this.say(cleared ? `The ${d.info.name} falls quiet behind you.` : "You step back out of the breach. Next time it will be laid out differently.");
+  }
+  private roomAt(tx: number) { const d = this.dungeon; return d ? d.rooms.findIndex((rm) => rm.kind !== "hidden" && tx >= rm.x0 && tx < rm.x1) : -1; }
+  /** The breach's own clock: rooms waking as you enter, gates opening as they are cleared, traps, the lantern timer. */
+  private updateDungeon(dt: number) {
+    const d = this.dungeon;
+    if (!d) return;
+    d.t += dt;
+    const p = this.p, tx = Math.floor((p.x + 6) / TS), ri = this.roomAt(tx), rm = d.rooms[ri];
+    if (rm && !rm.entered) { rm.entered = true; this.roomEnter(ri); }
+    for (let i = 0; i < d.rooms.length; i++) { const r = d.rooms[i]!; if (r.entered && !r.done && r.kind !== "puzzle" && !this.enemies.some((e) => e.room === i && e.hp > 0)) this.roomDone(i); }
+    const fall = (n: number, col: string) => { for (let i = 0; i < n; i++) { const x = Math.max((rm?.x0 ?? 1) + 1, Math.min((rm?.x1 ?? d.w) - 2, tx + Math.round((this.r() - 0.5) * 14))); this.hazards.push({ x: x * TS + 8, gy: (this.topAt(x) ?? rm?.floor ?? 200) * TS, warn: 1, fire: 0, dmg: 10 + d.b.tier * 6, hit: false, c: col, w: 36 }); } };
+    if (rm?.kind === "trap" && (d.trapT -= dt) <= 0) { d.trapT = 1.7 - d.b.tier * 0.2; fall(2, d.info.mote); }
+    if (d.mods.includes("corrupted") && (d.corrT -= dt) <= 0) { d.corrT = 4.5; fall(1, "#a43cff"); }
+    if (d.puzzleT > 0 && (d.puzzleT -= dt) <= 0) {
+      const pr = d.rooms.find((r) => r.kind === "puzzle" && !r.done);
+      if (pr) { pr.lanterns.forEach((l) => (l.lit = false)); this.say("The flames gutter out. Light all three before they fade."); this.sfx.play("hurt"); }
+    }
+  }
+  /** A room wakes when you walk in: its foes, its guardian, its trap. */
+  private roomEnter(i: number) {
+    const d = this.dungeon!, rm = d.rooms[i]!, b = d.b, info = d.info;
+    const scale = (1 + b.tier * 0.45 + this.rpg.level * 0.03) * (b.realm === "hueco" ? 1.4 : b.realm === "soul" ? 1.6 : 1);
+    const spawn = (kind: Kind, el?: EliteId, hpMul = 1) => {
+      const x = rm.x0 + 4 + Math.floor(this.r() * Math.max(1, rm.x1 - rm.x0 - 8)), e = this.mkEnemy(kind, x * TS, rm.floor * TS - KIND[kind].h - 1, true);
+      e.room = i; e.lost = 1e9; e.hp = e.max = Math.round(KIND[e.kind].hp * scale * hpMul);
+      if (el) this.makeElite(e, el); else if (d.mods.includes("reinforced")) { this.initFoe(e); e.arm = e.armMax = Math.max(e.armMax ?? 0, 6); }
+      return e;
+    };
+    const foe = () => info.foes[Math.floor(this.r() * info.foes.length)] ?? "hollow";
+    const variant = (): EliteId | undefined => (this.r() < 0.2 ? (["swift", "armoured", "corrupted", "hunter", "elite"] as const)[Math.floor(this.r() * 5)] : undefined);
+    if (rm.kind === "foes") { const n = 2 + b.tier + Math.floor(this.r() * 2); for (let k = 0; k < n; k++) spawn(foe(), variant()); }
+    else if (rm.kind === "guardian") { spawn(info.boss, "ancient", 1.2); spawn(foe(), variant()); this.banner(ROOM_NAME.guardian, "An ancient presence hides here: sense it"); }
+    else if (rm.kind === "heart") { const h = spawn(info.boss, "elite", 3); h.w = Math.round(h.w * 1.2); spawn(foe()); spawn(foe(), variant()); this.banner(ROOM_NAME.heart, "Defeat what keeps the breach open"); this.sfx.play("big"); }
+    else if (rm.kind === "treasure" && d.mods.includes("guarded")) { rm.done = false; spawn(info.boss, "ancient"); this.say("Something ancient guards the treasure."); }
+    else if (rm.kind === "trap") this.say("The floor hums. Something falls here: keep moving.");
+    else if (rm.kind === "puzzle") this.say("Three lanterns. Light them all [T] before the flames fade.");
+  }
+  private pocketTop(x: number) { const d = this.pocket; if (!d) return; let y = 0; while (y < WH && d.tiles[y * d.w + x] !== AIR) y++; while (y < WH && d.tiles[y * d.w + x] === AIR) y++; d.top[x] = y; }
+  /** A room is done: its gate opens; the heart's fall clears the breach. */
+  private roomDone(i: number) {
+    const d = this.dungeon!, rm = d.rooms[i]!;
+    rm.done = true;
+    if (rm.gate) {
+      for (let x = rm.gate.x; x < rm.gate.x + 2; x++) { for (let y = rm.gate.y0; y < rm.gate.y1; y++) d.tiles[y * d.w + x] = AIR; this.pocketTop(x); }
+      this.burst(rm.gate.x * TS + 16, (rm.gate.y0 + 2) * TS, 26, d.info.mote, 200, 0.7, 3, 0); this.sfx.play("portal"); this.text(rm.gate.x * TS + 16, rm.gate.y0 * TS - 6, "The way opens", d.info.mote);
+    }
+    if (rm.kind === "heart" && !d.done) {
+      d.done = true; this.prog.breaches.cleared++; this.addXp(60 * d.b.tier);
+      this.banner("Breach cleared", "Open the heart's chest, then leave [T]");
+      const c = this.prog.breaches.cleared;
+      for (const [n, t] of [[1, "Breach Walker"], [10, "Breach Breaker"], [30, "Keeper of the Wounds"]] as const) if (c >= n && !this.prog.titles.includes(t)) { this.prog.titles.push(t); this.banner("Title earned", t); }
+    }
+  }
+  private dungeonTarget(): { kind: "lantern" | "bchest" | "bexit"; id: string; label: string } | null {
+    const d = this.dungeon!, cx = this.p.x + 6, cy = this.p.y + 14;
+    for (let ri = 0; ri < d.rooms.length; ri++) {
+      const rm = d.rooms[ri]!;
+      for (let li = 0; li < rm.lanterns.length; li++) { const l = rm.lanterns[li]!; if (!l.lit && !rm.done && Math.abs(cx - (l.x * TS + 8)) < 30 && Math.abs(cy - (l.y * TS + 8)) < 40) return { kind: "lantern", id: `${ri}:${li}`, label: "Light the lantern" }; }
+      const ch = rm.chest;
+      if (ch && !ch.open && Math.abs(cx - (ch.x * TS + 8)) < 30 && Math.abs(cy - (ch.y * TS + 8)) < 36) return { kind: "bchest", id: String(ri), label: rm.done ? "Open the chest" : "The chest is sealed while its guardians stand" };
+    }
+    const heart = d.rooms.find((r) => r.kind === "heart"), ex = this.breachExit();
+    if (d.done && heart && ex && Math.abs(cx - ex[0]) < 34 && Math.abs(cy - ex[1]) < 40) return { kind: "bexit", id: "out", label: "Leave the cleared breach" };
+    if (Math.abs(cx - (d.startX * TS)) < 40 && this.roomAt(Math.floor(cx / TS)) === 0) return { kind: "bexit", id: "back", label: "Step back out of the breach" };
+    return null;
+  }
+  /** Where the way out of a cleared breach opens (world pixels), in the heart's room. */
+  breachExit(): [number, number] | null { const h = this.dungeon?.rooms.find((r) => r.kind === "heart"); return h ? [(h.x1 - 4) * TS, (h.floor - 2) * TS] : null; }
+  dungeonUse(kind: "lantern" | "bchest" | "bexit", id: string) {
+    const d = this.dungeon;
+    if (!d) return;
+    if (kind === "bexit") { this.exitBreach(d.done); return; }
+    if (kind === "lantern") {
+      const [ri = -1, li = -1] = id.split(":").map(Number), rm = d.rooms[ri], l = rm?.lanterns[li];
+      if (!rm || !l || l.lit || rm.done) return;
+      l.lit = true; this.sfx.play("discover"); this.burst(l.x * TS + 8, l.y * TS + 4, 12, "#ffb02b", 120, 0.5, 2, -60);
+      if (!rm.lanterns.some((q) => q !== l && q.lit)) { d.puzzleT = 6; this.say("The flame catches. Quickly, the others!"); }
+      if (rm.lanterns.every((q) => q.lit)) { d.puzzleT = 0; this.say("The lanterns burn together. A door grinds open."); this.roomDone(ri); }
+      return;
+    }
+    const ri = Number(id), rm = d.rooms[ri], ch = rm?.chest;
+    if (!rm || !ch || ch.open) return;
+    if (!rm.done) { this.say("The chest is sealed while its guardians stand."); return; }
+    ch.open = true; this.sfx.play("discover");
+    const got = chestLoot(d.b, rm.kind, this.r);
+    for (const [it, n] of got) this.give(it, n);
+    this.burst(ch.x * TS + 8, ch.y * TS, 30, "#ffd23c", 200, 0.7, 3, -60);
+    this.say(`Found: ${got.map(([it, n]) => `${n} ${ITEM_NAME[it]}`).join(", ")}.`);
+  }
+  breachSnap(): BreachSnap | null {
+    const d = this.dungeon;
+    if (!d) return null;
+    const main = d.rooms.filter((r) => r.kind !== "hidden"), ri = this.roomAt(Math.floor((this.p.x + 6) / TS)), rm = d.rooms[ri];
+    return { name: d.info.name, room: Math.max(1, ri + 1), rooms: main.length, here: rm ? ROOM_NAME[rm.kind] : "", mods: d.mods.map((m) => MODS[m].name), foes: this.enemies.filter((e) => e.room === ri && e.hp > 0).length,
+      puzzle: d.puzzleT, done: d.done, secret: d.rooms.some((r) => r.secret?.open) };
+  }
+  /** A breach mouth: a ring of light around a dark wound, swirling. */
+  private drawBreach(tx: number, ty: number, col: string, a: number, now: number) {
+    const c = this.ctx, cx = tx * TS + 8, cy = ty * TS + 14;
+    c.globalAlpha = a;
+    c.fillStyle = "#05030a";
+    for (let y = -18; y <= 18; y += 2) { const hw = Math.round(Math.sqrt(1 - (y / 19) ** 2) * 9); c.fillRect(cx - hw, cy + y, hw * 2, 2); }
+    for (let i = 0; i < 28; i++) {
+      const an = (i / 28) * Math.PI * 2 + now * 1.6, wob = Math.sin(now * 4 + i) * 1.5;
+      c.fillStyle = i % 3 ? col : "#ffffff";
+      c.fillRect(Math.round(cx + Math.cos(an) * (11 + wob)) - 1, Math.round(cy + Math.sin(an) * (20 + wob)) - 1, 2, 2);
+    }
+    for (let i = 0; i < 4; i++) { const an = now * 2.5 + i * 1.57, r = 4 + ((now * 6 + i * 3) % 7); c.fillStyle = col; c.fillRect(Math.round(cx + Math.cos(an) * r), Math.round(cy + Math.sin(an) * r * 1.8), 1, 1); }
+    c.globalAlpha = 1;
+  }
+  /** The breach's own backdrop: its colours, far pillars and arches, drifting motes. */
+  private drawBreachSky(vw: number, vh: number, now: number, cx: number) {
+    const d = this.dungeon, c = this.ctx;
+    if (!d) return;
+    const g = c.createLinearGradient(0, 0, 0, vh);
+    g.addColorStop(0, d.info.back[0]); g.addColorStop(1, d.info.back[1]);
+    c.fillStyle = g; c.fillRect(0, 0, vw, vh);
+    const par = cx * 0.3;
+    c.fillStyle = "rgba(255,255,255,0.04)";
+    for (let i = Math.floor(par / 90) - 1; i * 90 - par < vw + 90; i++) { const x = i * 90 - par; c.fillRect(x, vh * 0.15, 14, vh); c.fillRect(x - 6, vh * 0.15, 26, 6); }
+    c.fillStyle = d.info.mote;
+    for (let i = 0; i < 26; i++) { const x = (((i * 137 - cx * 0.5 + now * 8) % vw) + vw) % vw, y = (((i * 89 - now * (10 + (i % 5) * 4)) % vh) + vh) % vh; c.globalAlpha = 0.25 + (i % 4) * 0.1; c.fillRect(Math.round(x), Math.round(y), 2, 2); }
+    c.globalAlpha = 1;
+  }
+  /** Lanterns, chests and the way out of the breach. */
+  private drawDungeonBits(now: number, lights: number[][]) {
+    const d = this.dungeon, c = this.ctx;
+    if (!d) return;
+    for (const rm of d.rooms) {
+      for (const l of rm.lanterns) {
+        const x = l.x * TS, y = l.y * TS;
+        c.fillStyle = "#2a2018"; c.fillRect(x + 7, y + 6, 2, 10);
+        c.fillStyle = "#4a3a28"; c.fillRect(x + 3, y - 2, 10, 9); c.fillStyle = l.lit ? "#ffd27a" : "#1a140e"; c.fillRect(x + 5, y, 6, 5);
+        if (l.lit) { c.fillStyle = "#ff9a3a"; c.fillRect(x + 7, y - 4 - Math.round(Math.sin(now * 9 + l.x) * 1.5), 2, 3); lights.push([l.x + 0.5, l.y, 6, 0.9]); }
+      }
+      const ch = rm.chest;
+      if (ch && (rm.kind !== "hidden" || d.rooms.some((r) => r.secret?.open))) {
+        const x = ch.x * TS, y = ch.y * TS + 4;
+        c.fillStyle = "#000"; c.fillRect(x - 1, y - 1, 18, 14);
+        c.fillStyle = rm.kind === "heart" ? "#c9a23a" : "#7a4a2a"; c.fillRect(x, y + (ch.open ? 4 : 0), 16, ch.open ? 8 : 12);
+        c.fillStyle = "#e8d6a0"; c.fillRect(x, y + (ch.open ? 4 : 4), 16, 2);
+        if (ch.open) { c.fillStyle = "#3a2414"; c.fillRect(x, y - 3, 16, 4); }
+        else { c.fillStyle = rm.done ? "#ffd23c" : "#666"; c.fillRect(x + 7, y + 5, 2, 3); }
+        if (!ch.open && rm.done) lights.push([ch.x + 0.5, ch.y, 4, 0.6]);
+      }
+    }
+    const ex = this.breachExit();
+    if (d.done && ex) { this.drawBreach(Math.floor(ex[0] / TS), Math.floor(ex[1] / TS) - 0, "#ffffff", 1, now); lights.push([ex[0] / TS, ex[1] / TS, 6, 0.9]); }
+    this.drawBreach(d.startX - 1, (d.rooms[0]?.floor ?? 200) - 3, d.info.mote, 0.5, now); // the way you came in
+  }
+
+  // ---------- spiritual sensing ----------
+  /** Sensing: on for this many seconds more. */
+  senseT = 0;
+  senseRange() { return 260 * this.st.spirit; }
+  /** [U] Feel for spiritual pressure: foes (through walls), hidden breaches and chambers, treasure, people. Each race
+   *  feels it its own way; a stronger Spiritual Pressure reaches further and sees through an ancient one's hiding. */
+  sense(): boolean {
+    if (this.senseT > 0 || this.deadT > 0) return false;
+    if ((this.cds["sense"] ?? 0) > 0) { this.say("Your senses are still settling."); return false; }
+    const cost = Math.round(15 * this.costMod());
+    if (this.hollow <= 0 && this.p.rei < cost) { this.say("Not enough reiatsu to sense."); return false; }
+    if (this.hollow <= 0) this.p.rei -= cost;
+    this.senseT = 3 + Math.min(4, Math.max(0, (this.st.spirit - 1) * 6)); this.cds["sense"] = 10;
+    const p = this.p, range = this.senseRange();
+    this.burst(p.x + 6, p.y + 14, 30, this.char.races.includes("hollow") ? "#ff3a5a" : this.char.races.includes("quincy") ? "#8fd8ff" : "#e8f0ff", 360, 0.5, 2, 0);
+    this.sfx.play("discover");
+    for (const b of this.breachesNear(Math.floor((p.x + 6) / TS), Math.ceil(range / TS) + 2)) {
+      if (!b.hidden || this.prog.breaches.found.includes(b.id) || Math.hypot(b.x * TS - p.x, b.y * TS - p.y) > range) continue;
+      this.prog.breaches.found.push(b.id); this.banner("Hidden breach sensed", BREACH[b.kind].name);
+    }
+    const d = this.dungeon;
+    if (d) {
+      const ri = this.roomAt(Math.floor((p.x + 6) / TS)), rm = d.rooms[ri], sc = rm?.secret;
+      if (sc && !sc.open) {
+        sc.open = true;
+        for (let x = sc.x0; x < sc.x1; x++) { d.tiles[(sc.y - 1) * d.w + x] = AIR; this.pocketTop(x); }
+        this.burst((sc.x0 + 2) * TS, (sc.y - 1) * TS, 20, d.info.mote, 160, 0.6, 2, 0);
+        this.banner(ROOM_NAME.hidden, "Your senses find a hollow above");
+      }
+    }
+    return true;
+  }
+  /** An ancient elite hides its pressure: unseen unless sensed by someone strong enough, or very close. */
+  concealed(e: Enemy) {
+    if (e.el !== "ancient") return false;
+    const close = Math.hypot(e.x - this.p.x, e.y - this.p.y) < 70;
+    return !close && !(this.senseT > 0 && this.st.spirit >= 1.2) && e.hurt <= 0;
+  }
+  private drawSense(now: number, cx: number, cy: number, vw: number, vh: number) {
+    const c = this.ctx, p = this.p, range = this.senseRange(), races = this.char.races, px = p.x + 6, py = p.y + 14;
+    const a = Math.min(1, this.senseT * 2), t0 = (now * 0.001) % 1;
+    c.globalAlpha = 0.25 * a; c.strokeStyle = races.includes("hollow") ? "#ff3a5a" : races.includes("quincy") ? "#8fd8ff" : "#e8f0ff"; c.lineWidth = 1;
+    c.beginPath(); c.arc(px, py, range * t0, 0, Math.PI * 2); c.stroke();
+    const mark = (x: number, y: number, col: string, label = "", r = 6) => {
+      const inView = x > cx + 8 && x < cx + vw - 8 && y > cy + 8 && y < cy + vh - 8;
+      c.globalAlpha = a;
+      if (inView) { c.strokeStyle = col; c.lineWidth = 1; c.strokeRect(Math.round(x - r), Math.round(y - r), r * 2, r * 2); if (label) { c.font = "8px 'Pixelify Sans', monospace"; c.textAlign = "center"; c.fillStyle = col; c.fillText(label, x, y - r - 3); } return; }
+      const ex = Math.max(cx + 12, Math.min(cx + vw - 12, x)), ey = Math.max(cy + 12, Math.min(cy + vh - 12, y)), an = Math.atan2(y - ey, x - ex);
+      c.fillStyle = col; c.save(); c.translate(ex, ey); c.rotate(an); c.beginPath(); c.moveTo(7, 0); c.lineTo(-4, -4); c.lineTo(-4, 4); c.closePath(); c.fill(); c.restore();
+    };
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const ex = e.x + e.w / 2, ey = e.y + e.h / 2;
+      if (Math.hypot(ex - px, ey - py) > range * (isBoss(e) ? 2.5 : 1)) continue;
+      if (e.el === "ancient" && this.st.spirit < 1.2 && !isBoss(e)) continue; // it hides from the weak
+      const col = isBoss(e) ? "#ffd23c" : e.el ? ELITE_COLOR[e.el] : "#ff4a5a";
+      if (races.includes("reaper")) { c.globalAlpha = 0.45 * a; c.fillStyle = "#e8f0ff"; c.fillRect(e.x, e.y, e.w, e.h); } // a Shinigami sees their shapes
+      if (races.includes("hollow")) { c.globalAlpha = 0.35 * a; c.strokeStyle = e.hp < e.max / 2 ? "#ff1d3d" : "#a43cff"; c.setLineDash([3, 4]); c.lineDashOffset = -now * 0.02; c.beginPath(); c.moveTo(px, py); c.lineTo(ex, ey); c.stroke(); c.setLineDash([]); } // a Hollow smells the trail
+      mark(ex, ey, col, races.includes("reaper") && isBoss(e) ? "!!" : e.hp < e.max / 2 && races.includes("hollow") ? "prey" : "", Math.max(6, Math.min(16, e.w / 2 + 2)));
+    }
+    for (const n of this.npcs) if (Math.hypot(n.x - px, n.y - py) < range) mark(n.x + 6, n.y + 14, "#7dffa0");
+    for (const b of this.breachesNear(Math.floor(px / TS), Math.ceil(range / TS) + 2)) if (Math.hypot(b.x * TS - px, b.y * TS - py) < range * 1.5) mark(b.x * TS + 8, b.y * TS + 14, BREACH[b.kind].mote, "breach", 10);
+    // the reishi in things: a Quincy feels treasure and ore from further away; others only what is close
+    const tr = Math.ceil((races.includes("quincy") ? range * 1.4 : range * 0.6) / TS), tx0 = Math.floor(px / TS), ty0 = Math.floor(py / TS);
+    for (let y = ty0 - tr; y <= ty0 + tr; y++) for (let x = tx0 - tr; x <= tx0 + tr; x++) {
+      const t = this.get(x, y);
+      if (isChest(t) || t === TABLET || t === RELIC) mark(x * TS + 8, y * TS + 8, t === TABLET ? "#d9cfb0" : "#ffd23c", "", 7);
+      else if (races.includes("quincy") && (t === SHARD || t === CRYSTAL || t === HEART || t === MOON)) { c.globalAlpha = 0.6 * a; c.strokeStyle = "#8fd8ff"; c.strokeRect(x * TS + 2, y * TS + 2, TS - 4, TS - 4); }
+    }
+    if (this.dungeon) for (const rm of this.dungeon.rooms) if (rm.secret && !rm.secret.open) mark((rm.secret.x0 + 2) * TS, (rm.secret.y - 2) * TS, this.dungeon.info.mote, "?", 8);
+    c.globalAlpha = 1;
+  }
+
+  // ---------- elite foes ----------
+  /** How often a wandering foe is an elite (tests set it). */
+  eliteChance = ELITE_CHANCE;
+  /** Make a foe an elite of a variant: stronger, its own way of fighting, its own look. Never a boss. */
+  makeElite(e: Enemy, el: EliteId) {
+    if (isBoss(e) || e.kind === "rift" || e.kind === "spirit" || e.el) return;
+    e.el = el; e.elT = 1.5 + this.r() * 2;
+    e.hp = e.max = Math.round(e.max * ELITE_HP[el]);
+    delete e.postMax; this.initFoe(e);
+    if (el === "armoured") { e.arm = e.armMax = Math.max(e.armMax ?? 0, 10); }
+    else if (el === "ancient") { e.arm = e.armMax = Math.max(e.armMax ?? 0, 6); e.w = Math.round(e.w * 1.15); }
+    else if (el === "hunter") { e.aggro = true; e.lost = 99; }
+  }
+  /** What an elite does besides its kind's own fighting. */
+  private eliteTick(e: Enemy, dx: number, dy: number, l: number, dt: number) {
+    e.elT = (e.elT ?? 2) - dt;
+    if (e.el === "corrupted") { // a poisoned air around it
+      for (const t of this.everyone()) if (Math.hypot(t.x + 6 - (e.x + e.w / 2), t.y + 14 - (e.y + e.h / 2)) < 64) { this.strike(t, 5 * dt, e.x + e.w / 2, true, { e }); if (t === this.p) this.p.rei = Math.max(0, this.p.rei - 6 * dt); }
+      if (Math.random() < dt * 10) this.parts.push({ x: e.x + Math.random() * e.w, y: e.y + Math.random() * e.h, vx: (Math.random() - 0.5) * 30, vy: -30, life: 0.6, color: "#a43cff", s: 2, g: 0 });
+    }
+    if (e.el === "elite" && e.aggro && e.elT <= 0 && l < 420) { // its power, in a spread
+      e.elT = 3;
+      const an = Math.atan2(dy, dx);
+      for (const o of [-0.25, 0, 0.25]) this.shoot({ x: e.x + e.w / 2, y: e.y + e.h / 3, vx: Math.cos(an + o) * 380, vy: Math.sin(an + o) * 380, life: 1.4, dmg: 12, friendly: false, color: "#ffd23c", r: 5, pierce: false });
+    }
+    if (e.el === "ancient" && e.aggro && e.elT <= 0 && l < 300) { // a heavy wave of old pressure
+      e.elT = 4.5;
+      this.shoot({ x: e.x + e.w / 2, y: e.y + e.h / 2, vx: Math.sign(dx || 1) * 300, vy: 0, life: 1.4, dmg: 20, friendly: false, color: "#e8e4dc", r: 11, pierce: true, shape: "wave" });
+    }
+  }
+  /** Corrupted foes (and every foe in an unstable breach) burst when they fall. */
+  private deathBurst(e: Enemy) {
+    const x = e.x + e.w / 2, y = e.y + e.h / 2, col = e.el === "corrupted" ? "#a43cff" : this.dungeon?.info.mote ?? "#ff6a5a";
+    for (let i = 0; i < 8; i++) { const an = (i / 8) * Math.PI * 2; this.shoot({ x, y, vx: Math.cos(an) * 230, vy: Math.sin(an) * 230, life: 0.8, dmg: 9, friendly: false, color: col, r: 4, pierce: false, shape: "orb" }); }
+    this.burst(x, y, 20, col, 220, 0.5, 3, 0);
+  }
+  /** An elite's aura and name. */
+  private drawElite(e: Enemy, now: number) {
+    const c = this.ctx, el = e.el;
+    if (!el) return;
+    const col = ELITE_COLOR[el], cx = e.x + e.w / 2, pulse = 0.35 + Math.sin(now * 0.006 + e.x) * 0.15;
+    c.globalAlpha = pulse; c.fillStyle = col;
+    for (let i = 0; i < 10; i++) { const an = (i / 10) * Math.PI * 2 + now * 0.003; c.fillRect(Math.round(cx + Math.cos(an) * (e.w / 2 + 5)) - 1, Math.round(e.y + e.h / 2 + Math.sin(an) * (e.h / 2 + 4)) - 1, 2, 2); }
+    if (el === "swift" && Math.abs(e.vx) > 60) { c.globalAlpha = 0.25; c.fillRect(e.x - Math.sign(e.vx) * 8, e.y + 4, e.w, e.h - 8); }
+    c.globalAlpha = 1;
+    c.font = "bold 8px 'Pixelify Sans', monospace"; c.textAlign = "center"; c.lineWidth = 2; c.strokeStyle = "#000"; c.fillStyle = col;
+    const tag = `${ELITE_NAME[el]}${e.room !== undefined && this.dungeon?.rooms[e.room]?.kind === "heart" ? " · Heart" : ""}`;
+    c.strokeText(tag, cx, e.y - 11); c.fillText(tag, cx, e.y - 11);
+  }
+
+  // ---------- breach finds ----------
+  /** A Mastery Ember: movement mastery and the most used ability's mastery grow at once. */
+  useEmber() {
+    if (this.inv.ember <= 0) return;
+    this.inv.ember--;
+    this.moveXp(40);
+    const top = Object.entries(this.prog.abil).sort((a, b) => b[1] - a[1])[0];
+    if (top) this.prog.abil[top[0]] = top[1] + 40;
+    this.text(this.p.x + 6, this.p.y - 8, "mastery +40", "#ff9a3a"); this.burst(this.p.x + 6, this.p.y + 14, 16, "#ff9a3a", 140, 0.6, 3, -80);
+  }
+  /** An Ancient Inscription: read what the breach remembered. Each new one adds to your knowledge. */
+  readInscription() {
+    if (this.inv.inscription <= 0) return;
+    this.inv.inscription--;
+    const read = this.prog.know.tablets, unread = INSCRIPTIONS.map((_, i) => i).filter((i) => !read.includes(`insc:${i}`));
+    const i = unread.length ? unread[Math.floor(this.r() * unread.length)]! : Math.floor(this.r() * INSCRIPTIONS.length);
+    if (unread.length) { read.push(`insc:${i}`); this.addXp(20); }
+    this.banner(unread.length ? "Inscription deciphered" : "A familiar inscription", INSCRIPTIONS[i] ?? "");
+    this.say(`"${INSCRIPTIONS[i] ?? ""}"`); this.sfx.play("discover");
+  }
+
   /** The Inner World's sky: its own colours and far shapes, drifting motes. Drawn over the world's backdrop. */
   private drawInnerSky(vw: number, vh: number, now: number, cx: number) {
     const inn = this.inner, c = this.ctx;
@@ -3801,7 +4211,7 @@ export class Game {
     if (!released || (this.cds["bow"] ?? 0) > 0) return;
     const type = ARROWS[w.rei ? this.arrow : 0] ?? ARROWS[0];
     if (w.rei) {
-      const cost = w.rei * type.cost * (1 + charge) * this.st.cost * (this.unlocked.has("blend") ? 0.8 : 1);
+      const cost = w.rei * type.cost * (1 + charge) * this.st.cost * this.costMod() * (this.unlocked.has("blend") ? 0.8 : 1);
       if (p.rei < cost) { this.say("Not enough reiatsu to form an arrow."); return; }
       p.rei -= cost;
     } else if (w.ammo) {
@@ -4001,7 +4411,7 @@ export class Game {
   // ---------- shared worlds ----------
   others = new Map<string, Remote>();
   /** Everyone an enemy can hurt: this player and, on the host, the rest of the party. */
-  everyone(): Target[] { if (this.inner) return [this.p]; return this.coop && this.others.size ? [this.p, ...this.others.values()].filter((t) => !("realm" in t) || t.realm === this.realm) : [this.p]; }
+  everyone(): Target[] { if (this.pocket) return [this.p]; return this.coop && this.others.size ? [this.p, ...this.others.values()].filter((t) => !("realm" in t) || t.realm === this.realm) : [this.p]; }
   targetOf(e: Body): Target {
     let best: Target = this.p, bd = Infinity;
     for (const t of this.everyone()) { const d = Math.abs(t.x - e.x) + Math.abs(t.y - e.y); if (d < bd) { bd = d; best = t; } }
@@ -4009,7 +4419,7 @@ export class Game {
   }
   /** Called on the host when an enemy hurts another player: that player's game takes the damage. */
   onStrike: ((id: string, dmg: number, fromX: number, tick: boolean, src?: { e?: number | undefined; heavy: boolean }) => void) | null = null;
-  strike(t: Target, dmg: number, fromX: number, tick = false, src?: HitSrc) { if (t === this.p) this.hurtPlayer(dmg, fromX, tick, src); else if ("id" in t) this.onStrike?.(t.id, dmg, fromX, tick, src ? { e: (src.e as Enemy | undefined)?.id, heavy: !!src.heavy || !!src.noParry } : undefined); }
+  strike(t: Target, dmg: number, fromX: number, tick = false, src?: HitSrc) { const el = (src?.e as Enemy | undefined)?.el; if (el) dmg *= ELITE_DMG[el]; if (t === this.p) this.hurtPlayer(dmg, fromX, tick, src); else if ("id" in t) this.onStrike?.(t.id, dmg, fromX, tick, src ? { e: (src.e as Enemy | undefined)?.id, heavy: !!src.heavy || !!src.noParry } : undefined); }
   /** A guest only carries the host's enemies forward between updates. */
   guestEnemies(dt: number) { for (const e of this.enemies) { e.x += e.vx * dt; e.y += e.vy * dt; e.t += dt; e.hurt -= dt; } }
 
@@ -4021,7 +4431,7 @@ export class Game {
         if (h.warn <= 0) { // the warning is over: the Cero lands
           h.fire = 0.3; this.sfx.play("boom"); this.shake = Math.min(12, this.shake + 5);
           this.burst(h.x, h.gy, 18, h.c ?? "#b45cff", 240, 0.5); this.burst(h.x, h.gy, 8, "#ffffff", 160, 0.3, 3, 0);
-          if (!this.guest || this.inner) for (const t of this.everyone()) if (Math.abs(t.x + 6 - h.x) < (h.w ?? 44) / 2 && t.y < h.gy + 8) this.strike(t, h.dmg, h.x, false, { heavy: true }); // a falling Cero: dodge it, a guard will not stop it
+          if (!this.guest || this.pocket) for (const t of this.everyone()) if (Math.abs(t.x + 6 - h.x) < (h.w ?? 44) / 2 && t.y < h.gy + 8) this.strike(t, h.dmg, h.x, false, { heavy: true }); // a falling Cero: dodge it, a guard will not stop it
         }
       } else h.fire -= dt;
     }
@@ -4224,7 +4634,7 @@ export class Game {
     }
     const home = live("living");
     return {
-      v: this.legacy ? 1 : 2, deco: true, gen: this.gen, seed: this.seed, wielder: this.z.wielder, diff: home ? diffOf(home.tiles, home.orig) : [], x: Math.round(this.inner ? this.inner.stash.x : this.p.x), y: Math.round(this.inner ? this.inner.stash.y : this.p.y), hp: Math.round(this.p.hp), rei: Math.round(this.p.rei),
+      v: this.legacy ? 1 : 2, deco: true, gen: this.gen, seed: this.seed, wielder: this.z.wielder, diff: home ? diffOf(home.tiles, home.orig) : [], x: Math.round(this.pocket ? this.pocket.stash.x : this.p.x), y: Math.round(this.pocket ? this.pocket.stash.y : this.p.y), hp: Math.round(this.p.hp), rei: Math.round(this.p.rei),
       maxHp: this.maxHp, inv: { ...this.inv }, hotbar: [...this.hotbar], pack: this.packSave(), unlocked: [...this.unlocked], time: this.time, day: this.day, look: this.look,
       ...(beds.living ? { spawn: beds.living } : {}),
       realm: this.realm, realms, beds, at: { ...this.at, [this.realm]: [Math.round(this.p.x), Math.round(this.p.y)] },
@@ -4279,7 +4689,7 @@ export class Game {
   /** What other players need to draw this player. Read by the network session; never touches the canvas. */
   netState() {
     const p = this.p, slot = this.hotbar[this.sel] ?? null;
-    const inn = this.inner;
+    const inn = this.pocket;
     return {
       realm: this.realm, x: inn ? inn.stash.x : p.x, y: inn ? inn.stash.y : p.y, vx: inn ? 0 : p.vx, vy: inn ? 0 : p.vy, face: (p.face < 0 ? -1 : 1) as 1 | -1, ground: p.ground,
       ...(inn ? { tr: true } : {}),
@@ -4353,7 +4763,7 @@ export class Game {
     this.frameZoom();
     const c = this.ctx, p = this.p, dpr = window.devicePixelRatio || 1, now = performance.now() / 1000;
     const fx0 = this.cine ? this.cine.x : p.x + 6, fy0 = this.cine ? this.cine.y : p.y + 10;
-    const tcx = this.inner ? Math.max(0, Math.min(Math.max(0, this.inner.w * TS - this.vw), fx0 - this.vw / 2)) : this.endless ? fx0 - this.vw / 2 : Math.max(0, Math.min(WW * TS - this.vw, fx0 - this.vw / 2)), tcy = Math.max(0, Math.min(WH * TS - this.vh, fy0 - this.vh / 2 - (this.giantNear && !this.cine ? this.vh * 0.3 : 0))); // look up at a giant
+    const pkt = this.pocket, tcx = pkt ? Math.max(0, Math.min(Math.max(0, pkt.w * TS - this.vw), fx0 - this.vw / 2)) : this.endless ? fx0 - this.vw / 2 : Math.max(0, Math.min(WW * TS - this.vw, fx0 - this.vw / 2)), tcy = Math.max(0, Math.min(WH * TS - this.vh, fy0 - this.vh / 2 - (this.giantNear && !this.cine ? this.vh * 0.3 : 0))); // look up at a giant
     if (this.cam.x < 0 || Math.abs(tcx - this.cam.x) > 400 || Math.abs(tcy - this.cam.y) > 400) { this.cam.x = tcx; this.cam.y = tcy; }
     else { this.cam.x += (tcx - this.cam.x) * 0.18; this.cam.y += (tcy - this.cam.y) * 0.18; }
     const cx = Math.floor(this.cam.x + (Math.random() - 0.5) * this.shake), cy = Math.floor(this.cam.y + (Math.random() - 0.5) * this.shake);
@@ -4457,14 +4867,15 @@ export class Game {
     }
     ridge(0.16, nb, 90, nearCol, 11);
     if (this.inner) this.drawInnerSky(vw, vh, now, cx); // the Inner World's own sky over everything behind
+    else if (this.dungeon) this.drawBreachSky(vw, vh, now, cx);
 
     c.translate(-cx, -cy);
-    const open = this.endless || !!this.inner;
+    const open = this.endless || !!this.pocket;
     const x0 = open ? Math.floor(cx / TS) : Math.max(0, Math.floor(cx / TS)), x1 = open ? Math.ceil((cx + vw) / TS) : Math.min(WW - 1, Math.ceil((cx + vw) / TS));
     const y0 = Math.max(0, Math.floor(cy / TS)), y1 = Math.min(WH - 1, Math.ceil((cy + vh) / TS));
     const lights: number[][] = [[ptx, pty, this.bankai ? 10 : 6, this.bankai || this.hollow > 0 ? 0.9 : 0.55]];
     const glowTiles: number[][] = [];
-    if (!this.inner) this.drawTrees(x0, x1, y0, y1, now);
+    if (!this.pocket) this.drawTrees(x0, x1, y0, y1, now);
     // tiles
     for (let y = y0 - 9; y <= y1 + 9; y++) for (let x = x0 - 9; x <= x1 + 9; x++) {
       const t = this.get(x, y);
@@ -4501,9 +4912,11 @@ export class Game {
       if (mp > 0.66) { c.fillRect(mx + 11, my + 11, 3, 1); c.fillRect(mx + 5, my + 12, 1, 3); c.fillRect(mx + 2, my + 3, 4, 1); c.fillRect(mx + 12, my + 2, 1, 4); }
     }
     for (const d of this.drops) this.drawDrop(d, now);
-    for (const e of this.enemies) this.drawEnemy(e, now);
+    for (const e of this.enemies) { const hid = this.concealed(e); if (hid) c.globalAlpha = 0.1; this.drawEnemy(e, now); c.globalAlpha = 1; }
     this.drawDeaths(now);
     this.drawHazards(now);
+    if (!this.pocket) for (const b of this.breachesNear(Math.floor((cx + vw / 2) / TS), Math.ceil(vw / TS / 2) + 20)) { const shown = this.breachShown(b); if (!shown && this.senseT <= 0) continue; this.drawBreach(b.x, b.y, BREACH[b.kind].mote, shown ? 1 : 0.45, now); if (shown) lights.push([b.x + 0.5, b.y + 1, 6, 0.85]); }
+    if (this.dungeon) this.drawDungeonBits(now, lights);
     for (const n of this.npcs) {
       if (n.x < cx - 40 || n.x > cx + vw + 40) continue;
       if (Math.abs(p.x - n.x) > 8) n.face = p.x > n.x ? 1 : -1;
@@ -4529,7 +4942,7 @@ export class Game {
       for (const q of gh.color ? [...b.legs, ...b.upper] : b.upper) c.fillRect(q[0], q[1], q[2], q[3]);
       c.restore(); c.globalAlpha = 1;
     }
-    if (!this.inner) for (const o of this.others.values()) if (o.realm === this.realm && !o.tr) this.drawRemote(o, now); // someone in their Inner World is not here
+    if (!this.pocket) for (const o of this.others.values()) if (o.realm === this.realm && !o.tr) this.drawRemote(o, now); // someone in their Inner World is not here
     this.drawPlayer(now);
     // lighting
     for (const pr of this.projs) lights.push([pr.x / TS, pr.y / TS, 3 + pr.r / 5, 0.8]);
@@ -4539,7 +4952,7 @@ export class Game {
     if (heldLight) { const hp = this.handPos(); lights.push([hp.x / TS, hp.y / TS, heldLight.reach * (0.96 + 0.04 * Math.sin(now * 11)), 1]); }
     // every other player gives light too: their own glow, a released form, and a torch or lantern in hand
     for (const o of this.others.values()) {
-      if (o.realm !== this.realm || o.tr || this.inner) continue;
+      if (o.realm !== this.realm || o.tr || this.pocket) continue;
       lights.push([(o.x + 6) / TS, (o.y + 14) / TS, o.form ? 10 : 6, o.form || o.mask ? 0.9 : 0.55]);
       const hl = heldLightOf(o.held);
       if (hl) { const hx = o.x + 6 + o.face * 9, hy = o.y + 19; lights.push([hx / TS, hy / TS, hl.reach * (0.96 + 0.04 * Math.sin(now * 11 + o.x)), 1]); }
@@ -4553,11 +4966,11 @@ export class Game {
       const emit = this.spreadLight(lights, x0, x1, y0, y1, now);
       const M = LIGHT_MARGIN, gw = lw + M * 2;
       // the dark itself has a colour: violet in Hueco Mundo, deep blue in Soul Society, near-black at home
-      const [ar, ag, ab] = this.inner ? this.inner.theme.tint : CAVE_TINT[this.realm], pcx = ptx, pcy = pty;
+      const [ar, ag, ab] = this.pocket ? this.pocket.tint : CAVE_TINT[this.realm], pcx = ptx, pcy = pty;
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         let dep = 99;
         for (let dx = -5; dx <= 5; dx++) { const d = y - (this.topAt(x + dx) ?? 0) + Math.abs(dx) * 1.2; if (d < dep) dep = d; }
-        const sky = this.inner ? this.inner.theme.light : day;
+        const sky = this.pocket ? this.pocket.light : day;
         let L = dep <= 0 ? sky : Math.max(0, 1 - dep / 9) * sky;
         if (dep > 0) {
           // cave ambience: underground is never pitch black right away. Rock a few blocks from you stays faintly
@@ -4584,7 +4997,7 @@ export class Game {
     const el = this.z.element, col = ELEMENT_COLOR[el];
     c.globalCompositeOperation = "lighter";
     if (heldLight) { const hp = this.handPos(); this.glow(hp.x, hp.y - 4, heldLight.reach * 4.2 + Math.sin(now * 11) * 3, heldLight.color, 0.34); }
-    for (const o of this.others.values()) { const hl = o.realm === this.realm && !o.tr && !this.inner ? heldLightOf(o.held) : null; if (hl) this.glow(o.x + 6 + o.face * 7, o.y + 8, hl.reach * 4.2 + Math.sin(now * 11 + o.x) * 3, hl.color, 0.34); }
+    for (const o of this.others.values()) { const hl = o.realm === this.realm && !o.tr && !this.pocket ? heldLightOf(o.held) : null; if (hl) this.glow(o.x + 6 + o.face * 7, o.y + 8, hl.reach * 4.2 + Math.sin(now * 11 + o.x) * 3, hl.color, 0.34); }
     for (const gt of glowTiles) {
       const t = gt[2], gx = gt[0] ?? 0, gy = gt[1] ?? 0;
       if (t === LANTERN) this.glow(gx, gy, 58, "#7fe6ff", 0.36);
@@ -4605,7 +5018,7 @@ export class Game {
     }
     for (const d of this.drops) this.glow(d.x, d.y, 11, ITEM_COLOR[d.item], 0.35);
     if (this.bankai || this.hollow > 0) this.glow(p.x + 6, p.y + 14, 46 + Math.sin(now * 10) * 4, this.hollow > 0 ? "#ff2347" : col, 0.4);
-    for (const o of this.others.values()) if (o.realm === this.realm && !o.tr && !this.inner && (o.form || o.mask)) this.glow(o.x + 6, o.y + 14, 40 + Math.sin(now * 10) * 4, o.mask ? "#ff2347" : "#c9d4ff", 0.35);
+    for (const o of this.others.values()) if (o.realm === this.realm && !o.tr && !this.pocket && (o.form || o.mask)) this.glow(o.x + 6, o.y + 14, 40 + Math.sin(now * 10) * 4, o.mask ? "#ff2347" : "#c9d4ff", 0.35);
     for (const pr of this.projs) this.glow(pr.x, pr.y, pr.r * 3.2, pr.color, 0.6);
     c.globalCompositeOperation = "source-over";
     // eyes that shine in the dark: yellow while unaware, red once they have seen you
@@ -4668,9 +5081,12 @@ export class Game {
         for (let i = 0; i < 6; i++) { c.save(); c.translate(ex, ey); c.rotate((i / 6) * Math.PI * 2 + 0.3); c.fillRect(4, -2, e.w * 0.5 + 12, 4); c.restore(); }
         c.globalAlpha = 1;
       }
+      if (this.concealed(e)) continue;
       if (e.hp < e.max && !isBoss(e)) { c.fillStyle = "#000"; c.fillRect(e.x - 1, e.y - 8, e.w + 2, 4); c.fillStyle = "#e0253f"; c.fillRect(e.x, e.y - 7, e.w * Math.max(0, e.hp / e.max), 2); }
       this.drawGuardState(e, now);
+      if (e.el) this.drawElite(e, now);
     }
+    if (this.senseT > 0) this.drawSense(now, cx, cy, vw, vh);
     c.font = "bold 9px 'Pixelify Sans', monospace"; c.textAlign = "center"; c.lineWidth = 2; c.strokeStyle = "#000";
     for (const t of this.texts) { c.globalAlpha = Math.min(1, t.life * 3); c.strokeText(t.text, t.x, t.y); c.fillStyle = t.color; c.fillText(t.text, t.x, t.y); }
     c.globalAlpha = 1;
@@ -5627,7 +6043,8 @@ export class Game {
   drawMini(cv: HTMLCanvasElement) {
     const m = cv.getContext("2d");
     if (!m) return;
-    if (this.inner) { m.fillStyle = "#05030a"; m.fillRect(0, 0, cv.width, cv.height); m.fillStyle = this.inner.theme.mote; m.font = "9px monospace"; m.textAlign = "center"; m.fillText("Inner World", cv.width / 2, cv.height / 2 + 3); return; }
+    const pk = this.pocket;
+    if (pk) { m.fillStyle = "#05030a"; m.fillRect(0, 0, cv.width, cv.height); m.fillStyle = pk.mote; m.font = "9px monospace"; m.textAlign = "center"; m.fillText(pk.label, cv.width / 2, cv.height / 2 + 3); return; }
     const w = cv.width, h = cv.height, p = this.p;
     const ptx = Math.floor((p.x + 6) / TS), pty = Math.floor((p.y + 14) / TS);
     const ox = this.endless ? ptx - (w >> 1) : Math.max(0, Math.min(WW - w, ptx - (w >> 1))), oy = Math.max(0, Math.min(WH - h, pty - (h >> 1)));
@@ -5662,7 +6079,7 @@ export class Game {
     for (const n of this.npcs) where[n.id] = [Math.floor(n.x / TS) - px, Math.floor(n.y / TS) - py];
     for (const s of this.sites[this.realm] ?? []) { const d: [number, number] = [s.x + (s.w >> 1) - px, s.y - py], o = where[s.tag]; if (!o || Math.abs(d[0]) + Math.abs(d[1]) < Math.abs(o[0]) + Math.abs(o[1])) where[s.tag] = d; }
     const safe = !!this.safe && px > this.safe[0] && px < this.safe[1];
-    const place = this.realm === "hueco" ? (depth > 12 ? "Menos Forest" : "Hueco Mundo") : depth > 90 ? "The Depths" : depth > 12 ? "Underground"
+    const place = this.pocket ? this.pocket.label : this.realm === "hueco" ? (depth > 12 ? "Menos Forest" : "Hueco Mundo") : depth > 90 ? "The Depths" : depth > 12 ? "Underground"
       : this.realm === "soul" ? (safe ? "Seireitei" : "Rukongai") : depth < -14 ? "Above the clouds" : b === "desert" ? "Pale Dunes" : b === "snow" ? "Frozen Peaks" : "Karakura Woods";
     return {
       hp: this.p.hp, maxHp: this.hpMax, rei: this.p.rei, maxRei: this.maxRei(), inv: { ...this.inv }, sel: this.sel, hotbar: [...this.hotbar],
@@ -5680,6 +6097,8 @@ export class Game {
         return { style: st, name: MOVE_NAME[st], lvl, xp: this.prog.move[st] ?? 0, next: MOVE_XP[lvl + 1] ?? 0, left: (this.cds["move"] ?? 0) > 0.15 ? 0 : Math.max(0, chainLeft), chains: ms.chains, cd: Math.max(0, this.cds["move"] ?? 0), perk: MOVE_PERKS[st][lvl] ?? "", nextPerk: MOVE_PERKS[st][lvl + 1] ?? "" }; })(),
       counter: this.counterT > 0,
       trial: this.trialSnap(),
+      sense: { on: this.senseT > 0, cd: Math.max(0, this.cds["sense"] ?? 0), cost: Math.round(15 * this.costMod()) },
+      breach: this.breachSnap(),
       powers: this.char.races.flatMap((r) => { const pw = this.power(r); return pw ? [{ race: r, name: known ? pw.name : "???", wielder: known ? pw.wielder : "???", technique: known ? pw.technique : "???", element: pw.element, second: this.unlocked.has("schrift") || r !== "quincy" ? pw.second ?? "" : "" }] : []; }),
       forms: FORMS.filter((f) => this.char.races.includes(f.race)).map((f) => ({ id: f.id, race: f.race, name: f.name, level: f.level, unlocked: this.unlocked.has(f.id), blurb: f.blurb })),
       form: this.bankai ? formById(this.formId)?.name ?? "Bankai" : "", aiming: this.p.aim, charge: this.p.charge, arrow: this.arrow, arrows: this.arrowsKnown(),

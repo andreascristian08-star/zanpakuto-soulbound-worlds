@@ -261,6 +261,15 @@ const BUILD: Record<IconId, () => Rect[]> = {
     "oWoPPPPkkPPPPoWo", "oWokkkkkkkkkkoWo", "oWoPPPPkkPPPPoWo", "oWoPPPPkkPPPPoWo", "oWoPPPPkkPPPPoWo", "oWokkkkkkkkkkoWo", "oWoPPPPkkPPPPoWo", "oooooooooooooooo",
   ], { R: "#c8102e", P: "#f1ead8", k: "#7d5129", W: "#8a5a2f" }),
   moon: () => gem("#cfd6ff"), whitewall: () => block("#ecebe4", "brick"),
+  breachshard: () => art([
+    "......oo........", ".....oTTo.......", "....oTLTTo......", "....oTLTTo...oo.", "...oTTLTTDo.oTTo", "...oTTTTTDooTLTo", "..oTTLTTTDDoTTDo", "..oTTTTTTTDoTDo.", "..oTTTTTDDo.oo..", "...oTTTDDo......", "....oooooo......",
+  ], { T: "#6ae0c8", L: "#e8fff8", D: "#2a8a78" }, 2),
+  ember: () => art([
+    ".......oo.......", "......oYYo......", ".....oYWYo......", "....oYWWYYo.....", "....oYWWWYo..o..", "...oOYYWYYOooYo.", "...oOOYYYOOoYYo.", "..oROOOOOOOROoo.", "..oRROOOOORRo...", "...oRRRRRRRo....", "....ooooooo.....",
+  ], { Y: "#ffd23c", W: "#fff6cf", O: "#ff9a3a", R: "#c8381a" }, 2),
+  inscription: () => art([
+    "..oooooooooooo..", "..oPPPPPPPPPPo..", "..oPKKPKPKKPPo..", "..oPPPPPPPPPPo..", "..oPKPKKKPKKPo..", "..oPPPPPPPPPPo..", "..oPKKPKPPKKPo..", "..oPPPPPPPPPPo..", "..oPKPKKKKPKPo..", "..oPPPPPPPPPDo..", "..oooooooooooo..",
+  ], { P: "#e8dfc0", K: "#5a4a30", D: "#b0a480" }, 2),
   relic: () => art([
     ".......oo.......", "......oRRo......", "......oRRo......", ".....oGGGGo.....", "....oGLGGGGo....", "....oGLGGGDo....", "...oGGLGGGDGo...", "...oGGGGGGDGo...", "..oGGGGGGGGDGo..", "..oooooooooooo..", "......oGGo......", ".......oo.......",
   ], { G: "#d9b44a", L: "#fff2b0", D: "#a8802a", R: "#c8102e" }, 2),

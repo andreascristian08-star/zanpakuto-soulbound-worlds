@@ -2,6 +2,7 @@
 // another player's browser is never trusted, so anything malformed, oversized or out of range is dropped.
 import { z } from "zod";
 import { WH, WW, TS } from "../engine";
+import { ELITES } from "../combat";
 
 export const PROTOCOL = 3;
 /** Movement is sent this often while a player moves, and at IDLE_HZ while they stand still. */
@@ -41,6 +42,7 @@ export const FoeSchema = z.object({
   boss: z.enum(BOSS_IDS).optional(), ph: big.optional(), aim: big.optional(), n: big.optional(), tick: big.optional(),
   /** Posture left (0..1), broken now, armour: 0 none, 1 plated, 2 broken open. */
   po: num(0, 1).optional(), bk: z.boolean().optional(), ar: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
+  /** An elite variant. */ el: z.enum(ELITES).optional(),
 });
 export type Foe = z.infer<typeof FoeSchema>;
 export const ShotSchema = z.object({
@@ -129,7 +131,7 @@ export const HurtSchema = z.object({ k: z.literal("hurt"), v: z.literal(PROTOCOL
 /** A monster fell: everyone who hit it gets their own reward, once. */
 export const KillSchema = z.object({
   k: z.literal("kill"), v: z.literal(PROTOCOL), from: id, id: int.min(1), kind: z.enum(KINDS), max: num(1, 1e6), x: big, y: big, w: num(1, 600), h: num(1, 600),
-  boss: z.enum(BOSS_IDS).optional(), to: z.array(id).max(8),
+  boss: z.enum(BOSS_IDS).optional(), to: z.array(id).max(8), el: z.enum(ELITES).optional(),
   /** Bosses: each rewarded player's share of the experience, by damage dealt (0 for none dealt). */
   shares: z.record(id, num(0, 1)).optional(),
 });

@@ -450,6 +450,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
       if (k === "e") { setCraftOpen((o) => !o); return; }
       if (k === "m") { setMapOpen((o) => !o); return; } // the world map
       if (k === "i") { g.enterTrial(); return; } // answer the voice: the Inner World
+      if (k === "u") { g.sense(); return; } // feel for spiritual pressure
       if (k === "n") { g.sfx.muted = !g.sfx.muted; return; }
       if (k.length === 1 && k >= "0" && k <= "9") g.sel = k === "0" ? 9 : Number(k) - 1;
       if (k === "q") g.cast("q");
@@ -562,6 +563,11 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
               <span className="flex gap-0.5">{Array.from({ length: snap.move.chains }, (_, i) => <i key={i} className={`inline-block h-2 w-2 rounded-full ${i < snap.move.left ? "bg-[#9fe8ff]" : "bg-white/15"}`} />)}</span>
               <span className="rounded-sm bg-black/50 px-1 text-[10px] text-white/70">M{snap.move.lvl}{snap.move.next ? ` ${snap.move.xp}/${snap.move.next}` : ""}</span>
             </div>
+            <button type="button" onClick={() => g?.sense()} data-testid="sense-btn" disabled={snap.sense.on || snap.sense.cd > 0}
+              title={`Spiritual Pressure Detection: feel foes, hidden breaches and chambers, treasure and people nearby (${snap.sense.cost} reiatsu)`}
+              className={`ml-auto flex items-center gap-1 rounded-sm px-1.5 text-xs ${snap.sense.on ? "bg-[#9fe8ff]/30 text-white" : snap.sense.cd > 0 ? "bg-black/40 text-white/40" : "bg-black/50 text-white/85 hover:bg-white/15"}`}>
+              <span className="text-white/60">[U]</span> Sense{snap.sense.on ? " · active" : snap.sense.cd > 0 ? ` · ${Math.ceil(snap.sense.cd)}s` : ""}
+            </button>
             <button type="button" onClick={() => setCharOpen((o) => !o)} className="block w-full text-right" data-testid="level">
               <span>Level {snap.level}</span>{snap.points > 0 && <span className="ml-2 rounded-sm bg-primary px-1.5 text-xs text-primary-foreground">+{snap.points} points · K</span>}
               <span className="mt-0.5 block h-1.5 w-full rounded-sm bg-black/60"><span className="block h-full rounded-sm bg-[#9fe8ff]" style={{ width: `${snap.xpNeed ? (snap.xp / snap.xpNeed) * 100 : 100}%` }} /></span>
@@ -699,7 +705,16 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
             </div>
           )}
           {mapOpen && g && <WorldMap game={g} onClose={() => setMapOpen(false)} />}
-          {g && snap.trial && !snap.trial.inside && (
+          {g && snap.breach && (
+            <div className="absolute left-3 top-24 w-72 rounded-lg border border-white/15 bg-[#06080c]/75 p-2 text-sm backdrop-blur-sm" data-testid="breach-panel">
+              <div className="text-xs uppercase tracking-[0.2em] text-[#9fe8ff]">Spiritual Breach</div>
+              <div className="font-display text-lg">{snap.breach.name}</div>
+              <div className="text-xs text-white/80">{snap.breach.done ? "Cleared: open the heart's chest and leave [T]" : `Room ${snap.breach.room}/${snap.breach.rooms} · ${snap.breach.here}${snap.breach.foes ? ` · ${snap.breach.foes} foes` : ""}`}</div>
+              {snap.breach.puzzle > 0 && <div className="text-xs text-[#ffb02b]" data-testid="breach-puzzle">Lanterns fade in {snap.breach.puzzle.toFixed(1)}s</div>}
+              {snap.breach.mods.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{snap.breach.mods.map((m) => <span key={m} className="rounded-sm bg-[#a43cff]/25 px-1.5 text-[10px] text-[#e3c8ff]">{m}</span>)}</div>}
+            </div>
+          )}
+          {g && snap.trial && !snap.trial.inside && !snap.breach && (
             <button type="button" onClick={() => g.enterTrial()} data-testid="trial-call"
               className="absolute left-1/2 top-16 -translate-x-1/2 animate-pulse rounded-lg border border-[#a45cff] bg-[#12081f]/80 px-4 py-2 text-center text-sm shadow-[0_0_24px_#a45cff66] backdrop-blur-sm transition-colors hover:bg-[#2a1240]/90">
               <span className="block text-xs uppercase tracking-[0.2em] text-[#c9a8ff]">{snap.trial.race === "reaper" ? "A voice is calling" : snap.trial.race === "hollow" ? "Something stirs inside" : "Your blood is singing"}</span>

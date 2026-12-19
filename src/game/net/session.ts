@@ -460,13 +460,14 @@ export class MpSession {
         ...(e.n !== undefined ? { n: e.n } : {}), ...(e.tick !== undefined ? { tick: e.tick } : {}),
         ...(e.postMax ? { po: Math.max(0, Math.min(1, Math.round(((e.post ?? 0) / e.postMax) * 100) / 100)) } : {}), ...((e.brk ?? 0) > 0 ? { bk: true } : {}),
         ...((e.armMax ?? 0) > 0 ? { ar: (e.armOpen ?? 0) > 0 ? 2 as const : (e.arm ?? 0) > 0 ? 1 as const : 0 as const } : {}),
+        ...(e.el ? { el: e.el } : {}),
       };
     });
     const shots = g.worldProjs().filter((p) => !p.friendly).slice(0, 160).map((p) => ({
       x: p.x, y: p.y, vx: p.vx, vy: p.vy, r: p.r, color: p.color, shape: p.shape, life: Math.min(60, Math.max(0, p.life)), ...(p.tall !== undefined ? { tall: p.tall } : {}), ...(p.grav !== undefined ? { grav: p.grav } : {}),
     }));
     const haz = g.worldHazards().slice(0, 40).map((h) => ({ x: h.x, gy: h.gy, warn: h.warn, fire: h.fire, dmg: h.dmg }));
-    const ci = g.cine && g.cine.kind !== "awaken" && !g.inner ? g.cine : null; // an awakening is this player's own moment
+    const ci = g.cine && g.cine.kind !== "awaken" && !g.pocket ? g.cine : null; // an awakening is this player's own moment
     return { foes, shots, haz, ...(ci && ci.kind !== "awaken" ? { cine: { kind: ci.kind, t: Math.max(0, ci.t), dur: ci.dur, x: ci.x, y: ci.y, title: ci.title } } : {}) };
   }
 
@@ -486,7 +487,7 @@ export class MpSession {
     if (!this.leading) return;
     const p = this.peers.get(m.from), g = this.g;
     if (!p?.present || !p.last || p.last.realm !== g.realm) return;
-    if (g.inner) return; // the host is in its Inner World: the world's monsters wait
+    if (g.pocket) return; // the host is in a private place (Inner World, Breach): the world's monsters wait
     const e = g.enemies.find((q) => q.id === m.id);
     if (!e || e.hp <= 0 || (e.kind === "fischer" && (e.state === 9 || g.cine))) return;
     if (Math.hypot(e.x + e.w / 2 - p.last.x, e.y + e.h / 2 - p.last.y) > HIT_RANGE) return;
@@ -545,7 +546,7 @@ export class MpSession {
     const who = this.hitters.get(e.id);
     this.hitters.delete(e.id);
     if (!who?.size) return;
-    this.send({ k: "kill", v: PROTOCOL, from: this.sid, id: e.id, kind: e.kind, max: e.max, x: e.x, y: e.y, w: e.w, h: e.h, ...(e.boss ? { boss: e.boss } : {}), to: [...who].slice(0, 8) });
+    this.send({ k: "kill", v: PROTOCOL, from: this.sid, id: e.id, kind: e.kind, max: e.max, x: e.x, y: e.y, w: e.w, h: e.h, ...(e.boss ? { boss: e.boss } : {}), ...(e.el ? { el: e.el } : {}), to: [...who].slice(0, 8) });
   }
 
   /** A guest asks to change the world. The engine checks it (hostDig, hostPlace, hostChest*, hostSummon). */
@@ -599,7 +600,7 @@ export class MpSession {
 
   /** Draw the host's monsters, shots and warnings. Kept objects are updated in place, so effects carry on. */
   private applyCombat(m: StateMsg) {
-    if (this.g.inner) return; // in their own Inner World: the world's fight carries on without them
+    if (this.g.pocket) return; // in a private place: the world's fight carries on without them
     const g = this.g, have = new Map(g.enemies.map((e) => [e.id, e]));
     g.enemies = (m.foes ?? []).map((f) => {
       const e = have.get(f.id) ?? ({ ground: false, cd: 0, dot: 0, lost: 6, look: 0, wdir: 1, wt: 0 } as unknown as Enemy);
@@ -607,6 +608,7 @@ export class MpSession {
       const { po, bk, ar, ...rest } = f;
       Object.assign(e, rest, { hurt });
       if (po !== undefined) { e.postMax = 1; e.post = po; } // posture, breaks and armour as the host sees them
+      if (!f.el) delete e.el;
       e.brk = bk ? 1 : 0; e.armMax = ar ? 1 : 0; e.arm = ar === 1 ? 1 : 0; e.armOpen = ar === 2 ? 1 : 0;
       return e;
     });
@@ -622,7 +624,7 @@ export class MpSession {
     if (this.leading || !this.fromHost(m.from) || !m.to.includes(this.sid) || this.rewarded.has(m.id)) return;
     this.rewarded.add(m.id);
     if (this.rewarded.size > 2000) this.rewarded.delete(this.rewarded.values().next().value as number);
-    const e = { kind: m.kind, max: m.max, x: m.x, y: m.y, w: m.w, h: m.h, ...(m.boss ? { boss: m.boss } : {}) };
+    const e = { kind: m.kind, max: m.max, x: m.x, y: m.y, w: m.w, h: m.h, ...(m.boss ? { boss: m.boss } : {}), ...(m.el ? { el: m.el } : {}) };
     if (m.boss) this.g.reward(e, m.shares?.[this.sid] ?? 0); else this.g.reward(e);
   }
 

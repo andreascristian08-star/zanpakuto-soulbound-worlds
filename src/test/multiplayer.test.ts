@@ -990,3 +990,60 @@ describe("boss cinematics are shared", () => {
     expect(bea.g.speech.some((q) => bossById("kyoru")!.voice!.intro!.includes(q.text))).toBe(true);
   });
 });
+
+describe("breaches, sensing and elites in a shared world", () => {
+  const foe = (w: ReturnType<typeof world>, near: Game) => w.host.g.mkEnemy("hollow", near.p.x + 40, near.p.y - 4);
+  it("host and guest find the same breaches; a guest's breach is their own", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const at = Math.floor(w.host.g.p.x / 16);
+    const hb = w.host.g.breachesNear(at, 1200).map((b) => b.id), gb = bea.g.breachesNear(at, 1200).map((b) => b.id);
+    expect(hb.length).toBeGreaterThan(0);
+    expect(gb).toEqual(hb);
+    w.host.g.mkEnemy("hollow", w.host.g.p.x + 300, w.host.g.p.y - 4);
+    w.run(300);
+    bea.g.paused = false; bea.g.dialog = null;
+    const b = bea.g.breachesNear(at, 1200)[0]!;
+    expect(bea.g.enterBreach(b)).toBe(true);
+    w.run(600, () => bea.g.update(1 / 60));
+    expect(bea.g.enemies.every((e) => e.room !== undefined)).toBe(true); // nothing of the host's in here
+    expect(remoteOf(w.host, bea)!.tr).toBe(true);
+    const r = bea.g.dungeon!.rooms.findIndex((x) => x.kind === "foes" || x.kind === "heart");
+    const rm = bea.g.dungeon!.rooms[r]!; bea.g.p.x = (rm.x0 + 3) * 16; bea.g.p.y = (rm.floor - 2) * 16;
+    bea.g.p.inv = 99; w.run(100, () => bea.g.update(1 / 60));
+    expect(bea.g.enemies.some((e) => e.room === r)).toBe(true);
+    expect(w.host.g.enemies.some((e) => e.room !== undefined)).toBe(false); // the guest's breach foes never reach the host
+    bea.g.exitBreach(false);
+    w.run(600, () => bea.g.update(1 / 60));
+    expect(bea.g.enemies.some((e) => e.room === undefined)).toBe(true);
+    expect(remoteOf(w.host, bea)!.tr).toBeFalsy();
+  });
+  it("an elite is seen as one by everyone, and a guest who fought it gets its own elite reward", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const e = foe(w, bea.g);
+    w.host.g.makeElite(e, "armoured");
+    w.run(300);
+    const mine = bea.g.enemies.find((q) => q.id === e.id)!;
+    expect(mine.el).toBe("armoured");
+    for (let i = 0; i < 12 && e.hp > 0; i++) { bea.g.hurtEnemy(mine, 60, 1, false, false, { heavy: true }); w.run(120); }
+    expect(e.hp).toBeLessThanOrEqual(0);
+    w.host.g.updateEnemies(1 / 60);
+    w.run(300);
+    expect(bea.g.prog.elites["armoured"]).toBe(1);
+  });
+  it("a guest's sensing marks foes through walls from its own copies, and costs only its own reiatsu", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    foe(w, w.host.g);
+    w.run(300);
+    bea.g.p.rei = 100; const hostRei = w.host.g.p.rei;
+    expect(bea.g.sense()).toBe(true);
+    expect(bea.g.p.rei).toBe(85);
+    expect(w.host.g.p.rei).toBe(hostRei);
+    expect(bea.g.snapshot().sense.on).toBe(true);
+  });
+});

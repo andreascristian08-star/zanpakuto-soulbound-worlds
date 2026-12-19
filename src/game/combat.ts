@@ -64,3 +64,20 @@ export const COMBO_LEN: Record<WType, number> = { sword: 3, claw: 4, dagger: 4, 
 export const POSTURE_PER_DMG: Record<WType, number> = { sword: 0.6, claw: 0.45, dagger: 0.4, knife: 0.35, bow: 0.3 };
 /** Aerial hits before the hang in the air runs out (no endless juggles). */
 export const AIR_HITS = 6;
+
+// ---------- elite foes ----------
+/** Rare, stronger versions of ordinary foes, each fighting its own way. Never bosses; they keep the realm's rules
+ *  (an Adjuchas is still only met in Hueco Mundo). */
+export const ELITES = ["swift", "armoured", "corrupted", "hunter", "elite", "ancient"] as const;
+export type EliteId = (typeof ELITES)[number];
+export const ELITE_NAME: Record<EliteId, string> = { swift: "Swift", armoured: "Armoured", corrupted: "Corrupted", hunter: "Hunter", elite: "Elite", ancient: "Ancient" };
+export const ELITE_COLOR: Record<EliteId, string> = { swift: "#7ff0ff", armoured: "#b9c0cc", corrupted: "#a43cff", hunter: "#ff4a3a", elite: "#ffd23c", ancient: "#e8e4dc" };
+export const ELITE_DESC: Record<EliteId, string> = {
+  swift: "moves and attacks far faster", armoured: "wears heavy plates: break them with heavy blows", corrupted: "drains life and reiatsu near it and bursts when it falls",
+  hunter: "always knows where you are", elite: "throws its power in a spread", ancient: "very strong, and hides its presence: sense it to see it",
+};
+/** Life and damage multipliers by variant. */
+export const ELITE_HP: Record<EliteId, number> = { swift: 1.3, armoured: 1.5, corrupted: 1.6, hunter: 1.5, elite: 1.8, ancient: 3 };
+export const ELITE_DMG: Record<EliteId, number> = { swift: 1.1, armoured: 1.15, corrupted: 1.2, hunter: 1.2, elite: 1.25, ancient: 1.5 };
+/** How often a wandering foe is born an elite (the ancient ones only deeper or later). */
+export const ELITE_CHANCE = 0.07;

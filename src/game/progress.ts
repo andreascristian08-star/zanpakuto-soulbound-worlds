@@ -12,13 +12,13 @@ export interface Prog {
   /** Saved ability loadouts and the one in use. */ loadouts: Loadout[]; active: number;
   /** Ancient knowledge: tablets read (by id), collections completed, recipes and places revealed, boss research. */
   know: { tablets: string[]; collections: string[]; recipes: string[]; places: string[]; research: string[] };
-  /** Spiritual Breaches cleared, and first-discovery rewards already taken (by breach id). */ breaches: { cleared: number; firsts: string[] };
+  /** Spiritual Breaches cleared, first-discovery rewards already taken, and hidden breaches sensed (by breach id). */ breaches: { cleared: number; firsts: string[]; found: string[] };
   /** Elite foes defeated, by variant. */ elites: Record<string, number>;
   /** Boss challenge records: wins and the hardest set of modifiers beaten. */ challenges: Record<string, { wins: number; best: number }>;
   /** Titles earned. */ titles: string[];
 }
 
-export const newProg = (): Prog => ({ move: {}, abil: {}, trials: {}, loadouts: [], active: 0, know: { tablets: [], collections: [], recipes: [], places: [], research: [] }, breaches: { cleared: 0, firsts: [] }, elites: {}, challenges: {}, titles: [] });
+export const newProg = (): Prog => ({ move: {}, abil: {}, trials: {}, loadouts: [], active: 0, know: { tablets: [], collections: [], recipes: [], places: [], research: [] }, breaches: { cleared: 0, firsts: [], found: [] }, elites: {}, challenges: {}, titles: [] });
 
 const num = (v: unknown, max = 1e7) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(max, v)) : 0);
 const strs = (v: unknown, max = 500) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && s.length < 80).slice(0, max) : []);
@@ -40,7 +40,7 @@ export function progFrom(raw: unknown): Prog {
   const k = (r["know"] ?? {}) as Record<string, unknown>;
   p.know = { tablets: strs(k["tablets"], 2000), collections: strs(k["collections"]), recipes: strs(k["recipes"]), places: strs(k["places"]), research: strs(k["research"]) };
   const b = (r["breaches"] ?? {}) as Record<string, unknown>;
-  p.breaches = { cleared: num(b["cleared"]), firsts: strs(b["firsts"], 2000) };
+  p.breaches = { cleared: num(b["cleared"]), firsts: strs(b["firsts"], 2000), found: strs(b["found"], 2000) };
   p.elites = rec(r["elites"], (x) => num(x));
   p.challenges = rec(r["challenges"], (x) => { const c = (x ?? {}) as Record<string, unknown>; return { wins: num(c["wins"]), best: num(c["best"], 10) }; });
   p.titles = strs(r["titles"], 100);
