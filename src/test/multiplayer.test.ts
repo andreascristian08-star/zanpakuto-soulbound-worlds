@@ -1135,3 +1135,25 @@ describe("weather in a shared world", () => {
     expect(bea.g.weather.kind).toBe(w.host.g.weather.kind);
   });
 });
+
+describe("recurring people in a shared world", () => {
+  it("each player's questline is their own: a guest's accepted quest is not the host's", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    bea.g.dialog = { kind: "talk", id: "kaito" };
+    expect(bea.g.accept("k1")).toBe(true);
+    expect(bea.g.story.quests["k1"]?.s).toBe("active");
+    expect(w.host.g.story.quests["k1"]).toBeUndefined();
+    expect(w.host.g.npcs.some((n) => n.id === "kaito")).toBe(true);
+    expect(bea.g.npcs.some((n) => n.id === "kaito")).toBe(true);
+  });
+  it("people follow each player's own story: after the giant, a guest who beat it sees Kaito in the forest", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    bea.g.story.bosses.push("menos"); bea.g.npcs = bea.g.people();
+    expect(bea.g.lbiome(bea.g.travellerSpot("kaito")!)).toBe("forest");
+    expect(w.host.g.lbiome(w.host.g.travellerSpot("kaito")!)).toBe("town");
+  });
+});

@@ -10,7 +10,7 @@ export type Pat =
   | "quincy" | "spiritmarble" | "corruptstone"
   // decorations (see-through, no collision)
   | "mushroom" | "flowers" | "tallgrass" | "vine" | "roots" | "leaves" | "bush" | "coral" | "reeds" | "branch" | "hanging" | "spikes" | "bones" | "fern" | "grave" | "slantern"
-  | "torii" | "pole" | "lamp" | "mailbox" | "sign" | "bamboo" | "bambooleaf" | "water" | "window";
+  | "torii" | "pole" | "lamp" | "mailbox" | "sign" | "bamboo" | "bambooleaf" | "water" | "window" | "remnant";
 
 export interface BlockDef {
   id: number; key: string; name: string; desc: string; color: string; pat: Pat;
@@ -38,6 +38,8 @@ export const CORRUPT_GRASS = id(), CORRUPT_STONE = id();
 // ---------- decorations ----------
 export const MUSHROOM = id(), FLOWERS = id(), TALLGRASS = id(), VINE = id(), ROOTS = id(), FALLEN_LEAVES = id(), BUSH = id(), CORAL = id(), REEDS = id(), DEAD_BRANCH = id(), HANG_PLANT = id(), CRYSTAL_SPIKES = id(), BONES = id(), FERN = id();
 export const GRAVESTONE = id(), STONE_LANTERN = id(), TORII = id(), POLE = id(), STREETLAMP = id(), MAILBOX = id(), SIGNPOST = id(), BAMBOO = id(), BAMBOO_LEAF = id(), WATER = id(), WINDOW = id();
+/** Something the land remembers: a broken blade, a mark, a thing left behind. Look closely [T] to learn its story. */
+export const REMNANT = id();
 export const LAST_BLOCK = next - 1;
 
 const B = (d: BlockDef) => d;
@@ -110,6 +112,7 @@ export const BLOCKS: BlockDef[] = [
   B({ id: BAMBOO_LEAF, key: "bamboo_leaf", name: "Bamboo Leaves", desc: "", color: "#5aa83a", pat: "bambooleaf", hard: 0.03, solid: false, drop: "", sound: "soft" }),
   B({ id: WATER, key: "water", name: "Water", desc: "", color: "#2a6aa8", pat: "water", hard: 1e9, solid: false, drop: "", place: false, sound: "soft" }),
   B({ id: WINDOW, key: "window", name: "House Window", desc: "A window that glows warm at night.", color: "#ffd27a", pat: "window", hard: 0.2, sound: "glass" }),
+  B({ id: REMNANT, key: "remnant", name: "Something left behind", desc: "", color: "#9fe8ff", pat: "remnant", hard: 1e9, solid: false, drop: "", place: false, light: ["#9fe8ff", 2], sound: "metal" }),
 ];
 export const BLOCK: Record<number, BlockDef> = {};
 for (const b of BLOCKS) BLOCK[b.id] = b;
@@ -392,6 +395,12 @@ export function blockPixels(b: BlockDef, v = 0): Grid {
     }
     case "bambooleaf": { for (let k = 0; k < 6; k++) { const x = pick() % 12, y = pick() % 14, c = k % 2 ? "#5aa83a" : "#3a8a2a"; for (let i = 0; i < 5; i++) at(g, x + i, y + (i > 2 ? 1 : 0), c); at(g, x + 5, y + 1, shade(c, 0.7)); } break; }
     case "water": { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) at(g, x, y, y < 1 ? "#9fd8ff" : (x + y * 3 + v) % 11 === 0 ? "#4a8ac8" : b.color); break; }
+    case "remnant": { // a broken blade in the ground, a scrap of cloth on its hilt, a faint glow
+      rect(g, 7, 3, 2, 11, "#c9ced8"); at(g, 7, 3, "#ffffff"); rect(g, 8, 4, 1, 9, "#8a8e96"); at(g, 8, 2, "#c9ced8");
+      rect(g, 5, 13, 6, 1, "#c8a040"); rect(g, 7, 14, 2, 2, "#3a2a1a"); rect(g, 9, 14, 3, 1, "#c8102e"); at(g, 11, 15, "#c8102e");
+      rect(g, 3, 15, 10, 1, "#5a4a3a"); at(g, 4, 9, "#9fe8ff"); at(g, 11, 6, "#9fe8ff"); at(g, 12, 11, "#cfefff");
+      break;
+    }
     case "window": { rect(g, 0, 0, 16, 16, "#5a4a3a"); rect(g, 2, 2, 12, 12, "#ffd27a"); rect(g, 7, 2, 2, 12, "#5a4a3a"); rect(g, 2, 7, 12, 2, "#5a4a3a"); rect(g, 3, 3, 3, 1, "#fff6cf"); break; }
   }
   return g;

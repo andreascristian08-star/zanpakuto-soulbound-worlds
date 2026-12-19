@@ -121,7 +121,7 @@ export function makeLivingChunk(seed: number, ci: number, ww: number, wh: number
     if (!ruin) for (let xx = 2; xx < w - 2; xx += 3) put(x + xx, fy - hgt + 2, K.WINDOW);
     if (style === "shop") { put(x + 2, fy - hgt - 1, K.SIGNPOST); put(x + Math.floor(w / 2), fy - 1, E.BENCH); put(x + w - 3, fy - 1, E.BOOKSHELF); }
     else if (style === "town") { put(x + 2, fy - 1, E.BED); put(x + w - 3, fy - 1, E.BOOKSHELF); put(x + Math.floor(w / 2), fy - 4, E.PAPERLAMP); }
-    else if (ruin) { put(x + 2, fy - 1, K.DEAD_BRANCH); if (R(99) < 0.5) put(x + w - 3, fy - 1, T.CHEST); put(x + 3, fy - 1, K.TALLGRASS); }
+    else if (ruin) { put(x + 2, fy - 1, K.DEAD_BRANCH); if (R(99) < 0.5) put(x + w - 3, fy - 1, T.CHEST); put(x + 3, fy - 1, K.TALLGRASS); if (R(98) < 0.6) put(x + w - 2, fy - 1, K.REMNANT); }
     else put(x + Math.floor(w / 2), fy - 1, T.CHEST);
     if ((style === "town" || ruin) && R(7) < 0.35) { // a hidden cellar under a floorboard
       const cx = x + Math.floor(w / 2) - 1; put(cx, fy, T.PLATFORM);
@@ -135,7 +135,7 @@ export function makeLivingChunk(seed: number, ci: number, ww: number, wh: number
   const shrine = (lx: number) => {
     const fy = flat(lx, 9); if (fy < 0) return;
     const x = x0 + lx; clearAbove(lx, 9, fy, 8); ground(lx, 9, fy, K.PAVING);
-    put(x + 1, fy - 1, K.STONE_LANTERN); put(x + 7, fy - 1, K.STONE_LANTERN); put(x + 4, fy - 1, E.SHRINE);
+    put(x + 1, fy - 1, K.STONE_LANTERN); put(x + 7, fy - 1, K.STONE_LANTERN); put(x + 4, fy - 1, E.SHRINE); put(x + 5, fy - 1, K.REMNANT);
     for (let k = 1; k <= 5; k++) { put(x + 2, fy - k, K.TORII); put(x + 6, fy - k, K.TORII); } for (let xx = 1; xx <= 7; xx++) put(x + xx, fy - 6, K.TORII);
   };
   const tree = (x: number, y: number, h: number, leaf: number) => {
@@ -167,11 +167,11 @@ export function makeLivingChunk(seed: number, ci: number, ww: number, wh: number
     for (let lx = gx + 12; lx < CW - 2; lx += 3) { const fy = surfs[lx]!; if (get(x0 + lx, fy - 1) !== T.AIR) continue; put(x0 + lx, fy, K.MOSS_GRASS); put(x0 + lx, fy - 1, hash(s + 101, lx) < 0.8 ? K.GRAVESTONE : K.STONE_LANTERN); }
   } else if (main === "coast" && u < 0.7) { // a fishing hut on the sand and a pier out over the water
     let shore = -1; for (let lx = 0; lx < CW - 1; lx++) if (get(x0 + lx, SEA) !== K.WATER && get(x0 + lx + 1, SEA) === K.WATER) shore = lx;
-    if (shore > 12) { house(shore - 11, 8, "hut"); for (let xx = shore - 2; xx < Math.min(CW, shore + 14); xx++) { put(x0 + xx, SEA - 1, E.PLANK); if ((xx - shore) % 4 === 0) for (let yy = SEA; yy < (surfs[xx] ?? SEA + 5); yy++) put(x0 + xx, yy, K.POLE); } put(x0 + shore + 10, SEA - 2, E.LANTERN); }
+    if (shore > 12) { house(shore - 11, 8, "hut"); put(x0 + shore - 1, SEA - 2, K.REMNANT); for (let xx = shore - 2; xx < Math.min(CW, shore + 14); xx++) { put(x0 + xx, SEA - 1, E.PLANK); if ((xx - shore) % 4 === 0) for (let yy = SEA; yy < (surfs[xx] ?? SEA + 5); yy++) put(x0 + xx, yy, K.POLE); } put(x0 + shore + 10, SEA - 2, E.LANTERN); }
   } else if ((main === "forest" || main === "bamboo") && u < 0.25) shrine(20 + Math.floor(hash(s + 110, ci) * 25)); // a hidden shrine in the trees
   else if (main === "forest" && u < 0.4) { // an empty camp: a dead fire, a chest left behind
     const lx = 15 + Math.floor(hash(s + 111, ci) * 30), fy = flat(lx, 6);
-    if (fy > 0) { clearAbove(lx, 6, fy, 4); put(x0 + lx + 2, fy - 1, E.CAMPFIRE); put(x0 + lx + 4, fy - 1, T.CHEST); put(x0 + lx, fy - 1, K.DEAD_BRANCH); }
+    if (fy > 0) { clearAbove(lx, 6, fy, 4); put(x0 + lx + 2, fy - 1, E.CAMPFIRE); put(x0 + lx + 4, fy - 1, T.CHEST); put(x0 + lx, fy - 1, K.DEAD_BRANCH); put(x0 + lx + 5, fy - 1, K.REMNANT); }
   } else if (main === "mountain" && u < 0.4) { // a shrine on the highest ground, a cave with treasure below
     let best = 4; for (let lx = 4; lx < CW - 12; lx++) if ((surfs[lx] ?? 99) < (surfs[best] ?? 99)) best = lx;
     shrine(Math.min(CW - 10, best));
@@ -183,7 +183,10 @@ export function makeLivingChunk(seed: number, ci: number, ww: number, wh: number
     if (mid > x0 + 8 && mid < x0 + CW - 8) { const by = Math.min(surfs[mid - x0 - 8] ?? 66, surfs[mid - x0 + 8] ?? 66) - 1; for (let xx = -8; xx <= 8; xx++) { put(mid + xx, by, K.MOSS_STONE); if (Math.abs(xx) > 5) put(mid + xx, by + 1, K.MOSS_STONE); } }
   } else if (main === "corruption") { // spires of twisted stone, violet crystal
     for (let k = 0; k < 4; k++) { const lx = 4 + Math.floor(hash(s + 120, ci, k) * (CW - 8)), fy = surfs[lx]!, h = 4 + Math.floor(hash(s + 121, ci, k) * 8); for (let yy = 1; yy <= h; yy++) put(x0 + lx + (yy > h / 2 && k % 2 ? 1 : 0), fy - yy, yy === h ? K.CORRUPT_REISHI : K.CORRUPT_STONE); }
+    const rx = 6 + Math.floor(hash(s + 122, ci) * (CW - 12)); if (get(x0 + rx, surfs[rx]! - 1) === T.AIR) put(x0 + rx, surfs[rx]! - 1, K.REMNANT);
   } else if (main === "plains" && u < 0.12) house(20, 9, "ruin");
+  if (main === "town" && u < 0.5) { const lx = 4 + Math.floor(hash(s + 123, ci) * 50), fy = surfs[lx]!; if (get(x0 + lx, fy - 1) === T.AIR) put(x0 + lx, fy - 1, K.REMNANT); } // something on a street corner
+  if ((main === "river" || main === "bamboo" || main === "mountain" || main === "forest" || main === "plains") && hash(s + 124, ci) < 0.25) { const lx = 6 + Math.floor(hash(s + 125, ci) * 50), fy = surfs[lx]!; if (get(x0 + lx, fy - 1) === T.AIR && get(x0 + lx, fy) !== K.WATER) put(x0 + lx, fy - 1, K.REMNANT); }
   // ---------- trees and plants by biome ----------
   for (let lx = 3; lx < CW - 3; lx++) {
     const x = x0 + lx, y = surfs[lx]!, b = kinds[lx]!, g = get(x, y);

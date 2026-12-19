@@ -300,6 +300,7 @@ export function Journal({ snap, onClose, onChallenges }: { snap: Snapshot; onClo
                   <div className="min-w-0">
                     <div className="text-base leading-tight">{n.name} <span className="text-xs text-white/50">{n.title}</span></div>
                     <div className="text-xs text-white/60">{met ? n.trait : "You have heard the name."}</div>
+                    {met && (() => { const qs = QUESTS.filter((q) => q.npc === n.id), done = qs.filter((q) => st.quests[q.id]?.s === "done").length; return qs.length > 1 ? <div className="text-xs text-[#ffd23c]" title={`${done} of ${qs.length} of their tasks done`} data-testid={`trust-${n.id}`}>Trust {"★".repeat(Math.min(5, Math.round((done / qs.length) * 5)))}{"☆".repeat(5 - Math.min(5, Math.round((done / qs.length) * 5)))}</div> : null; })()}
                     <div className="text-xs text-white/45">{n.realm !== snap.realm ? REALMS[n.realm].name : snap.where[n.id] ? way(snap.where[n.id]) : "Not in this world, it seems."}</div>
                   </div>
                 </li>
@@ -328,6 +329,10 @@ export function Journal({ snap, onClose, onChallenges }: { snap: Snapshot; onClo
                 </li>
               ))}
             </ul>
+            {snap.discoveries.length > 0 && (<>
+              <h3 className="mb-1 mt-4 text-xs uppercase tracking-wide text-white/50">Discoveries · {snap.discoveries.length}</h3>
+              <ul className="space-y-1" data-testid="journal-discoveries">{snap.discoveries.map((t, i) => <li key={i} className="text-xs text-white/75">◆ {t}</li>)}</ul>
+            </>)}
             {snap.knowledge.inscriptions.length > 0 && (<>
               <h3 className="mb-1 mt-4 text-xs uppercase tracking-wide text-white/50">Breach inscriptions · {snap.knowledge.inscriptions.length}</h3>
               <ul className="space-y-1">{snap.knowledge.inscriptions.map((t) => <li key={t} className="text-xs italic text-white/75">“{t}”</li>)}</ul>

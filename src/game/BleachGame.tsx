@@ -571,6 +571,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
               <span className="mt-0.5 block h-1.5 w-full rounded-sm bg-black/60"><span className="block h-full rounded-sm bg-[#9fe8ff]" style={{ width: `${snap.xpNeed ? (snap.xp / snap.xpNeed) * 100 : 100}%` }} /></span>
             </button>
             <div className="pt-1 text-white/70">Day {snap.day} · {snap.time} {snap.invasion ? "☠ Hollow Invasion" : snap.night ? "☾ Night" : "☀ Day"}{snap.weather.kind !== "clear" ? ` · ${snap.weather.name}` : ""}</div>
+            {snap.event && <div className="text-[#c9a7ff]" title={snap.event.text} data-testid="world-event">✦ {snap.event.name}</div>}
             <div className="text-white/70">{snap.place}{snap.depth > 0 ? ` · depth ${snap.depth}` : ""}</div>
             <div className="font-display text-lg" style={{ color: col }}>{snap.revealed ? z.blade : snap.char.races.map((r) => RACE_NAME[r]).join(" + ")}{snap.bankai ? ` · ${(snap.forms.find((f) => f.id === snap.form)?.name ?? "Released").toUpperCase()}` : ""}{snap.hollow > 0 ? ` · MASK ${Math.ceil(snap.hollow)}s` : ""}</div>
             <canvas ref={miniRef} width={128} height={80} aria-label="Minimap: click for the world map" title="World map (M)" onClick={() => setMapOpen(true)} data-testid="minimap" className="ml-auto h-[120px] w-[192px] cursor-pointer rounded-md border-2 border-white/25 transition-colors hover:border-[#a45cff] [image-rendering:pixelated]" />

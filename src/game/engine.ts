@@ -13,13 +13,15 @@ import { MOVE_XP, AIR_HITS, ARMOUR_OPEN, ARMOUR_OPEN_MULT, ARMOUR_SOAK, BOSS_POS
 import { ABIL_NAME, ABIL_PERKS, ABIL_XP, COMBOS, DEFAULT_SLOTS, MASTERED, MAX_LOADOUTS, SLOTTABLE, SLOT_KEYS, SLOT_LEVEL, SLOT_SHORT, abilCd, abilDmg, abilLevel, type MasteredId, type SlotAbility } from "./abilities";
 import { CHAL_NAME, CHAL_DESC, CHALLENGES, TRAILS, chalAtk, chalHp, chalRewards, chalTitles, difficulty, has as chalHas, REMATCH, maskOf, modsOf, type ChalId } from "./challenges";
 import { COLLECTIONS, INSCRIPTION_CAT } from "./knowledge";
-import { BLOCK, BLOCKS, BLOCK_COLOR, BLOCK_DESC, BLOCK_ITEM_KEYS, BLOCK_NAME, DECO, TURFS, WATER, WINDOW, STREETLAMP, MOSS_GRASS as MOSS_GRASS_T, BAMBOO as BAMBOO_T, ASPHALT as ASPHALT_T, PAVING as PAVING_T, blockPixels, turfPixels, type Grid } from "./blocks";
+import { BLOCK, BLOCKS, BLOCK_COLOR, BLOCK_DESC, BLOCK_ITEM_KEYS, BLOCK_NAME, DECO, TURFS, WATER, WINDOW, STREETLAMP, REMNANT, MOSS_GRASS as MOSS_GRASS_T, BAMBOO as BAMBOO_T, ASPHALT as ASPHALT_T, PAVING as PAVING_T, blockPixels, turfPixels, type Grid } from "./blocks";
 import { BREACH, INSCRIPTIONS, MODS, ROOM_NAME, breachesIn, chestLoot, layoutBreach, type Breach, type BreachInfo, type ModId, type Room } from "./dungeons";
 import { newProg, progFrom, type Prog } from "./progress";
 import { HAZARD_NAME, STEP, TRIALS, hashOf, linesFor, personaOf, spiritLook, spiritTitle, themeFor, voiceOf, type Moment, type Theme, type TrialDef } from "./trials";
 import { MASK_PANELS, art, drawSheet, maskPanel, preloadSheets, sheetFrame, sheetScale, type SheetName } from "./sheets";
 import { CW, chunkIndex, chunkStart, makeChunk, outerBiome, type Chunk } from "./chunks";
 import { makeLivingChunk } from "./livingchunk";
+import { EVENT_TEXT, REMNANT_TEXT, type WorldEvent } from "./recurring";
+import { REGION, regionBiome, regionStart } from "./biomes";
 import { WEATHER_NAME, lightningAt, weatherAt, type Climate, type WeatherNow } from "./weather";
 import { LBIOME_NAME, OLD_KIND, biomeAt, type LBiome } from "./biomes";
 import { TREE, bareKind, paintCrown, paintTrunk, type Pix, type TreeKind } from "./trees";
@@ -777,6 +779,8 @@ export interface Snapshot {
   /** The ability loadout in use and the saved ones; mastery of each ability; a race combination under way. */
   loadout: LoadoutSnap; abil: AbilSnap[]; knowledge: KnowSnap; challenge: ChallengeSnap; combo: { name: string; step: number; next: string; t: number } | null; combos: { name: string; steps: string[]; done: number }[];
   /** The weather here now. */ weather: { kind: string; name: string };
+  /** A rare world event touching this place today. */ event: { name: string; text: string } | null;
+  /** What the land's remnants have told this player. */ discoveries: string[];
   /** Spiritual sensing: on now, cooldown left, its cost. */ sense: { on: boolean; cd: number; cost: number };
   /** Inside a Spiritual Breach: where, and what is left. */ breach: BreachSnap | null;
   hp: number; maxHp: number; rei: number; maxRei: number;
@@ -2239,6 +2243,7 @@ export class Game {
     if (this.dungeon) this.updateDungeon(dt);
     if (this.senseT > 0) this.senseT = Math.max(0, this.senseT - dt);
     this.updateWeather();
+    this.updateEvents(dt);
     if (!this.guest || this.pocket) this.updateEnemies(dt); else this.guestEnemies(dt); // a trial's foes are this player's alone
     this.updateHazards(dt);
 
@@ -2550,7 +2555,7 @@ export class Game {
     if (b && e.ch) { this.challengeWon(b, e.ch, share ?? 1, ex, ey); return; } // a rematch pays its own way, never the story's again
     const xp = b ? Math.round(b.xp * (share ?? 1)) : Math.round(e.max / 6);
     if (e.el) { // an elite leaves more than an ordinary foe: breach shards, often an ember, an ancient one an inscription
-      this.prog.elites[e.el] = (this.prog.elites[e.el] ?? 0) + 1;
+      this.prog.elites[e.el] = (this.prog.elites[e.el] ?? 0) + 1; this.countQuest("elite");
       drop("breachshard", 1 + Math.floor(this.r() * 3) + (e.el === "ancient" ? 4 : 0));
       if (e.el === "ancient" || this.r() < 0.3) drop("ember", 1);
       if (e.el === "ancient" && this.r() < 0.5) drop("inscription", 1);
@@ -3076,7 +3081,7 @@ export class Game {
       add("lab", { x: C + 42, y: L + 18 }, 19, { npc: "mayuri", name: "A hidden laboratory", nx: C + 47 });
     }
     for (const n of NPCS) {
-      if (n.realm !== realm || n.when) continue;
+      if (n.realm !== realm || n.when || n.roam) continue; // travellers are placed by Game.people, never here (and draw no dice)
       if (r() > (n.chance ?? 0.7) && !n.key) continue; // some people only turn up in some worlds
       if (n.site === "house") add("house", surface(9, n.id === "urahara" ? within(16, 70) : far(realm === "soul" ? 0 : 30)), 9, { npc: n.id });
       else if (n.site === "sky") { const a = surface(17, far(40)); add("sky", { x: a.x, y: island(a.x) }, 17, { npc: n.id, name: "A sky island" }); }
@@ -3288,8 +3293,88 @@ export class Game {
     // people the story brings: here only while their condition holds, and gone once their boss has fallen
     const drawn = NPCS.filter((n) => n.when && !n.own && n.realm === this.realm && holds(this.story, n.when) && !(n.until && (this.story.bosses.includes(n.until) || this.enemies.some((e) => e.boss === n.until))))
       .flatMap((def) => { const s = sites.find((q) => q.kind === def.site), tx = s ? s.x + (s.w >> 1) : 0; return s ? [{ id: def.id, def, x: tx * TS + 2, y: stand(tx, s.y), face: 1 }] : []; });
-    return [...settled, ...drawn];
+    return [...settled, ...drawn, ...this.travellers()];
   }
+  // ---------- recurring people, discoveries and world events (recurring.ts) ----------
+  /** Where a traveller stands now: the region of their current biome nearest the map, beyond the old land. Each
+   *  traveller has their own spot in it, so two never stand on each other. Their story (this player's) moves them. */
+  travellerSpot(id: string): number | null {
+    const def = npcById(id);
+    if (!def?.roam || this.realm !== "living") return null;
+    const stage = [...def.roam].reverse().find((r) => holds(this.story, r.when));
+    if (!stage) return null;
+    const f = this.biomeFront.living ?? [0, 0], east = Math.max(WW, chunkStart(f[1] + 1, WW) + 60), west = Math.min(0, chunkStart(f[0], WW) - 60);
+    const k0 = Math.ceil(east / REGION), k1 = Math.floor(west / REGION) - 1;
+    for (let i = 0; i < 600; i++) for (const k of [k0 + i, k1 - i]) {
+      if (regionBiome(this.seed, k) !== stage.biome) continue;
+      const a = regionStart(this.seed, k), b = regionStart(this.seed, k + 1), mid = Math.round((a + b) / 2);
+      if (k >= k0 ? a < east : b > west) continue;
+      const slot = NPCS.filter((n) => n.roam).findIndex((n) => n.id === id);
+      return mid - 30 + ((slot * 13) % 60);
+    }
+    return null;
+  }
+  private travellers(): Npc[] {
+    if (this.realm !== "living" || this.pocket) return [];
+    const out: Npc[] = [];
+    for (const def of NPCS) {
+      if (!def.roam || !holds(this.story, def.when)) continue;
+      const x = this.travellerSpot(def.id);
+      if (x === null) continue;
+      let y = Math.max(4, (this.topAt(x) ?? 60) - 4); while (y > 2 && this.solid(x, y)) y--; while (y < WH - 1 && !this.solid(x, y)) y++;
+      out.push({ id: def.id, def, x: x * TS + 2, y: y * TS - 28.01, face: 1 });
+    }
+    return out;
+  }
+  /** Something the land remembers, looked at closely: its story, a journal entry, and progress for those who asked. */
+  discoverRemnant(x: number, y: number) {
+    const lb = this.lbiome(x) ?? "forest", key = `rem:${x},${y}:${lb}`, f = this.story.found;
+    if (f.some((q) => q.startsWith(`rem:${x},${y}:`))) { this.say(this.remnantText(key)); return; }
+    f.push(key); if (!f.includes(`rem@${lb}`)) f.push(`rem@${lb}`);
+    this.banner("Discovery", this.remnantText(key)); this.say(this.remnantText(key)); this.sfx.play("discover"); this.addXp(15);
+    this.countQuest("remnant");
+    this.burst(x * TS + 8, y * TS + 8, 16, "#9fe8ff", 120, 0.6, 2, -60);
+  }
+  remnantText(key: string) {
+    const [, pos = "", lb = "forest"] = key.split(":"), list = REMNANT_TEXT[lb] ?? REMNANT_TEXT["forest"]!, [x = 0, y = 0] = pos.split(",").map(Number);
+    return list[Math.floor(this.h01(x * 7 + y, 31) * list.length)] ?? list[0]!;
+  }
+  /** Something happened that a quest counts (a breach cleared, an elite beaten, a tablet read, a discovery). */
+  countQuest(what: "breach" | "elite" | "tablet" | "remnant") {
+    for (const q of questsActive(this.story)) if (q.obj.kind === "count" && q.obj.what === what) { const st = this.story.quests[q.id]; if (st) st.n++; }
+  }
+  /** Today's rare event, if one touches this place: the same day and place give the same event for everyone. */
+  worldEvent(): WorldEvent | null {
+    if (this.realm !== "living" || this.pocket) return null;
+    const u = this.h01(this.day * 131 + (this.seed % 9973), 77), lb = this.lbiome(Math.floor((this.p.x + 6) / TS)), night = this.isNight();
+    if (u > 0.3) return null;
+    const pick = this.h01(this.day, 78);
+    if (lb === "cemetery" && night) return "apparition";
+    if (lb === "village" && night) return "whispers";
+    if (pick < 0.5 && this.story.bosses.includes("menos") && night) return "surge";
+    if (pick >= 0.5 && this.story.bosses.includes("kyoru")) return "sky";
+    return null;
+  }
+  private eventSeen = ""; private apparitionGone = -1;
+  private updateEvents(dt: number) {
+    const ev = this.worldEvent();
+    if (!ev) return;
+    const tag = `${this.day}:${ev}`;
+    if (this.eventSeen !== tag) { this.eventSeen = tag; const [t, sub] = EVENT_TEXT[ev]; this.banner(t, sub); if (!this.story.found.includes(`event:${ev}`)) { this.story.found.push(`event:${ev}`); this.addXp(10); } }
+    if (ev === "surge" && !this.guest && this.enemies.length < 14 && this.r() < dt * 0.6) this.spawnEnemy(true, false, false, 0, false);
+    if (ev === "apparition" && this.apparitionGone !== this.day) {
+      const a = this.apparitionPos();
+      if (Math.hypot(a.x - (this.p.x + 6), a.y - (this.p.y + 14)) < 40) {
+        this.apparitionGone = this.day; this.burst(a.x, a.y, 30, "#cfe8ff", 160, 0.9, 2, -80);
+        const key = `rem:${Math.floor(a.x / TS)},${Math.floor(a.y / TS)}:cemetery`;
+        if (!this.story.found.includes(key)) { this.story.found.push(key); if (!this.story.found.includes("rem@cemetery")) this.story.found.push("rem@cemetery"); this.countQuest("remnant"); }
+        this.say("The figure turns, looks straight at you, and is gone. Where it stood, the grass is frost-white.");
+      }
+    }
+    if (ev === "whispers" && this.r() < dt * 0.2) { this.amb.spot(this.sfx.ac, "creak", (this.r() - 0.5) * 2, 0.7); if (this.r() < 0.3) { this.speech.push({ x: this.p.x + 6 + (this.r() - 0.5) * 200, y: this.p.y - 20, text: ["...stay...", "...who's there...", "...it's cold...", "...don't go..."][Math.floor(this.r() * 4)] ?? "...", life: 2.5, style: "spirit" }); if (this.speech.length > 4) this.speech.shift(); } }
+  }
+  /** Where tonight's figure stands among the graves (near the player, between the stones). */
+  apparitionPos() { const x = (Math.floor((this.p.x + 6) / TS / 24) * 24 + 12) * TS + 8, tx = Math.floor(x / TS); return { x, y: ((this.topAt(tx) ?? 60) - 1) * TS }; }
   /** Make another realm the live map, building it on the first visit. The caller places the player. */
   swap(to: Realm) {
     this.maps[this.realm] = { tiles: this.tiles, walls: this.walls, seen: this.seen, orig: this.orig, top: this.top, skyFloor: this.skyFloor, spawn: this.spawn, bedSet: this.bedSet };
@@ -3338,7 +3423,7 @@ export class Game {
     return null;
   }
   /** What pressing T would do right now. */
-  target(): { kind: "npc"; id: string; label: string } | { kind: "lore"; id: string; label: string } | { kind: "portal"; id: Realm; label: string } | { kind: "breach" | "lantern" | "bchest" | "bexit"; id: string; label: string } | null {
+  target(): { kind: "npc"; id: string; label: string } | { kind: "lore"; id: string; label: string } | { kind: "portal"; id: Realm; label: string } | { kind: "breach" | "lantern" | "bchest" | "bexit" | "remnant"; id: string; label: string } | null {
     const cx = this.p.x + 6, cy = this.p.y + 14;
     let best: Npc | null = null, bd = 46;
     for (const n of this.npcs) { const d = Math.hypot(n.x + 6 - cx, n.y + 14 - cy); if (d < bd) { bd = d; best = n; } }
@@ -3346,6 +3431,7 @@ export class Game {
     const px = Math.floor(cx / TS), py = Math.floor(cy / TS);
     for (let y = py - 2; y <= py + 1; y++) for (let x = px - 2; x <= px + 2; x++) if (this.get(x, y) === TABLET) return { kind: "lore", id: `${this.realm}:${y * WW + x}`, label: "Read the carved stone" };
     if (this.dungeon) return this.dungeonTarget();
+    for (let y = py - 2; y <= py + 1; y++) for (let x = px - 2; x <= px + 2; x++) if (this.get(x, y) === REMNANT) return { kind: "remnant", id: `${x},${y}`, label: this.story.found.some((q) => q.startsWith(`rem:${x},${y}:`)) ? "Look again" : "Look closely" };
     const br = this.breachNear();
     if (br) return { kind: "breach", id: br.id, label: `Enter the breach: ${BREACH[br.kind].name}` };
     const via = this.portalNear();
@@ -3358,13 +3444,14 @@ export class Game {
     const t = this.target();
     if (!t) return;
     if (t.kind === "breach") { const b = this.breachNear(); if (b) this.enterBreach(b); return; }
+    if (t.kind === "remnant") { const [rx = 0, ry = 0] = t.id.split(",").map(Number); this.discoverRemnant(rx, ry); return; }
     if (t.kind === "lantern" || t.kind === "bchest" || t.kind === "bexit") { this.dungeonUse(t.kind, t.id); return; }
     if (t.kind === "npc") {
       if (!this.story.met.includes(t.id)) { this.story.met.push(t.id); this.know([t.id]); }
       this.dialog = { kind: "talk", id: t.id }; this.sfx.play("talk"); this.chapterCheck();
     } else if (t.kind === "lore") {
       const tb = this.tablets[t.id], l = tb ? undefined : loreById(this.loreAt.get(t.id) ?? "balance");
-      if (tb && (!tb.needs || this.story.bosses.includes(tb.needs)) && !this.story.tabs.includes(t.id)) { this.story.tabs.push(t.id); this.sfx.play("discover"); this.say(`Journal: tablet ${tb.id}, "${tb.title}", recorded.`); this.addXp(15); this.checkKnowledge(); }
+      if (tb && (!tb.needs || this.story.bosses.includes(tb.needs)) && !this.story.tabs.includes(t.id)) { this.story.tabs.push(t.id); this.sfx.play("discover"); this.say(`Journal: tablet ${tb.id}, "${tb.title}", recorded.`); this.addXp(15); this.checkKnowledge(); this.countQuest("tablet"); }
       if (l && holds(this.story, l.when)) { if (!this.story.lore.includes(l.id)) this.sfx.play("discover"); this.learn(l.id); }
       this.dialog = { kind: "lore", id: t.id };
     } else { this.dialog = { kind: "travel", id: t.id }; this.sfx.play("talk"); }
@@ -3580,6 +3667,8 @@ export class Game {
       if (!f.includes(s.tag)) f.push(s.tag);
       if (s.name) { this.banner("Discovered", s.name); this.sfx.play("discover"); }
     }
+    const lb = this.lbiome(tx);
+    if (lb && !f.includes(`biome:${lb}`)) { f.push(`biome:${lb}`); this.banner("New land", LBIOME_NAME[lb]); this.sfx.play("discover"); }
   }
   /** Which ambience fits where the player is standing. */
   scene(): Scene {
@@ -4180,7 +4269,7 @@ export class Game {
       this.burst(rm.gate.x * TS + 16, (rm.gate.y0 + 2) * TS, 26, d.info.mote, 200, 0.7, 3, 0); this.sfx.play("portal"); this.text(rm.gate.x * TS + 16, rm.gate.y0 * TS - 6, "The way opens", d.info.mote);
     }
     if (rm.kind === "heart" && !d.done) {
-      d.done = true; this.prog.breaches.cleared++; this.addXp(60 * d.b.tier);
+      d.done = true; this.prog.breaches.cleared++; this.countQuest("breach"); this.addXp(60 * d.b.tier);
       this.banner("Breach cleared", "Open the heart's chest, then leave [T]");
       const c = this.prog.breaches.cleared;
       for (const [n, t] of [[1, "Breach Walker"], [10, "Breach Breaker"], [30, "Keeper of the Wounds"]] as const) if (c >= n && !this.prog.titles.includes(t)) { this.prog.titles.push(t); this.banner("Title earned", t); }
@@ -6246,9 +6335,15 @@ export class Game {
   /** The far scenery of the Living World's biomes, between the hills and the land: a town's skyline with lit windows,
    *  great peaks, bamboo stems, a pagoda over the graves, the sea's horizon, violet shards drifting over corruption. */
   private drawBiomeBack(vw: number, vh: number, now: number, cx: number, cy: number, day: number, dn: number, botC: number[]) {
+    const c = this.ctx, evNow = this.worldEvent();
+    if (evNow === "sky") { // spiritual energy across the sky: slow violet ribbons
+      c.globalCompositeOperation = "lighter";
+      for (let b = 0; b < 3; b++) { c.fillStyle = ["#a45cff", "#6a3aff", "#ff5ad8"][b] ?? "#a45cff"; c.globalAlpha = 0.17; for (let x = 0; x < vw; x += 8) { const yy = vh * (0.1 + b * 0.08) + Math.sin(x * 0.01 + now * 0.4 + b) * 26; c.fillRect(x, yy, 8, 40 + Math.sin(x * 0.03 + now) * 12); } }
+      c.globalAlpha = 1; c.globalCompositeOperation = "source-over";
+    }
     const lb = this.lbiome(Math.floor((this.p.x + 6) / TS));
     if (!lb) return;
-    const c = this.ctx, par = cx * 0.22, base = vh * 0.86 - (cy - (66 * TS - vh * 0.55)) * 0.14;
+    const par = cx * 0.22, base = vh * 0.86 - (cy - (66 * TS - vh * 0.55)) * 0.14;
     const sil = (col: number[], haze: number) => rgb(lerpC(col.map((v) => v * (0.2 + 0.8 * day)), botC, haze));
     c.globalAlpha = 0.95;
     if (lb === "town") {
@@ -6286,6 +6381,11 @@ export class Game {
   private drawAtmosphere(cx: number, cy: number, vw: number, vh: number, now: number, dn: number, sunset: number) {
     const c = this.ctx, w = this.weather, ptx = Math.floor((this.p.x + 6) / TS), dep = (this.p.y + 14) / TS - (this.topAt(ptx) ?? 0), open = clamp01(1 - (dep - 2) / 8);
     const lb = this.lbiome(ptx), wind = this.wind;
+    if (this.worldEvent() === "apparition" && this.apparitionGone !== this.day) { // a pale figure among the graves, flickering
+      const a = this.apparitionPos(), f = 0.35 + Math.sin(now * 3) * 0.15 + (Math.sin(now * 17) > 0.9 ? -0.2 : 0);
+      c.globalAlpha = Math.max(0.1, f); c.fillStyle = "#dfeeff"; c.fillRect(a.x - 5, a.y - 28, 10, 22); c.fillRect(a.x - 3, a.y - 34, 6, 6); c.fillRect(a.x - 6, a.y - 6, 12, 6);
+      c.fillStyle = "#0a0a14"; c.fillRect(a.x - 2, a.y - 32, 1, 1); c.fillRect(a.x + 1, a.y - 32, 1, 1); c.globalAlpha = 1;
+    }
     // place light
     if (open > 0) {
       c.globalAlpha = open;
@@ -6704,6 +6804,8 @@ export class Game {
       combo: this.combo && this.combo.step > 0 ? { name: COMBOS[this.combo.race].name, step: this.combo.step, next: COMBOS[this.combo.race].steps[this.combo.step] ?? "", t: this.combo.t } : null,
       combos: this.char.races.map((r) => ({ name: COMBOS[r].name, steps: [...COMBOS[r].steps], done: this.prog.abil[`combo:${r}`] ?? 0 })),
       weather: { kind: this.weather.kind, name: WEATHER_NAME[this.weather.kind] },
+      event: (() => { const ev = this.worldEvent(); return ev ? { name: EVENT_TEXT[ev][0], text: EVENT_TEXT[ev][1] } : null; })(),
+      discoveries: this.story.found.filter((q) => q.startsWith("rem:")).map((q) => this.remnantText(q)),
       sense: { on: this.senseT > 0, cd: Math.max(0, this.cds["sense"] ?? 0), cost: Math.round(15 * this.costMod()) },
       breach: this.breachSnap(),
       powers: this.char.races.flatMap((r) => { const pw = this.power(r); return pw ? [{ race: r, name: known ? pw.name : "???", wielder: known ? pw.wielder : "???", technique: known ? pw.technique : "???", element: pw.element, second: this.unlocked.has("schrift") || r !== "quincy" ? pw.second ?? "" : "" }] : []; }),

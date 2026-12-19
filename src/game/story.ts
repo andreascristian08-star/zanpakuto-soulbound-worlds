@@ -1,5 +1,6 @@
 // Story data: realms, bosses, people, quests and lore. Everything here is plain data plus small pure
 // helpers, so a new boss, person, quest or realm is added by appending an entry, not by editing the engine.
+import { RECURRING, RECURRING_QUESTS } from "./recurring";
 import type { Item } from "./engine";
 import { outfitFor, type Look } from "./look";
 import type { Race } from "./races";
@@ -21,6 +22,10 @@ export interface Cond {
   form?: string;
   /** The player is transformed right now. */
   released?: boolean;
+  /** At least one of these holds. */
+  any?: Cond[];
+  /** The player has found this (a place, a biome "biome:<id>", a discovery "rem@<biome>"). */
+  found?: string;
 }
 export interface StoryState {
   quests: Record<string, { s: "active" | "done"; n: number }>;
@@ -32,10 +37,11 @@ export interface StoryState {
   races?: Race[]; pick?: Race; forms?: string[]; form?: string;
 }
 export const newStory = (): StoryState => ({ quests: {}, bosses: [], lore: [], met: [], known: [], realms: ["living"], found: [], tabs: [] });
-export const holds = (s: StoryState, c?: Cond) =>
+export const holds = (s: StoryState, c?: Cond): boolean =>
   !c || ((!c.boss || s.bosses.includes(c.boss)) && (!c.quest || s.quests[c.quest]?.s === "done") && (!c.realm || s.realms.includes(c.realm)) && (!c.met || s.met.includes(c.met))
     && (!c.race || (s.races ?? ["reaper"]).includes(c.race)) && (c.hybrid === undefined || ((s.races?.length ?? 1) > 1) === c.hybrid)
-    && (!c.form || (s.forms ?? []).includes(c.form)) && (c.released === undefined || !!s.form === c.released));
+    && (!c.form || (s.forms ?? []).includes(c.form)) && (c.released === undefined || !!s.form === c.released)
+    && (!c.found || s.found.includes(c.found)) && (!c.any || c.any.some((a) => holds(s, a))));
 
 // ---------------------------------------------------------------- realms
 export interface RealmDef { name: string; blurb: string; via: Item | null; needs?: Cond; discover: string; lore?: string }
@@ -183,7 +189,15 @@ export type Objective =
   | { kind: "talk" }
   | { kind: "deliver"; item: Item }
   /** Awaken a transformation (shikai, bankai, res, segunda, voll, schrift). */
-  | { kind: "form"; form: string; name: string };
+  | { kind: "form"; form: string; name: string }
+  /** Reach a biome of the Living World. */
+  | { kind: "biome"; biome: string }
+  /** Do something n times after taking the quest: clear breaches, beat elites, read tablets, discover remnants. */
+  | { kind: "count"; what: "breach" | "elite" | "tablet" | "remnant"; n: number }
+  /** Discover something left behind in a biome. */
+  | { kind: "find"; biome: string }
+  /** Set foot in a realm. */
+  | { kind: "realm"; realm: Realm };
 /** What a quest becomes for one race: its own name, words, goal and reward. */
 export type QuestVariant = Partial<Pick<QuestDef, "title" | "desc" | "goal" | "offer" | "done" | "reward" | "obj">>;
 export interface QuestDef {
@@ -275,6 +289,10 @@ export function questProgress(q: QuestDef, s: StoryState, inv: Record<Item, numb
   if (o.kind === "boss") return { have: s.bosses.includes(o.boss) ? 1 : 0, need: 1 };
   if (o.kind === "deliver") return { have: Math.min(1, inv[o.item]), need: 1 };
   if (o.kind === "form") return { have: (s.forms ?? []).includes(o.form) ? 1 : 0, need: 1 };
+  if (o.kind === "biome") return { have: s.found.includes(`biome:${o.biome}`) ? 1 : 0, need: 1 };
+  if (o.kind === "count") return { have: Math.min(o.n, s.quests[q.id]?.n ?? 0), need: o.n };
+  if (o.kind === "find") return { have: s.found.includes(`rem@${o.biome}`) ? 1 : 0, need: 1 };
+  if (o.kind === "realm") return { have: s.realms.includes(o.realm) ? 1 : 0, need: 1 };
   return { have: 1, need: 1 };
 }
 export const questReady = (q: QuestDef, s: StoryState, inv: Record<Item, number>) => { const p = questProgress(q, s, inv); return p.have >= p.need; };
@@ -311,6 +329,8 @@ export interface NpcDef {
   act?: { label: string; boss: BossId };
   /** A scripted conversation instead of topics: opening lines, one question, two answers with their own replies; then `boss`. */
   choice?: { open: string[]; question: string; answers: { label: string; reply: string[] }[]; boss: BossId; voice: "girl" };
+  /** A traveller: where they are as the story moves on (the last entry whose condition holds), by Living World biome. */
+  roam?: { biome: string; when?: Cond }[];
   /** Greetings: the last one whose condition holds is used. */
   greet: Line[]; topics: Topic[];
 }
@@ -424,7 +444,8 @@ export const CHAPTERS: Chapter[] = [
   { id: "c3", title: "The giant behind the sky", text: "Craft Hollow Bait and use it above ground at night to draw out the Menos Grande.", done: { boss: "menos" } },
   { id: "c3b", title: "The one who stepped through", text: "The sky stayed thin where the giant leaned on it. Forge an Arrancar Beacon and light it at the scorched crater.", done: { boss: "kyoru" } },
   { id: "c3c", title: "The girl in the empty village", text: "People speak of a girl standing alone in the empty village. Find her, and be careful what you reach for.", done: { boss: "fischer" } },
-  { id: "c4", title: "The road to the white desert", text: "Bring word to Urahara, then forge a Garganta at a Zanpakuto Shrine and step through.", done: { realm: "hueco" } },
+  { id: "c3d", title: "The expanding disturbance", text: "The walls between the worlds are thinning. Find Kaito Mizushima in the new lands and help him chart the spreading disturbance: corruption, elite Hollows, breaches.", done: { any: [{ quest: "k5" }, { realm: "hueco" }] } },
+  { id: "c4", title: "The dimensional gateway", text: "Each Living World boss left a fragment. Fuse them into the Garganta Key at a Rift Altar, bring word to Urahara, and step through to Hueco Mundo.", done: { realm: "hueco" } },
   { id: "c5", title: "King of the sands", text: "Earn the trust of the desert's lost souls, forge a Hollow King's Horn and face the Vasto Lorde.", done: { boss: "vasto" } },
   { id: "c6", title: "The gate of souls", text: "With two Hell Butterflies to guide you, forge a Senkaimon and cross to Soul Society.", done: { realm: "soul" } },
   { id: "c7", title: "The court of pure souls", text: "Present yourself to the Head Captain in the great hall and earn the court's seal.", done: { quest: "trial" } },
@@ -439,3 +460,5 @@ REALMS.hueco.needs = { boss: (KEY_BOSSES[KEY_BOSSES.length - 1] ?? BOSSES[0]!).i
 
 // people and quests that answer to who the player is (racestory.ts)
 weave(NPCS, QUESTS);
+// recurring people of the new lands (recurring.ts)
+NPCS.push(...RECURRING); QUESTS.push(...RECURRING_QUESTS);
