@@ -246,7 +246,7 @@ export class MpSession {
       k: "st", v: PROTOCOL, from: this.sid, seq: ++this.seq, t: now, name: this.o.name, role: this.role,
       realm: s.realm, x: s.x, y: s.y, vx: s.vx, vy: s.vy, face: s.face, ground: s.ground, moving: s.moving, swing: s.swing,
       held: s.held, form: s.form, mask: s.mask, hp: s.hp, maxHp: s.maxHp, level: s.level, race: s.race, look: s.look, ping: Math.round(this.ping),
-      ...(s.bc !== undefined ? { bc: s.bc, aa: s.aa } : {}),
+      ...(s.bc !== undefined ? { bc: s.bc, aa: s.aa } : {}), ...(s.tr ? { tr: true } : {}),
       ...(this.leading ? { clock: { time: this.g.time, day: this.g.day }, tseq: this.tileSeq } : {}),
       ...(this.standIn ? { lead: true } : {}),
       ...(fx.length ? { fx: fx.splice(0, 60) } : {}),
@@ -423,7 +423,7 @@ export class MpSession {
       name: m.name, realm: m.realm, tx: m.x, ty: m.y, face: m.face, look: m.look, hp: m.hp, maxHp: m.maxHp, level: m.level, race: m.race,
       held: m.held as Remote["held"], form: m.form, swing: m.swing, moving: m.moving, ground: m.ground, mask: m.mask, seen: now, ping: m.ping, vx: m.vx, vy: m.vy,
       host: (p.role === "host" && p.uid === this.o.ownerUid) || p.sid === this.leadSid,
-      bc: m.bc, aa: m.aa,
+      bc: m.bc, aa: m.aa, tr: m.tr,
     });
     p.remote = r; p.name = m.name;
     this.g.others.set(p.sid, r);
@@ -452,7 +452,7 @@ export class MpSession {
   /** The host's monsters, enemy shots and falling-Cero warnings, for the guests in its realm. */
   private combatState(): Pick<StateMsg, "foes" | "shots" | "haz" | "cine"> {
     const g = this.g;
-    const foes: Foe[] = g.enemies.slice(0, 80).map((e) => {
+    const foes: Foe[] = g.worldEnemies().filter((e) => !e.trial).slice(0, 80).map((e) => { // the world's monsters, even while the host is in its Inner World
       e.id ??= ++g.eid;
       return {
         id: e.id, kind: e.kind, x: e.x, y: e.y, vx: e.vx, vy: e.vy, w: e.w, h: e.h, hp: e.hp, max: e.max, face: Math.max(-1, Math.min(1, e.face)), state: e.state, st: e.st, t: e.t,
@@ -462,12 +462,12 @@ export class MpSession {
         ...((e.armMax ?? 0) > 0 ? { ar: (e.armOpen ?? 0) > 0 ? 2 as const : (e.arm ?? 0) > 0 ? 1 as const : 0 as const } : {}),
       };
     });
-    const shots = g.projs.filter((p) => !p.friendly).slice(0, 160).map((p) => ({
+    const shots = g.worldProjs().filter((p) => !p.friendly).slice(0, 160).map((p) => ({
       x: p.x, y: p.y, vx: p.vx, vy: p.vy, r: p.r, color: p.color, shape: p.shape, life: Math.min(60, Math.max(0, p.life)), ...(p.tall !== undefined ? { tall: p.tall } : {}), ...(p.grav !== undefined ? { grav: p.grav } : {}),
     }));
-    const haz = g.hazards.slice(0, 40).map((h) => ({ x: h.x, gy: h.gy, warn: h.warn, fire: h.fire, dmg: h.dmg }));
-    const ci = g.cine;
-    return { foes, shots, haz, ...(ci ? { cine: { kind: ci.kind, t: Math.max(0, ci.t), dur: ci.dur, x: ci.x, y: ci.y, title: ci.title } } : {}) };
+    const haz = g.worldHazards().slice(0, 40).map((h) => ({ x: h.x, gy: h.gy, warn: h.warn, fire: h.fire, dmg: h.dmg }));
+    const ci = g.cine && g.cine.kind !== "awaken" && !g.inner ? g.cine : null; // an awakening is this player's own moment
+    return { foes, shots, haz, ...(ci && ci.kind !== "awaken" ? { cine: { kind: ci.kind, t: Math.max(0, ci.t), dur: ci.dur, x: ci.x, y: ci.y, title: ci.title } } : {}) };
   }
 
   /** Rate limit: may this guest do one more of `what` now? */
@@ -486,6 +486,7 @@ export class MpSession {
     if (!this.leading) return;
     const p = this.peers.get(m.from), g = this.g;
     if (!p?.present || !p.last || p.last.realm !== g.realm) return;
+    if (g.inner) return; // the host is in its Inner World: the world's monsters wait
     const e = g.enemies.find((q) => q.id === m.id);
     if (!e || e.hp <= 0 || (e.kind === "fischer" && (e.state === 9 || g.cine))) return;
     if (Math.hypot(e.x + e.w / 2 - p.last.x, e.y + e.h / 2 - p.last.y) > HIT_RANGE) return;
@@ -598,6 +599,7 @@ export class MpSession {
 
   /** Draw the host's monsters, shots and warnings. Kept objects are updated in place, so effects carry on. */
   private applyCombat(m: StateMsg) {
+    if (this.g.inner) return; // in their own Inner World: the world's fight carries on without them
     const g = this.g, have = new Map(g.enemies.map((e) => [e.id, e]));
     g.enemies = (m.foes ?? []).map((f) => {
       const e = have.get(f.id) ?? ({ ground: false, cd: 0, dot: 0, lost: 6, look: 0, wdir: 1, wt: 0 } as unknown as Enemy);
@@ -612,7 +614,7 @@ export class MpSession {
     g.projs = g.projs.filter((p) => p.friendly).concat(shots);
     g.hazards = (m.haz ?? []).map((h) => ({ ...h, hit: false }));
     // the host's cinematic plays here too, in step with it
-    if (m.cine) g.cine = { ...m.cine }; else if (g.cine) g.cine = null;
+    if (m.cine) g.cine = { ...m.cine }; else if (g.cine && g.cine.kind !== "awaken") g.cine = null; // a guest's own awakening plays on
   }
 
   /** A monster this guest fought has fallen: its own drops, experience, quest progress and boss credit, once. */

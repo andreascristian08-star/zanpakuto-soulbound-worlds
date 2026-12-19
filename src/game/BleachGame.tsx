@@ -449,6 +449,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
       if (k === "b") { setBook((o) => !o); return; }
       if (k === "e") { setCraftOpen((o) => !o); return; }
       if (k === "m") { setMapOpen((o) => !o); return; } // the world map
+      if (k === "i") { g.enterTrial(); return; } // answer the voice: the Inner World
       if (k === "n") { g.sfx.muted = !g.sfx.muted; return; }
       if (k.length === 1 && k >= "0" && k <= "9") g.sel = k === "0" ? 9 : Number(k) - 1;
       if (k === "q") g.cast("q");
@@ -698,6 +699,30 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
             </div>
           )}
           {mapOpen && g && <WorldMap game={g} onClose={() => setMapOpen(false)} />}
+          {g && snap.trial && !snap.trial.inside && (
+            <button type="button" onClick={() => g.enterTrial()} data-testid="trial-call"
+              className="absolute left-1/2 top-16 -translate-x-1/2 animate-pulse rounded-lg border border-[#a45cff] bg-[#12081f]/80 px-4 py-2 text-center text-sm shadow-[0_0_24px_#a45cff66] backdrop-blur-sm transition-colors hover:bg-[#2a1240]/90">
+              <span className="block text-xs uppercase tracking-[0.2em] text-[#c9a8ff]">{snap.trial.race === "reaper" ? "A voice is calling" : snap.trial.race === "hollow" ? "Something stirs inside" : "Your blood is singing"}</span>
+              <span className="block font-display text-lg">{snap.trial.formName}: {snap.trial.title}</span>
+              <span className="text-xs text-white/70">[I] Enter your Inner World{snap.trial.step >= 2 ? " · the duel waits" : snap.trial.tries ? ` · attempts: ${snap.trial.tries}` : ""}</span>
+            </button>
+          )}
+          {g && snap.trial?.inside && (
+            <div className="absolute left-1/2 top-16 w-80 -translate-x-1/2 rounded-lg border border-white/15 bg-[#08060f]/75 p-2 text-center text-sm backdrop-blur-sm" data-testid="trial-panel">
+              <div className="text-xs uppercase tracking-[0.2em] text-[#c9a8ff]">{snap.trial.place}</div>
+              <div className="font-display text-lg">{snap.trial.formName} · {snap.trial.title}</div>
+              {snap.trial.won ? <div className="text-[#ffd23c]">The spirit gives its name...</div>
+                : snap.trial.spirit ? (
+                  <div>
+                    <div className="flex justify-between text-xs"><span>{snap.trial.spirit.name}</span><span>{snap.trial.spirit.hp}/{snap.trial.spirit.max}</span></div>
+                    <div className="h-2 rounded-sm bg-black/60"><div className="h-full rounded-sm bg-[#a45cff]" style={{ width: `${(snap.trial.spirit.hp / Math.max(1, snap.trial.spirit.max)) * 100}%` }} /></div>
+                    <div className="mt-0.5 h-1 rounded-sm bg-black/60"><div className="h-full rounded-sm bg-[#ffd23c]" style={{ width: `${snap.trial.spirit.post * 100}%` }} /></div>
+                    {snap.trial.spirit.guard && <div className="mt-1 text-xs text-white/70">Its guard holds: break its posture with parries, finishers and counters.</div>}
+                  </div>
+                ) : <div className="text-xs text-white/80">Echoes {snap.trial.wave}/{snap.trial.waves} · {snap.trial.left} left · beware {snap.trial.hazard}</div>}
+              {!snap.trial.won && <button type="button" onClick={() => g.exitTrial(false)} className="mt-1 text-xs text-white/50 underline-offset-2 hover:text-white hover:underline" data-testid="trial-leave">Leave (what you passed is kept)</button>}
+            </div>
+          )}
           {book && picked && (
             <div className="absolute left-1/2 top-1/2 flex h-[min(40rem,84vh)] w-[min(60rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-sm border-2 border-white/30 bg-[#0b0b10]/[0.97] p-3" role="dialog" aria-label="Recipe book" data-testid="recipe-book">
               <div className="mb-2 flex flex-wrap items-center gap-2">

@@ -89,24 +89,29 @@ describe("races and rare characters", () => {
 });
 
 describe("transformations", () => {
-  it("open exactly at their levels, and a save cannot smuggle one in early", () => {
+  it("each level opens its trial (never earlier); only passing the trial awakens the form; a save cannot smuggle one in", () => {
     const g = make("reaper");
-    levelTo(g, 19); expect(g.unlocked.has("shikai")).toBe(false);
-    levelTo(g, 20); expect(g.unlocked.has("shikai")).toBe(true); expect(g.unlocked.has("bankai")).toBe(false);
-    levelTo(g, 60); expect(g.unlocked.has("bankai")).toBe(true); expect(g.unlocked.has("true")).toBe(false);
-    levelTo(g, 100); expect(g.unlocked.has("true")).toBe(true);
+    levelTo(g, 19); expect(g.trialOpen()).toBeUndefined(); expect(g.passTrial("shikai")).toBe(false);
+    levelTo(g, 20); expect(g.unlocked.has("shikai")).toBe(false); expect(g.trialOpen()?.id).toBe("shikai");
+    expect(g.passTrial("bankai")).toBe(false); // not yet level 60
+    expect(g.passTrial("shikai")).toBe(true); expect(g.unlocked.has("shikai")).toBe(true); expect(g.trialOpen()).toBeUndefined();
+    levelTo(g, 60); expect(g.unlocked.has("bankai")).toBe(false); expect(g.trialOpen()?.id).toBe("bankai");
+    g.passTrial("bankai"); expect(g.unlocked.has("bankai")).toBe(true); expect(g.unlocked.has("true")).toBe(false);
+    levelTo(g, 100); expect(g.trialOpen()?.id).toBe("true"); g.passTrial("true"); expect(g.unlocked.has("true")).toBe(true);
     const cheat = make("hollow");
     const s = JSON.parse(JSON.stringify(cheat.serialize()));
     s.unlocked.push("res", "segunda", "lanza");
+    s.prog = { ...(s.prog ?? {}), trials: { res: { step: 2, done: true, tries: 0 }, segunda: { step: 2, done: true, tries: 0 } } };
     const loaded = new Game(fakeCanvas(), cheat.z, 101, s);
     expect(loaded.unlocked.has("segunda")).toBe(false);
     expect(loaded.unlocked.has("lanza")).toBe(false);
+    expect(loaded.unlocked.has("res")).toBe(false); // a passed trial still waits for the level
   });
 
   it("transforming changes real combat numbers, not just looks", () => {
     for (const race of ["hollow", "quincy"] as const) {
       const g = make(race);
-      levelTo(g, 20); g.p.rei = g.maxRei();
+      levelTo(g, 20); g.passTrial(race === "hollow" ? "res" : "voll"); g.p.rei = g.maxRei();
       const before = g.mult();
       g.transform();
       expect(g.bankai).toBe(true);

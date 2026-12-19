@@ -3,7 +3,7 @@ import { ARM_STEPS, POSE_FRAMES, bodyRects, defaultLook, spritePix, type BodyOpt
 import { bankaiEffect, bladePix, bladeStyle, type Stage } from "./blades";
 import { iconRects } from "./icons";
 import { Ambience, type Scene } from "./audio";
-import { FORMS, RACES, RACE_NAME, REVEAL_LEVEL, formById, kindName, legacyCharacter, powerById, traitOf, type Character, type FormDef, type Power, type Race } from "./races";
+import { FORMS, RACES, RACE_NAME, REVEAL_LEVEL, formById, type FormId, kindName, legacyCharacter, powerById, traitOf, type Character, type FormDef, type Power, type Race } from "./races";
 import { ARROWS, MAX_LEVEL, skillPointsAt, gainXp, masteryLevel, newRpg, respec, skillBlock, skillById, spend, statsOf, weaponOf, xpNeed, WEAPONS, type Attr, type Rpg, type Stats, type WType, type Weapon } from "./rpg";
 import { Bag, HOTBAR, PACK, cellsFrom, clickCell, quickMove, type Cell } from "./bag";
 import { hollowFrame, FRAMES as HOLLOW_FRAMES, type HollowAnim, type HollowLook } from "./hollows";
@@ -11,6 +11,7 @@ import { BOSS_FRAMES, bossFrame, type BossAnim, type BossLook } from "./bosses";
 import { LinePicker, speak, type VoiceStyle } from "./voice";
 import { MOVE_XP, AIR_HITS, ARMOUR_OPEN, ARMOUR_OPEN_MULT, ARMOUR_SOAK, BOSS_POSTURE_GROWTH, BREAK_GUARD, BREAK_MULT, BREAK_TIME, COMBO_LEN, COUNTER_MULT, COUNTER_TIME, GUARD, MOVE_COLOR, MOVE_NAME, MOVE_OF, MOVE_PERKS, PARRY_WINDOW, POSTURE_PER_DMG, POSTURE_REGEN_WAIT, armourFor, moveLevel, moveStats, postureMax, type HitSrc, type MoveStyle } from "./combat";
 import { newProg, progFrom, type Prog } from "./progress";
+import { HAZARD_NAME, STEP, TRIALS, hashOf, linesFor, personaOf, spiritLook, spiritTitle, themeFor, voiceOf, type Moment, type Theme, type TrialDef } from "./trials";
 import { MASK_PANELS, art, drawSheet, maskPanel, preloadSheets, sheetFrame, sheetScale, type SheetName } from "./sheets";
 import { CW, chunkIndex, makeChunk, outerBiome, type Chunk } from "./chunks";
 import { TREE, bareKind, paintCrown, paintTrunk, type Pix, type TreeKind } from "./trees";
@@ -535,22 +536,33 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
 type Biome = "desert" | "forest" | "snow";
 const biomeOf = (realm: Realm, tx: number): Biome => (realm === "hueco" ? "desert" : realm === "soul" ? "forest" : tx < WW * 0.27 ? "desert" : tx > WW * 0.73 ? "snow" : "forest");
 
-export type Kind = "hollow" | "flyer" | "leaper" | "caster" | "menos" | "boss" | "adjuchas" | "brute" | "grande" | "kyoru" | "fischer" | "swordsman" | "fishbone" | "rift";
+export type Kind = "hollow" | "flyer" | "leaper" | "caster" | "menos" | "boss" | "adjuchas" | "brute" | "grande" | "kyoru" | "fischer" | "swordsman" | "fishbone" | "rift" | "spirit";
 const KIND: Record<Kind, { w: number; h: number; hp: number; dmg: number }> = {
   hollow: { w: 22, h: 26, hp: 60, dmg: 16 }, flyer: { w: 22, h: 18, hp: 40, dmg: 12 }, leaper: { w: 28, h: 20, hp: 110, dmg: 22 },
   caster: { w: 18, h: 30, hp: 70, dmg: 12 }, menos: { w: 40, h: 110, hp: 600, dmg: 30 }, boss: { w: 30, h: 46, hp: 3200, dmg: 34 },
   adjuchas: { w: 36, h: 28, hp: 240, dmg: 28 }, brute: { w: 30, h: 40, hp: 300, dmg: 30 }, grande: { w: 110, h: 440, hp: 300, dmg: 8 }, kyoru: { w: 18, h: 56, hp: 350, dmg: 0 }, fischer: { w: 96, h: 64, hp: 700, dmg: 0 },
   swordsman: { w: 16, h: 34, hp: 90, dmg: 14 }, fishbone: { w: 34, h: 40, hp: 220, dmg: 22 }, rift: { w: 30, h: 30, hp: 120, dmg: 0 },
+  spirit: { w: 12, h: 28, hp: 400, dmg: 0 },
 };
 const isBoss = (e: { kind: Kind }) => e.kind === "boss" || e.kind === "grande" || e.kind === "kyoru" || e.kind === "fischer";
 /** A red column that falls from the sky after a warning on the ground. */
-interface Hazard { x: number; gy: number; warn: number; fire: number; dmg: number; hit: boolean }
+interface Hazard { x: number; gy: number; warn: number; fire: number; dmg: number; hit: boolean; c?: string; w?: number }
+/** The player's Inner World while a trial runs: its own small arena (tiles, floor), the trial being taken and how
+ *  far along, and the world left behind (restored on the way out). */
+interface Inner {
+  def: TrialDef; race: Race; power: Power; theme: Theme; look: Look; tune: { pitch: number; rate: number };
+  w: number; tiles: Uint8Array; top: Int16Array;
+  step: number; wave: number; t: number; hazT: number; doneT: number; won: boolean; saidHalf: boolean; hint: boolean;
+  stash: { x: number; y: number; enemies: Enemy[]; projs: Proj[]; drops: Drop[]; hazards: Hazard[]; npcs: Npc[] };
+}
 const REALM_SEED: Record<Realm, number> = { living: 0, hueco: 7919, soul: 15401 };
 function applyDiff(tiles: Uint8Array, d: number[]) { for (let i = 0; i + 1 < d.length; i += 2) { const idx = d[i] ?? -1; if (idx >= 0 && idx < tiles.length) tiles[idx] = d[i + 1] ?? 0; } }
 /** A generated place: a house, ruin, cave room, sky island and so on. `y` is its floor row. */
 export interface Site { id: string; kind: SiteKind; tag: string; x: number; y: number; w: number; nx: number; npc?: string; lore?: string; relic?: boolean; name?: string; portal?: number }
 interface RealmMap { tiles: Uint8Array; walls: Uint8Array; seen: Uint8Array; orig: Uint8Array; top: Int16Array; skyFloor: Int16Array; spawn: { x: number; y: number }; bedSet: boolean }
 export interface Npc { id: string; def: NpcDef; x: number; y: number; face: number }
+export interface TrialSnap { inside: boolean; form: FormId; formName: string; title: string; place: string; race: Race; step: number; wave: number; waves: number; left: number; hazard: string; mastery: boolean; won: boolean; tries: number;
+  spirit: { name: string; hp: number; max: number; guard: boolean; post: number } | null }
 export interface Dialog { kind: "talk" | "lore" | "travel" | "chest"; id: string }
 type Put = (x: number, y: number, t: number) => void;
 
@@ -589,6 +601,8 @@ export interface Remote { id: string; name: string; realm: Realm; x: number; y: 
   mask?: boolean; ground?: boolean; host?: boolean; status?: "ok" | "lag" | "away"; ping?: number; anim?: number; vx?: number; vy?: number;
   /** Drawing a bow: how far (0..1), and the aim angle, so everyone sees the draw. */
   bc?: number; aa?: number;
+  /** Away in their own Inner World. */
+  tr?: boolean;
   /** An action they started (attack, cast, dash, hurt, block), played here for `dur` seconds from `at` (ms). */
   act?: { mode: Pose["mode"]; at: number; dur: number };
   /** When their life reached 0 (ms), for the falling-down animation. */
@@ -609,7 +623,9 @@ interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; 
   low?: boolean; behind?: boolean; combo?: boolean; tgt?: number; tgtT?: number; st2?: number;
   /** Posture (separate from life): when it runs out the foe is broken for a moment; brkCd keeps it from breaking
    *  again straight away. Armour soaks damage until heavy blows break it open (armOpen). air: launched, juggled. */
-  post?: number; postMax?: number; brk?: number; brkCd?: number; lastHit?: number; arm?: number; armMax?: number; armOpen?: number; air?: number }
+  post?: number; postMax?: number; brk?: number; brkCd?: number; lastHit?: number; arm?: number; armMax?: number; armOpen?: number; air?: number;
+  /** Part of an awakening trial: gives nothing when it falls, never leaves the Inner World. */
+  trial?: boolean }
 interface Proj { ghost?: boolean; struck?: Set<string>; x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
 interface Drop { x: number; y: number; vy: number; item: Item; n: number; wait?: number }
@@ -689,6 +705,8 @@ export interface Snapshot {
   travel: Record<Realm, string | null> | null;
   level: number; xp: number; xpNeed: number; points: number; attrs: Record<Attr, number>; skills: string[]; skillPoints: number; mastery: Partial<Record<WType, number>>;
   stam: number; maxStam: number; char: Character; revealed: boolean;
+  /** An awakening trial: one waiting (the voice calls), or the one being taken in the Inner World. */
+  trial: TrialSnap | null;
   /** Race movement for the weapon in hand: name, mastery level, progress to the next, bursts left in the chain, cooldown. */
   move: { style: MoveStyle; name: string; lvl: number; xp: number; next: number; left: number; chains: number; cd: number; perk: string; nextPerk: string };
   /** A counter is ready. */
@@ -829,7 +847,7 @@ export class Game {
   hazards: Hazard[] = [];
   /** A boss cinematic: the camera closes in on (x, y), the fight holds still and a title shows. Kinds: Kyoru's
    *  entrance, the girl becoming Grand Fischer, and Grand Fischer pulling off his mask. */
-  cine: { x: number; y: number; t: number; dur: number; kind: "kyoru" | "girl" | "mask"; title: string } | null = null;
+  cine: { x: number; y: number; t: number; dur: number; kind: "kyoru" | "girl" | "mask" | "awaken"; title: string } | null = null;
   tablets: Record<string, Tablet> = {};
   tabCtx = new Map<string, TabletSlot>();
   chests: Record<string, Chest> = {};
@@ -896,6 +914,8 @@ export class Game {
 
   get(x: number, y: number) {
     if (y < 0 || y >= WH) return SEKKI;
+    const inn = this.inner;
+    if (inn) return x < 0 || x >= inn.w ? SEKKI : inn.tiles[y * inn.w + x] ?? AIR; // the Inner World has its own ground
     if (x < 0 || x >= WW) { if (!this.endless) return SEKKI; const c = this.chunkAt(x); return c.tiles[y * CW + (x - c.x0)] ?? AIR; }
     return this.tiles[y * WW + x] ?? AIR;
   }
@@ -934,6 +954,7 @@ export class Game {
   private chunkTop(c: Chunk, lx: number) { let y = 0; while (y < WH && !SOLID.has(c.tiles[y * CW + lx] ?? AIR)) y++; c.top[lx] = y; }
   /** The surface row of column x (the first solid block from the top). */
   topAt(x: number): number | undefined {
+    if (this.inner) return x >= 0 && x < this.inner.w ? this.inner.top[x] : 0;
     if (x >= 0 && x < WW) return this.top[x];
     if (!this.endless || !Number.isFinite(x)) return undefined;
     const c = this.chunkAt(x); return c.top[x - c.x0];
@@ -1072,7 +1093,7 @@ export class Game {
     else { this.hammerCell = h; this.hand = c; }
     this.sfx.play("pick");
   }
-  wallAt(x: number, y: number) { if (y < 0 || y >= WH) return 0; if (x >= 0 && x < WW) return this.walls[y * WW + x] ?? 0; if (!this.endless) return 0; const c = this.chunkAt(x); return c.walls[y * CW + (x - c.x0)] ?? 0; }
+  wallAt(x: number, y: number) { if (y < 0 || y >= WH || this.inner) return 0; if (x >= 0 && x < WW) return this.walls[y * WW + x] ?? 0; if (!this.endless) return 0; const c = this.chunkAt(x); return c.walls[y * CW + (x - c.x0)] ?? 0; }
   /** A key for one block (chests, tablets): the map's own blocks by index, blocks past its edges by x,y. */
   tkey(x: number, y: number, realm: Realm = this.realm) { return this.inCore(x) ? `${realm}:${y * WW + x}` : `${realm}:${x},${y}`; }
   /** Seconds since the game started (chunks remember when they were last needed). */
@@ -1106,6 +1127,7 @@ export class Game {
   onSet: ((x: number, y: number, t: number) => void) | null = null;
   set(x: number, y: number, t: number) {
     if (y < 0 || y >= WH) return;
+    if (this.inner) { if (x >= 0 && x < this.inner.w) this.inner.tiles[y * this.inner.w + x] = t; return; } // nothing done here touches the world
     if (this.mapCells.size) this.mapCells.delete(`${this.realm}:${Math.floor(x / MAP_CW)},${Math.floor(y / MAP_CH)}`);
     if (x < 0 || x >= WW) { // past the map's edges
       if (!this.endless) return;
@@ -1269,7 +1291,7 @@ export class Game {
   /** Shared worlds: the effects this player made since the session last sent them. Null when playing alone. */
   fxOut: Fx[] | null = null;
   private fxMute = 0;
-  private fx(e: Fx) { if (this.fxOut && !this.fxMute && this.fxOut.length < 60) this.fxOut.push(e); }
+  private fx(e: Fx) { if (this.fxOut && !this.fxMute && !this.inner && this.fxOut.length < 60) this.fxOut.push(e); }
   /** Play effects another player made, look only: their shots hurt nothing here and nothing is sent back. */
   playFx(list: readonly Fx[], from: Remote | null) {
     this.fxMute++;
@@ -1346,7 +1368,7 @@ export class Game {
   onHit: ((e: Enemy, dmg: number, kx: number, elemental: boolean, crit: boolean, extra?: { po?: number; heavy?: boolean; parry?: boolean }) => void) | null = null;
   hurtEnemy(e: Enemy, dmg: number, kx: number, elemental: boolean, crit = false, extra: { po?: number; heavy?: boolean } = {}) {
     if ((e.kind === "fischer" || e.kind === "kyoru") && (e.state === 9 || this.cine)) return; // no damage until an entrance or transformation is over
-    if (this.onHit) this.onHit(e, dmg, kx, elemental, crit, extra); // the host works out armour and posture
+    if (this.onHit && !this.inner) this.onHit(e, dmg, kx, elemental, crit, extra); // the host works out armour and posture
     else { dmg = this.foeHit(e, dmg, extra); this.recordBossDmg(e, "", dmg, crit); e.hp -= dmg; }
     if (e.kind === "kyoru" && this.r() < 0.12) this.bossVoice(e, "hurt");
     e.hurt = 0.15; e.aggro = true; e.lost = 6;
@@ -1404,7 +1426,7 @@ export class Game {
     this.prog.abil["parry"] = (this.prog.abil["parry"] ?? 0) + 1;
     const e = src?.e as Enemy | undefined;
     if (e && this.enemies.includes(e)) {
-      if (this.onHit) this.onHit(e, 0, e.x - p.x, false, false, { parry: true }); // the host staggers it
+      if (this.onHit && !this.inner) this.onHit(e, 0, e.x - p.x, false, false, { parry: true }); // the host staggers it
       else this.foeHit(e, 0, { parry: true, from: p.x });
     }
   }
@@ -1425,6 +1447,10 @@ export class Game {
       if (!boss) { e.state = 0; e.cd = Math.max(e.cd, 0.8); e.vx = Math.sign(e.x + e.w / 2 - from || 1) * 220; }
     }
     if ((e.brk ?? 0) > 0) dmg *= BREAK_MULT;
+    else if (e.kind === "spirit" && this.inner?.def.mastery && dmg > 0) { // proof of mastery: its guard holds until its posture breaks
+      dmg *= 0.25;
+      if (!this.inner.hint) { this.inner.hint = true; this.say("Its guard holds. Break its posture: perfect parries, finishers, counters."); }
+    }
     if ((e.arm ?? 0) > 0 && dmg > 0) {
       dmg *= ARMOUR_SOAK; e.arm = (e.arm ?? 0) - (o.heavy ? 3 : 1);
       if ((e.arm ?? 0) <= 0) { e.arm = 0; e.armOpen = ARMOUR_OPEN; this.text(e.x + e.w / 2, e.y - 18, "ARMOUR BROKEN", "#c8ccd8"); this.burst(e.x + e.w / 2, e.y + e.h / 2, 16, "#9aa0ae", 240, 0.5, 3, 300); this.sfx.play("break"); }
@@ -1504,6 +1530,7 @@ export class Game {
   /** The soul reforms at the spawn point (or the bed), after the death animation. */
   respawn() {
     const p = this.p;
+    if (this.inner) { this.trialLost(); return; }
     {
       this.say("You fell... your soul reforms at the spawn point.");
       p.hp = this.hpMax; p.rei = this.maxRei(); this.hazards = []; p.x = this.spawn.x; p.y = this.spawn.y; p.vx = p.vy = 0; p.inv = 2;
@@ -1738,7 +1765,7 @@ export class Game {
   // ---------- update ----------
   update(dt: number) {
     if (this.paused) return;
-    if ((this.exploreT -= dt) <= 0) { this.exploreT = 0.25; this.explore(); }
+    if ((this.exploreT -= dt) <= 0 && !this.inner) { this.exploreT = 0.25; this.explore(); }
     this.shake = Math.max(0, this.shake - dt * 28); this.flash = Math.max(0, this.flash - dt);
     for (const q of this.pickups) q.t -= dt;
     this.pickups = this.pickups.filter((q) => q.t > 0);
@@ -1915,6 +1942,8 @@ export class Game {
         if (click && this.inv.gkey > 0 && (this.cds["key"] ?? 0) <= 0) { this.cds["key"] = 1; this.useKey(); }
       } else if (slot === "bait" || slot === "horn" || slot === "beacon") {
         if (click && this.inv[slot] > 0) this.summon(slot);
+      } else if (this.inner) {
+        // nothing is dug or built in an Inner World
       } else {
         const tx = Math.floor(a.wx / TS), ty = Math.floor(a.wy / TS);
         const reach = Math.hypot(tx * TS + 8 - (p.x + 6), ty * TS + 8 - (p.y + 14)) < TS * 6.5;
@@ -2046,12 +2075,13 @@ export class Game {
     this.fxMute--;
     this.projs = this.projs.filter((x) => x.life > 0);
 
-    if (!this.guest) this.updateEnemies(dt); else this.guestEnemies(dt);
+    if (this.inner) this.updateTrial(dt);
+    if (!this.guest || this.inner) this.updateEnemies(dt); else this.guestEnemies(dt); // a trial's foes are this player's alone
     this.updateHazards(dt);
 
     // spawning
     this.spawnT -= dt;
-    if (this.spawnT <= 0) {
+    if (this.spawnT <= 0 && !this.inner) {
       this.spawnT = 1;
       const crowd = this.everyone(), anchor = crowd[Math.floor(this.r() * crowd.length)] ?? p;
       const ptx = Math.floor(anchor.x / TS), depth = Math.floor(anchor.y / TS) - (this.topAt(ptx) ?? 60);
@@ -2076,7 +2106,7 @@ export class Game {
     for (const pa of this.parts) { pa.x += pa.vx * dt; pa.y += pa.vy * dt; pa.vy += pa.g * dt; pa.life -= dt; }
     this.updateTrees(dt);
     this.clock += dt;
-    if (this.endless && Math.floor(this.clock / 3) !== Math.floor((this.clock - dt) / 3)) this.unloadChunks();
+    if (this.endless && !this.inner && Math.floor(this.clock / 3) !== Math.floor((this.clock - dt) / 3)) this.unloadChunks();
     for (const d of this.deathFx) {
       d.t += dt;
       if (Math.random() < dt * (d.look === "grande" ? 90 : 30)) { const h = d.look === "grande" ? 440 : 30; this.parts.push({ x: d.x + (Math.random() - 0.5) * (d.look === "grande" ? 110 : 26), y: d.y - Math.random() * h, vx: (Math.random() - 0.5) * 40, vy: -40 - Math.random() * 60, life: 0.8, color: Math.random() < 0.5 ? "#a45cff" : "#e8d8ff", s: 2, g: -20 }); }
@@ -2201,6 +2231,8 @@ export class Game {
         const wall = this.move(e, dt);
         if (e.ground && e.cd <= 0 && (wall || Math.abs(dx) < 170)) { e.vx = Math.sign(dx) * (wall ? 120 : 380) * sm; e.vy = wall ? -480 : -360; e.cd = 1.5; }
         if (e.kind === "adjuchas" && (e.st -= dt) <= 0 && l < 380) { e.st = 2.8; this.shoot({ x: e.x + e.w / 2, y: e.y + 8, vx: dx / l * 420, vy: dy / l * 420, life: 1.6, dmg: 18, friendly: false, color: "#ffe680", r: 5, pierce: false }); }
+      } else if (e.kind === "spirit") {
+        this.spiritAI(e, dx, dy, l, dt);
       } else if (e.kind === "swordsman" || e.kind === "fishbone") {
         this.weaponHollow(e, dx, dt, sm);
       } else if (e.kind === "rift") {
@@ -2319,6 +2351,7 @@ export class Game {
       if (touch > 0 && !(e.kind === "grande" && e.state === 9)) for (const t of this.everyone()) if (t.x < e.x + e.w && t.x + t.w > e.x && t.y < e.y + e.h && t.y + t.h > hitTop) this.strike(t, touch, e.x + e.w / 2, false, { e, ...(e.kind === "grande" ? { heavy: true } : {}) });
     }
     for (const e of this.enemies) if (e.hp <= 0) {
+      if (e.trial) { if (e.kind === "spirit") this.trialWon(e); else this.burst(e.x + e.w / 2, e.y + e.h / 2, 18, this.inner?.theme.mote ?? "#ffffff", 220, 0.5, 3, 0); continue; } // an echo dissolves; nothing to take from it
       if (e.kind === "fischer" && (e.ph ?? 1) < 2) { this.startCine(e); continue; }
       if (e.kind === "rift" && e.n === -1) { this.burst(e.x + e.w / 2, e.y + e.h / 2, 30, "#a45cff", 220, 0.6, 3, 0); continue; } // closed by itself: nobody is rewarded
       this.onDeath?.(e);
@@ -3249,6 +3282,7 @@ export class Game {
     return null;
   }
   summon(item: Item) {
+    if (this.inner) { this.say("Nothing answers in here."); return; }
     const b = BOSSES.find((q) => q.summon === item), p = this.p;
     if (!b) return false;
     const why = this.summonBlock(b);
@@ -3328,6 +3362,7 @@ export class Game {
   }
   /** Use a Garganta Key: tear the sky open to the other side, then step through. */
   useKey() {
+    if (this.inner) { this.say("There is no way out of here but through."); return; }
     const to: Realm = this.realm === "hueco" ? "living" : "hueco", why = this.travelBlock(to, true);
     if (why) { if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 1.5; this.say(why); } return false; }
     const p = this.p;
@@ -3390,10 +3425,295 @@ export class Game {
     if (!was && this.revealed()) { const pw = this.power(this.char.pick); if (pw) this.say(`Your power has a name: ${pw.name}. It once answered to ${pw.wielder}.`); }
     this.checkForms();
   }
-  /** Open every transformation the player's level allows, and nothing above it. */
+  /** Reaching a form's level opens its awakening trial (the level gates stay as they were); the form itself comes
+   *  only from passing the trial. A trial already passed (or a form awakened before trials) is kept. */
   checkForms() {
     for (const f of FORMS) {
       if (!this.char.races.includes(f.race) || this.rpg.level < f.level || this.unlocked.has(f.id)) continue;
+      if (this.prog.trials[f.id]?.done) { this.awardForm(f); continue; }
+      if (this.prog.trials[f.id]) continue; // already calling
+      this.prog.trials[f.id] = { step: STEP.called, done: false, tries: 0 };
+      this.banner(f.race === "reaper" ? "A voice calls to you" : f.race === "hollow" ? "Something stirs inside you" : "Your blood is singing", `${f.name}: press [I] to enter your Inner World`);
+      const pw = this.power(f.race);
+      if (pw) { const lines = linesFor(f.race, pw, "call", TRIALS[f.id].tier, 0, this.char.races.length > 1); for (const l of lines.slice(0, 2)) this.say(`${spiritTitle(f.race)}: "${l}"`); if (lines[0]) speak(lines[0], "spirit", voiceOf(f.race, personaOf(pw))); }
+      this.sfx.play("quest");
+    }
+  }
+  // ---------- awakening trials: the Inner World (trials.ts) ----------
+  trialSnap(): TrialSnap | null {
+    const inn = this.inner;
+    if (inn) {
+      const sp = this.enemies.find((e) => e.kind === "spirit");
+      return { inside: true, form: inn.def.form, formName: formById(inn.def.form)?.name ?? "", title: inn.def.title, place: inn.theme.name, race: inn.race, step: inn.step, wave: inn.wave, waves: inn.def.waves.length,
+        left: this.enemies.filter((e) => e.trial && e.hp > 0 && e.kind !== "spirit").length, hazard: HAZARD_NAME[inn.theme.hazard], mastery: inn.def.mastery, won: inn.won, tries: this.prog.trials[inn.def.form]?.tries ?? 0,
+        spirit: sp ? { name: spiritTitle(inn.race), hp: Math.max(0, Math.round(sp.hp)), max: sp.max, guard: inn.def.mastery && (sp.brk ?? 0) <= 0, post: sp.postMax ? (sp.post ?? 0) / sp.postMax : 1 } : null };
+    }
+    const f = this.trialOpen();
+    if (!f) return null;
+    const st = this.prog.trials[f.id];
+    return { inside: false, form: f.id, formName: f.name, title: TRIALS[f.id].title, place: "", race: f.race, step: st?.step ?? 0, wave: 0, waves: TRIALS[f.id].waves.length, left: 0, hazard: "", mastery: TRIALS[f.id].mastery, won: false, tries: st?.tries ?? 0, spirit: null };
+  }
+  /** The Inner World while a trial runs (null in the world). */
+  inner: Inner | null = null;
+  /** The next form whose level is reached but whose trial is not yet passed. */
+  trialOpen(): FormDef | undefined { return FORMS.find((f) => this.char.races.includes(f.race) && this.rpg.level >= f.level && !this.unlocked.has(f.id) && !this.prog.trials[f.id]?.done); }
+  /** Pass a trial (the trial's own ending calls this; tests stand in for the fight with it). */
+  passTrial(id: FormId) { const f = formById(id); if (!f || !this.char.races.includes(f.race) || this.rpg.level < f.level || this.unlocked.has(f.id)) return false; this.awardForm(f); return true; }
+  /** The world's monsters, shots and hazards (kept aside while this player is in their Inner World). */
+  worldEnemies() { return this.inner ? this.inner.stash.enemies : this.enemies; }
+  worldProjs() { return this.inner ? this.inner.stash.projs : this.projs; }
+  worldHazards() { return this.inner ? this.inner.stash.hazards : this.hazards; }
+  /** [I] Step into the Inner World to take the open trial. Its own arena, shaped by the power; the world waits. */
+  enterTrial(): boolean {
+    if (this.inner) return false;
+    const f = this.trialOpen();
+    if (!f) { this.say("No voice calls to you yet."); return false; }
+    if (this.enemies.some(isBoss) || this.cine || this.deadT > 0 || this.dialog) { this.say("Not now: the fight here is not over."); return false; }
+    const power = this.power(f.race);
+    if (!power) return false;
+    const p = this.p, def = TRIALS[f.id], theme = themeFor(f.race, power), st = (this.prog.trials[f.id] ??= { step: STEP.called, done: false, tries: 0 });
+    if (st.step < STEP.echoes) st.step = STEP.echoes;
+    const w = 120, floor = 200, tiles = new Uint8Array(w * WH), top = new Int16Array(w), r = rng(hashOf(power.id) + def.tier * 7919);
+    for (let x = 0; x < w; x++) {
+      const wall = x < 2 || x >= w - 2;
+      const fl = floor + (theme.deco === "dunes" ? Math.round(Math.sin(x * 0.13) * 2) : (theme.deco === "ruins" || theme.deco === "battlefield") && r() < 0.12 ? -1 : 0);
+      for (let y = 0; y < WH; y++) tiles[y * w + x] = wall ? theme.under : y > fl ? theme.under : y === fl ? theme.ground : AIR;
+      top[x] = wall ? 0 : fl;
+    }
+    // ledges in the shape of the place: islands in the sky, rooftops, broken walls
+    const plat = theme.deco === "islands" ? 6 : theme.deco === "city" || theme.deco === "cathedral" ? 5 : 3;
+    for (let i = 0; i < plat; i++) { const px = 12 + Math.floor(r() * (w - 34)), py = floor - 5 - Math.floor(r() * 8), len = 5 + Math.floor(r() * 6); for (let x = px; x < px + len; x++) tiles[py * w + x] = theme.ground; }
+    const robe = f.race === "hollow" ? "#f4f2ee" : f.race === "quincy" ? "#eef4ff" : def.tier >= 3 ? "#0a0a0e" : "#17171d";
+    this.inner = { def, race: f.race, power, theme, look: spiritLook(f.race, power, def.tier, robe), tune: voiceOf(f.race, personaOf(power)), w, tiles, top,
+      step: st.step, wave: 0, t: 0, hazT: def.hazardEvery, doneT: 0, won: false, saidHalf: false, hint: false,
+      stash: { x: p.x, y: p.y, enemies: this.enemies, projs: this.projs, drops: this.drops, hazards: this.hazards, npcs: this.npcs } };
+    this.enemies = []; this.projs = this.projs.filter(() => false); this.drops = []; this.hazards = []; this.npcs = [];
+    p.x = 8 * TS; p.y = (floor - 2) * TS; p.vx = p.vy = 0; p.hp = this.hpMax; p.rei = this.maxRei(); p.inv = 1.5; this.bankai = false;
+    this.cam = { x: -1, y: -1 }; this.flash = 0.8; this.sfx.play("big");
+    this.banner(theme.name, `${f.name} · ${def.title}`);
+    this.spiritSay(st.tries > 0 ? "retry" : "enter");
+    if (st.step >= STEP.duel) this.startDuel();
+    return true;
+  }
+  /** Back to the world, where the player left it. Passing awakens the form, with its own cinematic. */
+  exitTrial(passed = false) {
+    const inn = this.inner;
+    if (!inn) return;
+    const p = this.p, s = inn.stash;
+    this.inner = null;
+    this.enemies = s.enemies; this.projs = s.projs; this.drops = s.drops; this.hazards = s.hazards; this.npcs = s.npcs;
+    p.x = s.x; p.y = s.y; p.vx = p.vy = 0; p.inv = 1.5; this.cam = { x: -1, y: -1 }; this.bankai = false;
+    const f = formById(inn.def.form);
+    if (passed && f) {
+      this.awardForm(f);
+      this.cine = { x: p.x + 6, y: p.y + 14, t: 3.2, dur: 3.2, kind: "awaken", title: `${inn.power.name.toUpperCase()} – ${f.name.toUpperCase()}` };
+    } else this.say("You open your eyes. The trial is still waiting; what you passed is kept.");
+  }
+  /** One of the spirit's lines for a moment: its words, its voice, over its head (or yours). */
+  spiritSay(m: Moment) {
+    const inn = this.inner;
+    if (!inn) return;
+    const st = this.prog.trials[inn.def.form];
+    const lines = linesFor(inn.race, inn.power, m, inn.def.tier, st?.tries ?? 0, this.char.races.length > 1);
+    const line = m === "win" ? lines[lines.length - 1] : this.picker.pick(`spirit:${m}`, lines, this.r);
+    if (!line) return;
+    const sp = this.enemies.find((e) => e.kind === "spirit"), x = sp ? sp.x + sp.w / 2 : this.p.x + 6 + 60, y = sp ? sp.y : this.p.y - 10;
+    this.speech.push({ x, y, text: line, life: 3.4, style: "spirit" }); if (this.speech.length > 4) this.speech.shift();
+    this.say(`${inn.won || m === "win" ? inn.power.name : spiritTitle(inn.race)}: "${line}"`);
+    if (!this.mutedVoice) speak(line, "spirit", inn.tune);
+  }
+  /** The trial's own clock: the place's hazards, the waves of echoes, then the duel; the way out after winning. */
+  private updateTrial(dt: number) {
+    const inn = this.inner;
+    if (!inn) return;
+    const st = (this.prog.trials[inn.def.form] ??= { step: STEP.echoes, done: false, tries: 0 });
+    inn.t += dt;
+    if (inn.won) { if ((inn.doneT -= dt) <= 0) this.exitTrial(true); return; }
+    if ((inn.hazT -= dt) <= 0) { inn.hazT = inn.def.hazardEvery * (0.7 + this.r() * 0.6); this.trialHazard(); }
+    if (inn.theme.hazard === "drain" && this.deadT <= 0) this.p.hp = Math.max(1, this.p.hp - dt * (1.5 + inn.def.tier)); // every step here costs something
+    if (inn.step === STEP.echoes && inn.t > 1.5 && !this.enemies.some((e) => e.trial && e.hp > 0)) {
+      if (inn.wave >= inn.def.waves.length) { inn.step = st.step = STEP.duel; this.startDuel(); } // the echoes are behind you: kept even if you leave now
+      else { this.spawnEchoes(inn.def.waves[inn.wave] ?? 3); inn.wave++; this.banner(`Echoes ${inn.wave}/${inn.def.waves.length}`, `Beware ${HAZARD_NAME[inn.theme.hazard]}`); if (inn.wave > 1) this.spiritSay("wave"); }
+    }
+  }
+  /** The place fights too: falling strikes in its own colour, gusts, more echoes out of a mirror. */
+  private trialHazard() {
+    const inn = this.inner;
+    if (!inn) return;
+    const p = this.p, h = inn.theme.hazard, col = inn.theme.mote, dmg = 8 + inn.def.tier * 7;
+    if (h === "gust") { const dir = this.r() < 0.5 ? -1 : 1; p.vx += dir * 560; p.vy = Math.min(p.vy, -120); this.text(p.x + 6, p.y - 16, dir < 0 ? "« GUST" : "GUST »", col); for (let i = 0; i < 16; i++) this.parts.push({ x: p.x - dir * 200 + Math.random() * 60, y: p.y - 40 + Math.random() * 80, vx: dir * 600, vy: 0, life: 0.5, color: "#ffffff", s: 2, g: 0 }); return; }
+    if (h === "mirror") { this.spawnEchoes(1); this.text(p.x + 6, p.y - 16, "a mirror breaks", col); return; }
+    const n = 1 + inn.def.tier;
+    for (let i = 0; i < n; i++) {
+      const x = Math.max(3 * TS, Math.min((inn.w - 3) * TS, p.x + 6 + (this.r() - 0.5) * 300)), tx = Math.floor(x / TS);
+      this.hazards.push({ x, gy: (this.topAt(tx) ?? 200) * TS, warn: 1.1, fire: 0, dmg, hit: false, c: col, w: h === "tide" ? 64 : 40 });
+    }
+  }
+  /** Echoes: shapes of the player's own doubts, the kind of foe their race knows best, stronger in later trials. */
+  private spawnEchoes(n: number) {
+    const inn = this.inner;
+    if (!inn) return;
+    const kinds: Kind[] = inn.race === "hollow" ? ["hollow", "leaper", "brute"] : inn.race === "quincy" ? ["caster", "flyer", "swordsman"] : ["swordsman", "hollow", "leaper"];
+    this.summoning = true;
+    for (let i = 0; i < n; i++) {
+      const kind = kinds[(i + inn.wave) % kinds.length] ?? "hollow", side = i % 2 ? -1 : 1, x = Math.max(4, Math.min(inn.w - 6, Math.floor(this.p.x / TS) + side * (14 + i * 3)));
+      const e = this.mkEnemy(kind, x * TS, ((this.topAt(x) ?? 200) - 3) * TS, true);
+      e.trial = true; e.lost = 1e9; e.hp = e.max = Math.round(KIND[kind].hp * (1 + inn.def.tier * 0.9 + this.rpg.level * 0.02));
+    }
+    this.summoning = false;
+  }
+  /** The spirit itself steps out to fight. */
+  private startDuel() {
+    const inn = this.inner;
+    if (!inn) return;
+    this.enemies = this.enemies.filter((e) => !e.trial);
+    this.summoning = true;
+    const x = inn.w - 16, e = this.mkEnemy("spirit", x * TS, ((this.topAt(x) ?? 200) - 2) * TS, true);
+    this.summoning = false;
+    e.trial = true; e.lost = 1e9; e.face = -1; e.hp = e.max = Math.round(inn.def.spiritHp * (1 + this.rpg.level * 0.01)); e.tick = 2.5; e.st2 = 4;
+    this.banner(spiritTitle(inn.race), inn.def.mastery ? "Break its guard to hurt it" : "Prove yourself");
+    this.spiritSay("duel");
+  }
+  /** How the spirit fights: it closes in and cuts (parryable), throws its power from afar, and in later trials
+   *  flash-steps behind you, presses harder at half life and calls echoes to its side. */
+  private spiritAI(e: Enemy, dx: number, dy: number, l: number, dt: number) {
+    const inn = this.inner;
+    if (!inn) { e.hp = 0; return; }
+    const pw = inn.def.spiritPower, half = e.hp < e.max / 2, sp = (half ? 1.3 : 1) * (1 + (pw - 1) * 0.15);
+    if (half && !inn.saidHalf) { inn.saidHalf = true; this.spiritSay("half"); if (inn.def.tier >= 2) this.spawnEchoes(2); }
+    e.vy = Math.min(e.vy + 1500 * dt, 900); e.st -= dt;
+    if (e.state === 0) {
+      e.vx += (Math.sign(dx) * 175 * sp - e.vx) * Math.min(1, dt * 6);
+      if (Math.abs(dx) < 44 && Math.abs(dy) < 40 && e.cd <= 0) { e.state = 1; e.st = 0.4 / sp; e.vx = 0; }
+      e.tick = (e.tick ?? 2.5) - dt;
+      if (e.tick <= 0 && l > 90) { this.spiritRanged(e, dx, dy, l); e.tick = 3.2 / sp; }
+      if (inn.def.tier >= 2 && (e.st2 = (e.st2 ?? 4) - dt) <= 0 && l < 320) { // a flash step to your back
+        const p = this.p, nx = p.x + 6 - p.face * 36 - e.w / 2;
+        if (!this.hits({ ...e, x: nx })) { for (let i = 0; i < 4; i++) this.ghosts.push({ x: e.x + (nx - e.x) * i / 4 - 0, y: e.y, face: e.face, life: 0.25, color: ELEMENT_COLOR[inn.power.element] }); e.x = nx; e.face = p.face; }
+        e.st2 = 5.5 / sp;
+      }
+    } else if (e.state === 1) {
+      e.vx = 0;
+      if (e.st <= 0) {
+        e.state = 2; e.st = 0.2;
+        for (const t of this.everyone()) { const tx = t.x + 6 - (e.x + e.w / 2); if (Math.sign(tx || e.face) === e.face && Math.abs(tx) < 50 && Math.abs(t.y + 14 - (e.y + 14)) < 34) this.strike(t, Math.round(12 * pw), e.x + e.w / 2, false, { e }); }
+        this.shoot({ x: e.x + e.w / 2 + e.face * 18, y: e.y + 14, vx: e.face * 60, vy: 0, life: 0.15, dmg: 0, friendly: false, color: ELEMENT_COLOR[inn.power.element], r: 14, pierce: true, shape: "slash", tall: 30 });
+        this.sfx.play("swing");
+      }
+    } else if (e.st <= 0) { e.state = 0; e.cd = 0.8 / sp; }
+    this.move(e, dt);
+  }
+  private spiritRanged(e: Enemy, dx: number, dy: number, l: number) {
+    const inn = this.inner;
+    if (!inn) return;
+    const pw = inn.def.spiritPower, col = ELEMENT_COLOR[inn.power.element], x = e.x + e.w / 2, y = e.y + 12;
+    if (inn.race === "hollow") this.shoot({ x, y, vx: dx / l * 520, vy: dy / l * 520, life: 1.3, dmg: Math.round(14 * pw), friendly: false, color: "#ff2347", r: 11, pierce: false, shape: "orb" });
+    else if (inn.race === "quincy") for (const a of [-0.12, 0, 0.12]) { const an = Math.atan2(dy, dx) + a; this.shoot({ x, y, vx: Math.cos(an) * 640, vy: Math.sin(an) * 640, life: 1.2, dmg: Math.round(7 * pw), friendly: false, color: "#8fd8ff", r: 4, pierce: false, shape: "arrow" }); }
+    else this.shoot({ x, y, vx: dx / l * 430, vy: dy / l * 430, life: 1.4, dmg: Math.round(11 * pw), friendly: false, color: col, r: 8, pierce: false, shape: "wave" });
+    this.sfx.play(inn.race === "hollow" ? "cero" : "wave");
+  }
+  /** The spirit kneels: its name is spoken, and the way back opens. */
+  private trialWon(e: Enemy) {
+    const inn = this.inner;
+    if (!inn || inn.won) return;
+    inn.won = true; inn.doneT = 3.4;
+    this.enemies = []; this.hazards = []; this.projs = this.projs.filter((q) => q.friendly);
+    this.burst(e.x + e.w / 2, e.y + 14, 60, ELEMENT_COLOR[inn.power.element], 320, 0.9, 4, 0); this.flash = 0.6; this.sfx.play("big");
+    this.spiritSay("win");
+  }
+  /** Fell in the trial: back to the world with half your life; the steps already passed are kept. */
+  private trialLost() {
+    const inn = this.inner;
+    if (!inn) return;
+    const st = this.prog.trials[inn.def.form];
+    if (st) st.tries++;
+    this.spiritSay("lose");
+    this.exitTrial(false);
+    this.p.hp = Math.max(1, Math.round(this.hpMax * 0.5));
+  }
+  /** The Inner World's sky: its own colours and far shapes, drifting motes. Drawn over the world's backdrop. */
+  private drawInnerSky(vw: number, vh: number, now: number, cx: number) {
+    const inn = this.inner, c = this.ctx;
+    if (!inn) return;
+    const th = inn.theme, g = c.createLinearGradient(0, 0, 0, vh);
+    g.addColorStop(0, th.sky[0]); g.addColorStop(1, th.sky[1]);
+    c.fillStyle = g; c.fillRect(0, 0, vw, vh);
+    const r = rng(hashOf(th.id)), par = cx * 0.25, base = vh * 0.78;
+    c.fillStyle = th.far;
+    if (th.deco === "dunes" || th.deco === "snowfield" || th.deco === "garden") { // a moon over pale hills
+      c.globalAlpha = 0.9; c.beginPath(); c.arc(vw * 0.72, vh * 0.22, 34, 0, Math.PI * 2); c.fillStyle = th.deco === "dunes" ? "#f1efe4" : "#ffffff"; c.fill(); if (th.deco === "dunes") { c.fillStyle = th.sky[0]; c.beginPath(); c.arc(vw * 0.72 + 12, vh * 0.22 - 6, 30, 0, Math.PI * 2); c.fill(); }
+      c.globalAlpha = 1; c.fillStyle = th.far;
+      for (let x = -40; x < vw + 40; x += 6) { const hh = 40 + Math.sin((x + par) * 0.008) * 26 + Math.sin((x + par) * 0.021) * 10; c.fillRect(x, base - hh, 6, hh + vh); }
+    } else if (th.deco === "islands") { // islands drifting in the sky, clouds below
+      for (let i = 0; i < 7; i++) { const x = ((r() * vw * 1.6 - par * (0.5 + i * 0.1)) % (vw + 200) + vw + 200) % (vw + 200) - 100, y = vh * (0.2 + r() * 0.45) + Math.sin(now * 0.5 + i) * 6, w2 = 50 + r() * 70; c.fillStyle = "#6a8a5a"; c.fillRect(x - w2 / 2, y, w2, 8); c.fillStyle = "#8a6a4a"; c.beginPath(); c.moveTo(x - w2 / 2, y + 8); c.lineTo(x + w2 / 2, y + 8); c.lineTo(x, y + 8 + w2 * 0.5); c.fill(); }
+      c.fillStyle = "rgba(255,255,255,0.85)"; for (let x = -60; x < vw + 60; x += 40) c.beginPath(), c.arc(x + ((now * 6) % 40), vh * 0.92 + Math.sin(x) * 6, 34, 0, Math.PI * 2), c.fill();
+    } else if (th.deco === "city" || th.deco === "cathedral") { // towers (lit windows), or arches of light
+      for (let x = -80; x < vw + 80; ) { const w2 = 26 + r() * 40, hh = 80 + r() * 160, sx = ((x - par) % (vw + 160) + vw + 160) % (vw + 160) - 80; c.fillStyle = th.far; c.globalAlpha = th.deco === "cathedral" ? 0.35 : 1;
+        if (th.deco === "cathedral") { c.fillRect(sx, base - hh, w2 * 0.3, hh); c.fillRect(sx + w2 * 0.7, base - hh, w2 * 0.3, hh); c.beginPath(); c.arc(sx + w2 / 2, base - hh, w2 / 2, Math.PI, 0); c.fill(); }
+        else { c.fillRect(sx, base - hh, w2, hh + vh); c.fillStyle = th.mote; for (let wy = base - hh + 8; wy < base - 6; wy += 12) for (let wx = sx + 4; wx < sx + w2 - 4; wx += 8) if (r() < 0.25) c.fillRect(wx, wy, 3, 4); }
+        c.globalAlpha = 1; x += w2 + 6 + r() * 20; }
+      if (th.hazard === "tide") { c.fillStyle = "rgba(20,80,140,0.55)"; c.fillRect(0, base - 30 + Math.sin(now) * 4, vw, vh); }
+    } else if (th.deco === "spires") { // black spires under a storm, lightning now and then
+      for (let i = 0; i < 9; i++) { const x = ((r() * vw * 1.4 - par) % (vw + 100) + vw + 100) % (vw + 100) - 50, hh = 120 + r() * 160; c.beginPath(); c.moveTo(x - 18, base); c.lineTo(x, base - hh); c.lineTo(x + 18, base); c.fill(); }
+      if (Math.sin(now * 1.7) > 0.985) { c.fillStyle = "rgba(255,240,160,0.35)"; c.fillRect(0, 0, vw, vh); }
+    } else if (th.deco === "swamp") { // dead trees in a low fog
+      for (let i = 0; i < 8; i++) { const x = ((r() * vw * 1.4 - par) % (vw + 100) + vw + 100) % (vw + 100) - 50, hh = 60 + r() * 90; c.fillRect(x - 3, base - hh, 6, hh + 40); c.fillRect(x - 18, base - hh * 0.7, 18, 3); c.fillRect(x, base - hh * 0.85, 16, 3); }
+      c.fillStyle = "rgba(120,60,140,0.25)"; c.fillRect(0, base - 30, vw, vh);
+    } else { // ruins and battlefields: broken pillars, swords standing in the ground
+      for (let i = 0; i < 10; i++) { const x = ((r() * vw * 1.5 - par) % (vw + 120) + vw + 120) % (vw + 120) - 60, hh = 40 + r() * 120; if (th.deco === "battlefield" && i % 2) { c.fillRect(x - 1, base - hh * 0.5, 3, hh * 0.5); c.fillRect(x - 6, base - hh * 0.38, 13, 2); } else { c.fillRect(x - 10, base - hh, 20, hh + 40); c.fillRect(x - 14, base - hh, 28, 6); } }
+    }
+    // motes drifting through the air
+    for (let i = 0; i < 40; i++) {
+      const a = hashOf(th.id + i), mx = ((a % 1000) / 1000 * vw + now * (8 + (a % 13)) * (th.hazard === "frost" ? 0.4 : 1)) % vw, my = (((a >> 10) % 1000) / 1000 * vh + now * (th.hazard === "embers" ? -18 : th.hazard === "frost" ? 22 : 4)) % vh;
+      c.globalAlpha = 0.55 + 0.4 * Math.sin(now * 2 + i); c.fillStyle = th.mote; c.fillRect(mx, (my + vh) % vh, 2, 2);
+    }
+    c.globalAlpha = 1;
+  }
+  /** Falling strikes (a boss's Ceros, a trial's hazards): a ring on the ground while the warning lasts, then the column. */
+  drawHazards(now: number) {
+    const c = this.ctx;
+    for (const h of this.hazards) {
+      const col = h.c ?? "#b45cff", w = h.w ?? 40;
+      c.save();
+      if (h.warn > 0) {
+        const k = clamp01(1 - h.warn / 1.1), pulse = 1 + Math.sin(now * 18) * 0.06;
+        c.globalAlpha = 0.35 + 0.5 * k; c.strokeStyle = col; c.lineWidth = 2;
+        c.beginPath(); c.ellipse(h.x, h.gy, (w / 2) * pulse, 5 * pulse, 0, 0, Math.PI * 2); c.stroke();
+        c.globalAlpha = 0.2 + 0.3 * k; c.fillStyle = col; c.beginPath(); c.ellipse(h.x, h.gy, (w / 2) * k, 4 * k, 0, 0, Math.PI * 2); c.fill();
+        c.globalAlpha = 0.25 * k; c.fillRect(h.x - 1, h.gy - 220, 2, 220); // a thin line of light marks where it will fall
+      } else {
+        const k = clamp01(h.fire / 0.3);
+        c.globalCompositeOperation = "lighter";
+        c.globalAlpha = 0.65 * k; c.fillStyle = col; c.fillRect(h.x - w / 2, h.gy - 600, w, 600);
+        c.globalAlpha = 0.9 * k; c.fillStyle = "#ffffff"; c.fillRect(h.x - w * 0.14, h.gy - 600, w * 0.28, 600);
+        c.globalAlpha = 0.7 * k; c.fillStyle = col; c.beginPath(); c.ellipse(h.x, h.gy, w * 0.8, 8, 0, 0, Math.PI * 2); c.fill();
+      }
+      c.restore();
+    }
+  }
+  /** The spirit: drawn on the same base model as everyone, with its own look, an aura of its power and its weapon. */
+  drawSpirit(e: Enemy, now: number) {
+    const inn = this.inner;
+    if (!inn || typeof document === "undefined") return;
+    const c = this.ctx, col = ELEMENT_COLOR[inn.power.element], bx = Math.round(e.x + e.w / 2), by = Math.round(e.y), f = e.face || 1;
+    c.save(); c.globalAlpha = 0.22 + 0.08 * Math.sin(now * 5); c.fillStyle = col; c.beginPath(); c.ellipse(bx, by + 15, 15 + inn.def.tier * 3, 21 + inn.def.tier * 3, 0, 0, Math.PI * 2); c.fill(); c.restore();
+    const mode = e.state === 1 || e.state === 2 ? "attack" as const : Math.abs(e.vx) > 30 ? "run" as const : "idle" as const;
+    c.save(); if (e.hurt > 0) c.filter = "brightness(2.2)";
+    this.drawBody(inn.look, { arm: true }, this.framed({ mode, phase: e.state === 1 ? 0.25 : e.state === 2 ? 0.85 : 0, t: now + e.t }), bx, by, f);
+    c.restore();
+    const hx = bx + f * 6, hy = by + 16;
+    c.save(); c.translate(hx, hy); c.scale(f, 1);
+    if (inn.race === "reaper") { const sw = e.state === 2 ? 0.6 : e.state === 1 ? -1.4 : -0.5; c.rotate(sw); c.fillStyle = inn.def.tier >= 3 ? "#0a0a0e" : "#d8dce6"; c.fillRect(0, -1, 20 + inn.def.tier * 3, 2); c.fillStyle = inn.def.tier >= 2 ? col : "#c8a040"; c.fillRect(-1, -2.5, 3, 5); }
+    else if (inn.race === "quincy") this.drawBow("kojaku", e.state === 0 && (e.tick ?? 9) < 0.6 ? 0.8 : -1, now);
+    else { c.strokeStyle = "#f4f2ee"; c.lineWidth = 1.2; for (let i = -1; i <= 1; i++) { c.beginPath(); c.moveTo(0, i * 2); c.lineTo(7, i * 3 - 2); c.stroke(); } }
+    c.restore();
+    if (inn.def.mastery && (e.brk ?? 0) <= 0) { c.save(); c.globalAlpha = 0.35 + 0.15 * Math.sin(now * 6); c.strokeStyle = "#ffffff"; c.lineWidth = 1; c.beginPath(); c.ellipse(bx, by + 14, 13, 19, 0, 0, Math.PI * 2); c.stroke(); c.restore(); } // its guard: only a broken posture opens it
+  }
+  /** Awaken a form (its trial is passed). */
+  awardForm(f: FormDef) {
+    {
+      this.prog.trials[f.id] = { step: STEP.duel, tries: this.prog.trials[f.id]?.tries ?? 0, done: true };
+      if (this.unlocked.has(f.id)) return;
       this.unlocked.add(f.id);
       const extra: AbilityId | undefined = f.id === "segunda" ? "lanza" : f.id === "voll" ? "regen" : f.id === "schrift" ? "sstrike" : undefined;
       if (extra) this.unlocked.add(extra);
@@ -3681,7 +4001,7 @@ export class Game {
   // ---------- shared worlds ----------
   others = new Map<string, Remote>();
   /** Everyone an enemy can hurt: this player and, on the host, the rest of the party. */
-  everyone(): Target[] { return this.coop && this.others.size ? [this.p, ...this.others.values()].filter((t) => !("realm" in t) || t.realm === this.realm) : [this.p]; }
+  everyone(): Target[] { if (this.inner) return [this.p]; return this.coop && this.others.size ? [this.p, ...this.others.values()].filter((t) => !("realm" in t) || t.realm === this.realm) : [this.p]; }
   targetOf(e: Body): Target {
     let best: Target = this.p, bd = Infinity;
     for (const t of this.everyone()) { const d = Math.abs(t.x - e.x) + Math.abs(t.y - e.y); if (d < bd) { bd = d; best = t; } }
@@ -3700,8 +4020,8 @@ export class Game {
         h.warn -= dt;
         if (h.warn <= 0) { // the warning is over: the Cero lands
           h.fire = 0.3; this.sfx.play("boom"); this.shake = Math.min(12, this.shake + 5);
-          this.burst(h.x, h.gy, 18, "#ff3b5c", 240, 0.5); this.burst(h.x, h.gy, 8, "#ffffff", 160, 0.3, 3, 0);
-          if (!this.guest) for (const t of this.everyone()) if (Math.abs(t.x + 6 - h.x) < 22 && t.y < h.gy + 8) this.strike(t, h.dmg, h.x, false, { heavy: true }); // a falling Cero: dodge it, a guard will not stop it
+          this.burst(h.x, h.gy, 18, h.c ?? "#b45cff", 240, 0.5); this.burst(h.x, h.gy, 8, "#ffffff", 160, 0.3, 3, 0);
+          if (!this.guest || this.inner) for (const t of this.everyone()) if (Math.abs(t.x + 6 - h.x) < (h.w ?? 44) / 2 && t.y < h.gy + 8) this.strike(t, h.dmg, h.x, false, { heavy: true }); // a falling Cero: dodge it, a guard will not stop it
         }
       } else h.fire -= dt;
     }
@@ -3852,6 +4172,7 @@ export class Game {
   endCine() {
     const k = this.cine?.kind;
     this.cine = null;
+    if (k === "awaken") return; // an awakening's cinematic: nothing more to do
     if (this.guest) return; // the host decides what happens next; its state arrives with the boss
     const e = this.enemies.find((q) => isBoss(q));
     if (!e) return;
@@ -3903,7 +4224,7 @@ export class Game {
     }
     const home = live("living");
     return {
-      v: this.legacy ? 1 : 2, deco: true, gen: this.gen, seed: this.seed, wielder: this.z.wielder, diff: home ? diffOf(home.tiles, home.orig) : [], x: Math.round(this.p.x), y: Math.round(this.p.y), hp: Math.round(this.p.hp), rei: Math.round(this.p.rei),
+      v: this.legacy ? 1 : 2, deco: true, gen: this.gen, seed: this.seed, wielder: this.z.wielder, diff: home ? diffOf(home.tiles, home.orig) : [], x: Math.round(this.inner ? this.inner.stash.x : this.p.x), y: Math.round(this.inner ? this.inner.stash.y : this.p.y), hp: Math.round(this.p.hp), rei: Math.round(this.p.rei),
       maxHp: this.maxHp, inv: { ...this.inv }, hotbar: [...this.hotbar], pack: this.packSave(), unlocked: [...this.unlocked], time: this.time, day: this.day, look: this.look,
       ...(beds.living ? { spawn: beds.living } : {}),
       realm: this.realm, realms, beds, at: { ...this.at, [this.realm]: [Math.round(this.p.x), Math.round(this.p.y)] },
@@ -3939,7 +4260,6 @@ export class Game {
   /** The part of a save that belongs to one player: in a shared world each player keeps their own. */
   loadPlayer(s: Pick<SaveData, "hp" | "rei" | "maxHp" | "inv" | "hotbar" | "unlocked" | "story" | "rpg" | "known" | "stam" | "arrow" | "pack" | "hammer" | "prog">) {
     this.prog = progFrom(s.prog);
-    { const own = MOVE_OF[this.char.pick]; if (this.unlocked.has("shunpo") && !this.prog.move[own]) this.prog.move[own] = 15; } // the old training counts as the first mastery level
     this.hammerCell = s.hammer && ITEMS.includes(s.hammer[0] as Item) && WALL_OF[s.hammer[0] as Item] && s.hammer[1] > 0 ? { id: s.hammer[0], n: Math.min(100, Math.floor(s.hammer[1])) } : null;
     const empty = newRpg();
     this.rpg = s.rpg ? { ...empty, ...s.rpg, attrs: { ...empty.attrs, ...s.rpg.attrs } } : empty;
@@ -3947,6 +4267,8 @@ export class Game {
     this.unlocked = new Set(s.unlocked);
     // a transformation can never be held below its level (worlds older than levels keep what they had forged)
     if (s.rpg) for (const f of FORMS) if (this.rpg.level < f.level) { this.unlocked.delete(f.id); if (f.id === "segunda") this.unlocked.delete("lanza"); if (f.id === "voll") this.unlocked.delete("regen"); if (f.id === "schrift") this.unlocked.delete("sstrike"); }
+    { const own = MOVE_OF[this.char.pick]; if (this.unlocked.has("shunpo") && !this.prog.move[own]) this.prog.move[own] = 15; } // the old training counts as the first mastery level
+    for (const f of FORMS) if (this.unlocked.has(f.id) && !this.prog.trials[f.id]?.done) this.prog.trials[f.id] = { step: STEP.duel, done: true, tries: 0 }; // awakened before trials existed: kept
     this.st = statsOf(this.rpg, this.char);
     this.maxHp = s.maxHp; this.p.hp = s.hp; this.p.rei = s.rei; this.p.stam = s.stam ?? 100; this.arrow = s.arrow ?? 0;
     this.hand = null;
@@ -3957,8 +4279,10 @@ export class Game {
   /** What other players need to draw this player. Read by the network session; never touches the canvas. */
   netState() {
     const p = this.p, slot = this.hotbar[this.sel] ?? null;
+    const inn = this.inner;
     return {
-      realm: this.realm, x: p.x, y: p.y, vx: p.vx, vy: p.vy, face: (p.face < 0 ? -1 : 1) as 1 | -1, ground: p.ground,
+      realm: this.realm, x: inn ? inn.stash.x : p.x, y: inn ? inn.stash.y : p.y, vx: inn ? 0 : p.vx, vy: inn ? 0 : p.vy, face: (p.face < 0 ? -1 : 1) as 1 | -1, ground: p.ground,
+      ...(inn ? { tr: true } : {}),
       moving: Math.abs(p.vx) > 25 || Math.abs(p.vy) > 25, swing: p.swing > 0 && p.swingDur > 0 ? Math.min(1, Math.max(0, 1 - p.swing / p.swingDur)) : 0,
       held: slot, form: this.bankai ? this.formId : "", mask: this.hollow > 0, hp: Math.max(0, p.hp), maxHp: Math.max(1, this.hpMax),
       level: this.rpg.level, race: kindName(this.char), look: this.look,
@@ -4029,7 +4353,7 @@ export class Game {
     this.frameZoom();
     const c = this.ctx, p = this.p, dpr = window.devicePixelRatio || 1, now = performance.now() / 1000;
     const fx0 = this.cine ? this.cine.x : p.x + 6, fy0 = this.cine ? this.cine.y : p.y + 10;
-    const tcx = this.endless ? fx0 - this.vw / 2 : Math.max(0, Math.min(WW * TS - this.vw, fx0 - this.vw / 2)), tcy = Math.max(0, Math.min(WH * TS - this.vh, fy0 - this.vh / 2 - (this.giantNear && !this.cine ? this.vh * 0.3 : 0))); // look up at a giant
+    const tcx = this.inner ? Math.max(0, Math.min(Math.max(0, this.inner.w * TS - this.vw), fx0 - this.vw / 2)) : this.endless ? fx0 - this.vw / 2 : Math.max(0, Math.min(WW * TS - this.vw, fx0 - this.vw / 2)), tcy = Math.max(0, Math.min(WH * TS - this.vh, fy0 - this.vh / 2 - (this.giantNear && !this.cine ? this.vh * 0.3 : 0))); // look up at a giant
     if (this.cam.x < 0 || Math.abs(tcx - this.cam.x) > 400 || Math.abs(tcy - this.cam.y) > 400) { this.cam.x = tcx; this.cam.y = tcy; }
     else { this.cam.x += (tcx - this.cam.x) * 0.18; this.cam.y += (tcy - this.cam.y) * 0.18; }
     const cx = Math.floor(this.cam.x + (Math.random() - 0.5) * this.shake), cy = Math.floor(this.cam.y + (Math.random() - 0.5) * this.shake);
@@ -4132,13 +4456,15 @@ export class Game {
       else { c.fillRect(tx2 - 1.5, gy - th * 0.6, 3, th * 0.6 + 2); for (const [ox, oy, rr] of [[0, 0.8, 0.36], [-0.26, 0.62, 0.26], [0.26, 0.62, 0.26]] as const) { c.beginPath(); c.arc(tx2 + ox * th, gy - oy * th, rr * th, 0, Math.PI * 2); c.fill(); } }
     }
     ridge(0.16, nb, 90, nearCol, 11);
+    if (this.inner) this.drawInnerSky(vw, vh, now, cx); // the Inner World's own sky over everything behind
 
     c.translate(-cx, -cy);
-    const x0 = this.endless ? Math.floor(cx / TS) : Math.max(0, Math.floor(cx / TS)), x1 = this.endless ? Math.ceil((cx + vw) / TS) : Math.min(WW - 1, Math.ceil((cx + vw) / TS));
+    const open = this.endless || !!this.inner;
+    const x0 = open ? Math.floor(cx / TS) : Math.max(0, Math.floor(cx / TS)), x1 = open ? Math.ceil((cx + vw) / TS) : Math.min(WW - 1, Math.ceil((cx + vw) / TS));
     const y0 = Math.max(0, Math.floor(cy / TS)), y1 = Math.min(WH - 1, Math.ceil((cy + vh) / TS));
     const lights: number[][] = [[ptx, pty, this.bankai ? 10 : 6, this.bankai || this.hollow > 0 ? 0.9 : 0.55]];
     const glowTiles: number[][] = [];
-    this.drawTrees(x0, x1, y0, y1, now);
+    if (!this.inner) this.drawTrees(x0, x1, y0, y1, now);
     // tiles
     for (let y = y0 - 9; y <= y1 + 9; y++) for (let x = x0 - 9; x <= x1 + 9; x++) {
       const t = this.get(x, y);
@@ -4177,6 +4503,7 @@ export class Game {
     for (const d of this.drops) this.drawDrop(d, now);
     for (const e of this.enemies) this.drawEnemy(e, now);
     this.drawDeaths(now);
+    this.drawHazards(now);
     for (const n of this.npcs) {
       if (n.x < cx - 40 || n.x > cx + vw + 40) continue;
       if (Math.abs(p.x - n.x) > 8) n.face = p.x > n.x ? 1 : -1;
@@ -4202,7 +4529,7 @@ export class Game {
       for (const q of gh.color ? [...b.legs, ...b.upper] : b.upper) c.fillRect(q[0], q[1], q[2], q[3]);
       c.restore(); c.globalAlpha = 1;
     }
-    for (const o of this.others.values()) if (o.realm === this.realm) this.drawRemote(o, now);
+    if (!this.inner) for (const o of this.others.values()) if (o.realm === this.realm && !o.tr) this.drawRemote(o, now); // someone in their Inner World is not here
     this.drawPlayer(now);
     // lighting
     for (const pr of this.projs) lights.push([pr.x / TS, pr.y / TS, 3 + pr.r / 5, 0.8]);
@@ -4212,7 +4539,7 @@ export class Game {
     if (heldLight) { const hp = this.handPos(); lights.push([hp.x / TS, hp.y / TS, heldLight.reach * (0.96 + 0.04 * Math.sin(now * 11)), 1]); }
     // every other player gives light too: their own glow, a released form, and a torch or lantern in hand
     for (const o of this.others.values()) {
-      if (o.realm !== this.realm) continue;
+      if (o.realm !== this.realm || o.tr || this.inner) continue;
       lights.push([(o.x + 6) / TS, (o.y + 14) / TS, o.form ? 10 : 6, o.form || o.mask ? 0.9 : 0.55]);
       const hl = heldLightOf(o.held);
       if (hl) { const hx = o.x + 6 + o.face * 9, hy = o.y + 19; lights.push([hx / TS, hy / TS, hl.reach * (0.96 + 0.04 * Math.sin(now * 11 + o.x)), 1]); }
@@ -4226,11 +4553,12 @@ export class Game {
       const emit = this.spreadLight(lights, x0, x1, y0, y1, now);
       const M = LIGHT_MARGIN, gw = lw + M * 2;
       // the dark itself has a colour: violet in Hueco Mundo, deep blue in Soul Society, near-black at home
-      const [ar, ag, ab] = CAVE_TINT[this.realm], pcx = ptx, pcy = pty;
+      const [ar, ag, ab] = this.inner ? this.inner.theme.tint : CAVE_TINT[this.realm], pcx = ptx, pcy = pty;
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         let dep = 99;
         for (let dx = -5; dx <= 5; dx++) { const d = y - (this.topAt(x + dx) ?? 0) + Math.abs(dx) * 1.2; if (d < dep) dep = d; }
-        let L = dep <= 0 ? day : Math.max(0, 1 - dep / 9) * day;
+        const sky = this.inner ? this.inner.theme.light : day;
+        let L = dep <= 0 ? sky : Math.max(0, 1 - dep / 9) * sky;
         if (dep > 0) {
           // cave ambience: underground is never pitch black right away. Rock a few blocks from you stays faintly
           // visible, and it gets darker the deeper you go; open cave air holds a little more light than rock.
@@ -4256,7 +4584,7 @@ export class Game {
     const el = this.z.element, col = ELEMENT_COLOR[el];
     c.globalCompositeOperation = "lighter";
     if (heldLight) { const hp = this.handPos(); this.glow(hp.x, hp.y - 4, heldLight.reach * 4.2 + Math.sin(now * 11) * 3, heldLight.color, 0.34); }
-    for (const o of this.others.values()) { const hl = o.realm === this.realm ? heldLightOf(o.held) : null; if (hl) this.glow(o.x + 6 + o.face * 7, o.y + 8, hl.reach * 4.2 + Math.sin(now * 11 + o.x) * 3, hl.color, 0.34); }
+    for (const o of this.others.values()) { const hl = o.realm === this.realm && !o.tr && !this.inner ? heldLightOf(o.held) : null; if (hl) this.glow(o.x + 6 + o.face * 7, o.y + 8, hl.reach * 4.2 + Math.sin(now * 11 + o.x) * 3, hl.color, 0.34); }
     for (const gt of glowTiles) {
       const t = gt[2], gx = gt[0] ?? 0, gy = gt[1] ?? 0;
       if (t === LANTERN) this.glow(gx, gy, 58, "#7fe6ff", 0.36);
@@ -4277,12 +4605,12 @@ export class Game {
     }
     for (const d of this.drops) this.glow(d.x, d.y, 11, ITEM_COLOR[d.item], 0.35);
     if (this.bankai || this.hollow > 0) this.glow(p.x + 6, p.y + 14, 46 + Math.sin(now * 10) * 4, this.hollow > 0 ? "#ff2347" : col, 0.4);
-    for (const o of this.others.values()) if (o.realm === this.realm && (o.form || o.mask)) this.glow(o.x + 6, o.y + 14, 40 + Math.sin(now * 10) * 4, o.mask ? "#ff2347" : "#c9d4ff", 0.35);
+    for (const o of this.others.values()) if (o.realm === this.realm && !o.tr && !this.inner && (o.form || o.mask)) this.glow(o.x + 6, o.y + 14, 40 + Math.sin(now * 10) * 4, o.mask ? "#ff2347" : "#c9d4ff", 0.35);
     for (const pr of this.projs) this.glow(pr.x, pr.y, pr.r * 3.2, pr.color, 0.6);
     c.globalCompositeOperation = "source-over";
     // eyes that shine in the dark: yellow while unaware, red once they have seen you
     for (const e of this.enemies) {
-      if (e.hurt > 0 || this.lookOf(e) || e.kind === "kyoru" || e.kind === "fischer") continue; // drawn sprites have their own eyes
+      if (e.hurt > 0 || this.lookOf(e) || e.kind === "kyoru" || e.kind === "fischer" || e.kind === "spirit") continue; // drawn sprites have their own eyes
       const ec = e.aggro ? "#ff3838" : "#ffd23c", mx = e.x + e.w / 2;
       const eyes = e.kind === "grande" ? (e.state === 9 ? [] : [[-3.5, 22.5], [5.5, 22.5]]) : e.kind === "adjuchas" ? [[15.5, 7.5]] : e.kind === "brute" ? [[11.5, 5.5]] : e.kind === "menos" ? [[-5, 18], [6, 18]] : e.kind === "boss" ? [[-3.5, 5.5], [3.5, 5.5]] : e.kind === "flyer" ? [[3.5, 4.5]] : e.kind === "leaper" ? [[11.5, 5.5]] : e.kind === "caster" ? [[2.5, 3.5]] : [[7.5, 3.5]];
       for (const [ox = 0, oy = 0] of eyes) { this.glow(mx + ox * e.face, e.y + oy, 6, ec, 0.8); c.fillStyle = ec; c.fillRect(mx + ox * e.face - 1, e.y + oy - 1, 2, 2); }
@@ -4354,7 +4682,7 @@ export class Game {
       const x = b ? b.x + b.w / 2 : q.x, y = (b ? b.y : q.y) - 14, w = c.measureText(q.text).width + 10;
       c.globalAlpha = Math.min(1, q.life * 2);
       c.fillStyle = "rgba(10,6,20,0.82)"; c.fillRect(x - w / 2, y - 11, w, 15);
-      c.fillStyle = q.style === "kyoru" ? "#e2c4ff" : q.style === "girl" ? "#f4e8ff" : q.style === "menos" ? "#c0a8ff" : "#ff9ac0";
+      c.fillStyle = q.style === "spirit" ? "#bfe9ff" : q.style === "kyoru" ? "#e2c4ff" : q.style === "girl" ? "#f4e8ff" : q.style === "menos" ? "#c0a8ff" : "#ff9ac0";
       c.fillText(q.text, x, y);
     }
     c.globalAlpha = 1;
@@ -4742,6 +5070,7 @@ export class Game {
   }
 
   drawEnemy(e: Enemy, now: number) {
+    if (e.kind === "spirit") { this.drawSpirit(e, now); return; }
     if ((e.kind === "kyoru" || e.kind === "fischer") && typeof document !== "undefined") { this.drawNamed(e, now); return; }
     if (this.drawHollow(e, now)) return;
     const c = this.ctx, flash = e.hurt > 0, f = e.face;
@@ -5298,6 +5627,7 @@ export class Game {
   drawMini(cv: HTMLCanvasElement) {
     const m = cv.getContext("2d");
     if (!m) return;
+    if (this.inner) { m.fillStyle = "#05030a"; m.fillRect(0, 0, cv.width, cv.height); m.fillStyle = this.inner.theme.mote; m.font = "9px monospace"; m.textAlign = "center"; m.fillText("Inner World", cv.width / 2, cv.height / 2 + 3); return; }
     const w = cv.width, h = cv.height, p = this.p;
     const ptx = Math.floor((p.x + 6) / TS), pty = Math.floor((p.y + 14) / TS);
     const ox = this.endless ? ptx - (w >> 1) : Math.max(0, Math.min(WW - w, ptx - (w >> 1))), oy = Math.max(0, Math.min(WH - h, pty - (h >> 1)));
@@ -5349,6 +5679,7 @@ export class Game {
       move: (() => { const st = this.moveStyle(), lvl = this.moveLevelOf(st), ms = moveStats(st, lvl), chainLeft = this.moveChain.t > 0 ? ms.chains - this.moveChain.n : ms.chains;
         return { style: st, name: MOVE_NAME[st], lvl, xp: this.prog.move[st] ?? 0, next: MOVE_XP[lvl + 1] ?? 0, left: (this.cds["move"] ?? 0) > 0.15 ? 0 : Math.max(0, chainLeft), chains: ms.chains, cd: Math.max(0, this.cds["move"] ?? 0), perk: MOVE_PERKS[st][lvl] ?? "", nextPerk: MOVE_PERKS[st][lvl + 1] ?? "" }; })(),
       counter: this.counterT > 0,
+      trial: this.trialSnap(),
       powers: this.char.races.flatMap((r) => { const pw = this.power(r); return pw ? [{ race: r, name: known ? pw.name : "???", wielder: known ? pw.wielder : "???", technique: known ? pw.technique : "???", element: pw.element, second: this.unlocked.has("schrift") || r !== "quincy" ? pw.second ?? "" : "" }] : []; }),
       forms: FORMS.filter((f) => this.char.races.includes(f.race)).map((f) => ({ id: f.id, race: f.race, name: f.name, level: f.level, unlocked: this.unlocked.has(f.id), blurb: f.blurb })),
       form: this.bankai ? formById(this.formId)?.name ?? "Bankai" : "", aiming: this.p.aim, charge: this.p.charge, arrow: this.arrow, arrows: this.arrowsKnown(),

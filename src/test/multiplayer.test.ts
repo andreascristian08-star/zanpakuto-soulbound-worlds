@@ -889,6 +889,38 @@ describe("posture, parries and race movement are shared", () => {
   });
 });
 
+describe("awakening trials in a shared world", () => {
+  const ready = (g: Game) => { while (g.rpg.level < 20) g.addXp(1e6); g.paused = false; g.dialog = null; };
+  it("a guest's trial is their own: the host's monsters stay out of it, and others see them as away", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    w.host.g.mkEnemy("hollow", w.host.g.p.x + 300, w.host.g.p.y - 4);
+    w.run(300);
+    ready(bea.g);
+    expect(bea.g.enterTrial()).toBe(true);
+    w.run(600);
+    expect(bea.g.enemies.every((e) => e.trial)).toBe(true); // only the trial's own echoes
+    expect(remoteOf(w.host, bea)!.tr).toBe(true);
+    bea.g.exitTrial(false);
+    w.run(600);
+    expect(bea.g.enemies.some((e) => !e.trial)).toBe(true); // back to the shared fight
+    expect(remoteOf(w.host, bea)!.tr).toBeFalsy();
+  });
+  it("while the host is in its Inner World, guests still see the world's monsters (they wait)", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const e = w.host.g.mkEnemy("hollow", w.host.g.p.x + 300, w.host.g.p.y - 4);
+    w.run(300);
+    ready(w.host.g);
+    expect(w.host.g.enterTrial()).toBe(true);
+    w.run(600);
+    expect(bea.g.enemies.some((q) => q.id === e.id)).toBe(true);
+    expect(bea.g.enemies.some((q) => q.trial)).toBe(false); // the host's echoes are never sent
+  });
+});
+
 describe("the Quincy bow is seen by everyone", () => {
   it("a guest sees the host drawing a bow, how far, and where it points", () => {
     const w = world();

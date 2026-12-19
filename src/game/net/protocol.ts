@@ -32,7 +32,7 @@ export const LookSchema = z.object({ hair: color, style: z.number().int().min(-8
 
 // ---------------------------------------------------------------- the host's monsters, shots and warnings
 const big = num(-1e7, 1e7), int = z.number().int();
-export const KINDS = ["hollow", "flyer", "leaper", "caster", "menos", "boss", "adjuchas", "brute", "grande", "kyoru", "fischer", "swordsman", "fishbone", "rift"] as const;
+export const KINDS = ["hollow", "flyer", "leaper", "caster", "menos", "boss", "adjuchas", "brute", "grande", "kyoru", "fischer", "swordsman", "fishbone", "rift", "spirit"] as const;
 export const BOSS_IDS = ["menos", "kyoru", "fischer", "living4", "vasto"] as const;
 /** One enemy as the host's game has it. Guests draw exactly this; they never decide its life. */
 export const FoeSchema = z.object({
@@ -58,7 +58,7 @@ export const FxSchema = z.discriminatedUnion("k", [
   z.object({ k: z.literal("f"), kind: z.enum(TREE_KINDS), h: z.number().int().min(1).max(80), x: z.number().int().min(-2_000_000).max(2_000_000), y: z.number().int().min(0).max(WH), dir: num(-1, 1), cr: z.boolean() }),
   z.object({ k: z.literal("c"), x: z.number().int().min(-2_000_000).max(2_000_000), y: z.number().int().min(0).max(WH), dir: num(-1, 1) }),
   z.object({ k: z.literal("p"), m: z.enum(["attack", "ranged", "dash", "hurt", "block"]), d: num(0, 3) }),
-  z.object({ k: z.literal("v"), x: big2, y: big2, t: z.string().max(120), s: z.enum(["girl", "fischer1", "fischer2", "kyoru", "menos"]) }),
+  z.object({ k: z.literal("v"), x: big2, y: big2, t: z.string().max(120), s: z.enum(["girl", "fischer1", "fischer2", "kyoru", "menos", "spirit"]) }),
   /** A race movement burst (Shunpo, Sonido, Hirenkyaku): where from, where to, the trail's colour. */
   z.object({ k: z.literal("m"), s: z.enum(["shunpo", "sonido", "hirenkyaku"]), x: big2, y: big2, x2: big2, y2: big2, c: fxColor }),
 ]);
@@ -93,6 +93,8 @@ export const StateSchema = z.object({
   fx: z.array(FxSchema).max(60).optional(),
   /** A guest standing in for the owner while the owner is away (host migration): it runs the world until they return. */
   lead: z.boolean().optional(),
+  /** In their own Inner World (an awakening trial): not drawn in the world meanwhile. */
+  tr: z.boolean().optional(),
   /** Map cells this player explored since their last message: pairs of [column, row bitmask], for the shared map. */
   ex: z.object({ realm, c: z.array(z.number().int().min(-1e9).max(1e9)).max(400) }).optional(),
 });
