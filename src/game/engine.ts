@@ -2038,7 +2038,7 @@ export class Game {
         for (const t of this.everyone()) {
           if (pr.x + pr.r * 0.6 > t.x && pr.x - pr.r * 0.6 < t.x + t.w && pr.y + (pr.tall ?? pr.r * 0.6) > t.y && pr.y - (pr.tall ?? pr.r * 0.6) < t.y + t.h) {
             if ("id" in t) { const hit = (pr.struck ??= new Set<string>()); if (hit.has(t.id)) continue; hit.add(t.id); }
-            this.strike(t, pr.dmg, pr.x - pr.vx, false, { heavy: pr.r >= 10 && !pr.tall }); // small shots and slashes can be parried; big Ceros cannot if (!pr.tall) { pr.life = 0; break; }
+            this.strike(t, pr.dmg, pr.x - pr.vx, false, { heavy: pr.r >= 10 && !pr.tall }); if (!pr.tall) { pr.life = 0; break; } // small shots and slashes can be parried; big Ceros cannot
           }
         }
       }

@@ -103,6 +103,15 @@ describe("guard, parry, dodge", () => {
   });
 });
 
+describe("enemy shots", () => {
+  it("an enemy shot that hits the player is spent (it does not pass through and hit again)", () => {
+    const g = make("reaper"); ground(g); g.p.inv = 0;
+    g.shoot({ x: g.p.x + 40, y: g.p.y + 12, vx: -300, vy: 0, life: 2, dmg: 10, friendly: false, color: "#ff0000", r: 4, pierce: false });
+    step(g, 0.3);
+    expect(g.projs.filter((q) => !q.friendly).length).toBe(0);
+  });
+});
+
 describe("posture, armour, combos", () => {
   it("posture breaks: the foe reels and takes more damage, then cannot break again at once", () => {
     const g = make("reaper"); ground(g);
