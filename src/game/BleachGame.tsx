@@ -355,6 +355,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
   const [open, setOpen] = useState(false);
   const [craftOpen, setCraftOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const [loadOpen, setLoadOpen] = useState(false);
   const [craftQuery, setCraftQuery] = useState("");
   const refresh = () => { const gg = gameRef.current; if (gg) setSnap(gg.snapshot()); };
   const [saveMsg, setSaveMsg] = useState(userId ? "" : "Not signed in — this world won't be saved");
@@ -437,7 +438,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
     const first = setTimeout(() => { if (!mpPlan) void saveRef.current(); }, 3000);
     const kd = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if (k === "escape") { setMapOpen(false); setOpen(false); setCraftOpen(false); g.returnHand(); setBook(false); setJournal(false); setPlayers(false); setCharOpen(false); g.closeDialog(); return; }
+      if (k === "escape") { setMapOpen(false); setOpen(false); setCraftOpen(false); g.returnHand(); setBook(false); setJournal(false); setPlayers(false); setCharOpen(false); setLoadOpen(false); g.closeDialog(); return; }
       if (k === "tab") { e.preventDefault(); if (!g.dialog) { setOpen((o) => !o); g.returnHand(); } return; } // TAB: the inventory, and nothing else
       if (e.target instanceof HTMLInputElement) return;
       if (g.dialog) return; // a conversation is open: the buttons on screen drive it
@@ -451,19 +452,15 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
       if (k === "m") { setMapOpen((o) => !o); return; } // the world map
       if (k === "i") { g.enterTrial(); return; } // answer the voice: the Inner World
       if (k === "u") { g.sense(); return; } // feel for spiritual pressure
+      if (k === "l") { setLoadOpen((o) => !o); return; } // loadouts and mastery
+      const slot = ["q", "x", "z", "c", "h", "v", "f", "y", "o"].indexOf(k);
+      if (slot >= 0) { g.useSlot(slot); return; } // the ability on that key, from the loadout in use
       if (k === "n") { g.sfx.muted = !g.sfx.muted; return; }
       if (k.length === 1 && k >= "0" && k <= "9") g.sel = k === "0" ? 9 : Number(k) - 1;
-      if (k === "q") g.cast("q");
-      if (k === "x") g.useAbility("byakurai");
-      if (k === "z") g.useAbility("shakkaho");
-      if (k === "c") g.useAbility("rikujo");
       if (k === "shift") g.raceMove(); // Shunpo, Sonido or Hirenkyaku: the race of the weapon in hand
-      if (k === "h") g.useAbility("kaido");
       if (k === "r") g.transform();
       if (k === "control" && !e.repeat) g.dodge();
       if (k === "g") g.cycleArrow();
-      if (k === "v") g.useAbility("hollow");
-      if (k === "f") g.cast("f");
       g.keys.add(k);
     };
     const ku = (e: KeyboardEvent) => g.keys.delete(e.key.toLowerCase());
@@ -579,26 +576,41 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
             <Tracker snap={snap} />
           </div>
           <Banner note={snap.note} />
-          {snap.prompt && <div className="pointer-events-none absolute bottom-[4.75rem] left-1/2 -translate-x-1/2 rounded-sm border border-white/30 bg-black/70 px-3 py-1 text-sm" data-testid="prompt">Press <span className="rounded-sm border border-primary px-1 font-sans text-xs font-bold text-primary">T</span> · {snap.prompt}</div>}
+          {snap.prompt && <div className="pointer-events-none absolute bottom-[7.75rem] left-1/2 -translate-x-1/2 rounded-sm border border-white/30 bg-black/70 px-3 py-1 text-sm" data-testid="prompt">Press <span className="rounded-sm border border-primary px-1 font-sans text-xs font-bold text-primary">T</span> · {snap.prompt}</div>}
           {/* boss bar */}
           {snap.boss && <BossBar boss={snap.boss} game={gameRef.current} />}
-          {/* abilities */}
-          <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1.5">
-            {ABILITY_KEYS.map((a) => {
-              const raceAb = (m: Record<Race, AbilityId>) => snap.char.races.map((r) => m[r]).find((id) => snap.unlocked.includes(id));
-              const real = a.id === "q" ? raceAb(Q_ABILITY) : a.id === "f" ? raceAb(F_ABILITY) : a.id === "form" || a.id === "dodge" ? undefined : a.id;
-              const has = a.id === "dodge" ? true : a.id === "form" ? snap.forms.some((f) => f.unlocked) : !!real && snap.unlocked.includes(real);
-              const cd = snap.cds[a.id === "form" ? "form" : a.id === "dodge" ? "dodge" : real ?? ""] ?? 0;
-              const active = (a.id === "form" && snap.bankai) || (a.id === "hollow" && snap.hollow > 0);
+          {/* abilities: the loadout in use, then movement, transform and dodge */}
+          <div className="absolute bottom-12 left-1/2 flex -translate-x-1/2 gap-1.5" data-testid="ability-bar">
+            {snap.loadout.slots.map((sl, i) => {
+              const has = sl.open && !!sl.real && snap.unlocked.includes(sl.real as AbilityId);
+              const cd = sl.real ? snap.cds[sl.real] ?? 0 : 0, active = sl.id === "hollow" && snap.hollow > 0;
+              if (!sl.open && i >= 7) return (
+                <div key={i} title={`Opens at level ${sl.level}`} className="flex h-14 w-[3.1rem] flex-col items-center justify-center rounded-sm border-2 border-dashed border-white/15 bg-black/40 opacity-50">
+                  <span className="text-lg">{sl.key}</span><span className="text-[9px]">Lv {sl.level}</span>
+                </div>);
               return (
-                <div key={a.id} className={`relative flex h-14 w-[3.6rem] flex-col items-center justify-center rounded-sm border-2 bg-black/60 ${active ? "border-primary" : "border-white/20"} ${has ? "" : "opacity-35"}`}>
-                  <span className="text-lg" style={{ color: has ? col : undefined }}>{a.key}</span>
-                  <span className="text-[10px]">{has ? a.label : "Locked"}</span>
+                <button type="button" key={i} onClick={() => setLoadOpen(true)} title={sl.id ? `${sl.name}${sl.real ? ` (${sl.real})` : ""}` : "Empty: set it in Loadouts [L]"}
+                  className={`relative flex h-14 w-[3.1rem] flex-col items-center justify-center rounded-sm border-2 bg-black/60 ${active ? "border-primary" : "border-white/20"} ${has ? "" : "opacity-35"}`}>
+                  <span className="text-lg" style={{ color: has ? col : undefined }}>{sl.key}</span>
+                  <span className="text-[10px]">{sl.id ? (has ? sl.name : "Locked") : "—"}</span>
                   {cd > 0 && <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-sm">{cd.toFixed(1)}</span>}
-                </div>
-              );
+                </button>);
+            })}
+            {([{ id: "form", key: "R", label: "Transform" }, { id: "dodge", key: "Ctrl", label: "Dodge" }] as const).map((a) => {
+              const has = a.id === "dodge" ? true : snap.forms.some((f) => f.unlocked), cd = snap.cds[a.id] ?? 0;
+              return (
+                <div key={a.id} className={`relative flex h-14 w-[3.1rem] flex-col items-center justify-center rounded-sm border-2 bg-black/60 ${a.id === "form" && snap.bankai ? "border-primary" : "border-white/20"} ${has ? "" : "opacity-35"}`}>
+                  <span className="text-lg" style={{ color: has ? col : undefined }}>{a.key}</span><span className="text-[10px]">{has ? a.label : "Locked"}</span>
+                  {cd > 0 && <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-sm">{cd.toFixed(1)}</span>}
+                </div>);
             })}
           </div>
+          {snap.combo && (
+            <div className="pointer-events-none absolute bottom-[8rem] right-3 rounded-sm border border-[#ffd23c]/50 bg-black/70 px-2 py-1 text-right text-xs" data-testid="combo">
+              <div className="font-bold text-[#ffd23c]">{snap.combo.name} {snap.combo.step}/3</div><div className="text-white/80">Next: {snap.combo.next}</div>
+            </div>
+          )}
+          {loadOpen && g && <LoadoutPanel snap={snap} game={g} onClose={() => setLoadOpen(false)} />}
           {/* pickups + log */}
           <div className="pointer-events-none absolute bottom-20 left-3 max-w-md space-y-0.5 text-sm">
             <div className="mb-2 space-y-1" data-testid="pickups">
@@ -817,6 +829,65 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
         </>
       )}
       {mpPlan && <MpHud plan={mpPlan} mp={mp} panel={players} setPanel={setPlayers} />}
+    </div>
+  );
+}
+
+/** [L] Loadouts and mastery: which ability sits on which key (several saved, one in use), how far each ability is
+ *  mastered and what the next level changes, and this character's race combinations. */
+function LoadoutPanel({ snap, game, onClose }: { snap: Snapshot; game: Game; onClose: () => void }) {
+  const lo = snap.loadout, [, redraw] = useState(0), act = (f: () => unknown) => { f(); redraw((n) => n + 1); };
+  const [naming, setNaming] = useState("");
+  return (
+    <div className="absolute left-1/2 top-1/2 z-30 max-h-[86%] w-[46rem] max-w-[96%] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border border-white/20 bg-[#07080d]/95 p-4 text-sm shadow-2xl" data-testid="loadout-panel"
+      onKeyDown={(e) => { if (e.key === "Escape") onClose(); else if ((e.target as HTMLElement).tagName === "INPUT") e.stopPropagation(); /* typing a name is not playing */ }}>
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="font-display text-xl">Loadouts &amp; Mastery</h2>
+        <button type="button" onClick={onClose} className="rounded-sm border border-white/20 px-2 hover:bg-white/10">Close [L]</button>
+      </div>
+      <div className="mb-3 flex flex-wrap items-center gap-1.5">
+        {lo.names.map((n, i) => (
+          <button type="button" key={i} onClick={() => act(() => game.selectLoadout(i))} data-testid={`loadout-${i}`}
+            className={`rounded-sm border px-2 py-0.5 ${i === lo.active ? "border-primary bg-primary/20" : "border-white/20 hover:bg-white/10"}`}>{n}</button>
+        ))}
+        {lo.names.length < 4 && <button type="button" onClick={() => act(() => game.newLoadout())} className="rounded-sm border border-dashed border-white/30 px-2 py-0.5 hover:bg-white/10" data-testid="loadout-new">+ New (copy)</button>}
+        <input value={naming} onChange={(e) => setNaming(e.target.value)} placeholder="Rename this loadout" maxLength={24} className="ml-auto w-40 rounded-sm border border-white/20 bg-black/50 px-2 py-0.5" />
+        <button type="button" disabled={!naming.trim()} onClick={() => act(() => { game.renameLoadout(lo.active, naming); setNaming(""); })} className="rounded-sm border border-white/20 px-2 py-0.5 hover:bg-white/10 disabled:opacity-40">Rename</button>
+        {lo.names.length > 1 && <button type="button" onClick={() => act(() => game.deleteLoadout(lo.active))} className="rounded-sm border border-red-400/40 px-2 py-0.5 text-red-300 hover:bg-red-500/10">Delete</button>}
+      </div>
+      <div className="grid grid-cols-3 gap-2" data-testid="loadout-slots">
+        {lo.slots.map((sl, i) => (
+          <label key={i} className={`flex items-center gap-2 rounded-sm border border-white/15 bg-black/40 p-1.5 ${sl.open ? "" : "opacity-45"}`}>
+            <span className="w-8 rounded-sm bg-white/10 text-center font-bold">{sl.key}</span>
+            {sl.open ? (
+              <select value={sl.id} onChange={(e) => act(() => game.setSlot(i, e.target.value))} className="flex-1 rounded-sm border border-white/20 bg-black/70 px-1 py-0.5" data-testid={`slot-${i}`}>
+                <option value="">— empty —</option>
+                {lo.choices.map((c) => <option key={c.id} value={c.id}>{c.name}{c.has ? "" : " (not learned)"}</option>)}
+              </select>
+            ) : <span className="flex-1 text-white/60">Opens at level {sl.level}</span>}
+          </label>
+        ))}
+      </div>
+      <p className="mt-1 text-xs text-white/50">"Power" and "Final" use the race of the weapon in your hand. Putting an ability on a new key takes it off the old one.</p>
+      <h3 className="mt-4 mb-1 font-display text-lg">Ability mastery</h3>
+      <div className="grid grid-cols-2 gap-1.5" data-testid="mastery-list">
+        {snap.abil.filter((a) => a.has || a.xp > 0).map((a) => (
+          <div key={a.id} className="rounded-sm border border-white/10 bg-black/40 p-1.5">
+            <div className="flex justify-between"><span>{a.name}</span><span className="text-white/60">M{a.lvl}{a.next ? ` · ${a.xp}/${a.next}` : " · mastered"}</span></div>
+            <div className="mt-0.5 h-1 rounded-sm bg-white/10"><div className="h-full rounded-sm bg-[#9fe8ff]" style={{ width: `${a.next ? Math.min(100, (a.xp / a.next) * 100) : 100}%` }} /></div>
+            <div className="mt-0.5 text-xs text-white/75">{a.perk}</div>
+            {a.nextPerk && <div className="text-xs text-[#9fe8ff]/80">Next: {a.nextPerk}</div>}
+          </div>
+        ))}
+        {!snap.abil.some((a) => a.has || a.xp > 0) && <p className="text-white/50">Learn abilities at the crafting menus; using them masters them.</p>}
+      </div>
+      <h3 className="mt-4 mb-1 font-display text-lg">Race combinations</h3>
+      {snap.combos.map((c) => (
+        <div key={c.name} className="mb-1 rounded-sm border border-[#ffd23c]/30 bg-black/40 p-1.5">
+          <div className="flex justify-between"><span className="font-bold text-[#ffd23c]">{c.name}</span><span className="text-xs text-white/60">{c.done ? `done ${c.done}×` : "not yet done"}</span></div>
+          <ol className="ml-4 list-decimal text-xs text-white/80">{c.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+        </div>
+      ))}
     </div>
   );
 }

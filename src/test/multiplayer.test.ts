@@ -1047,3 +1047,33 @@ describe("breaches, sensing and elites in a shared world", () => {
     expect(bea.g.snapshot().sense.on).toBe(true);
   });
 });
+
+describe("loadouts, mastery and combinations in a shared world", () => {
+  const foe = (w: ReturnType<typeof world>, near: Game) => w.host.g.mkEnemy("hollow", near.p.x + 40, near.p.y - 4);
+  it("each player keeps their own loadouts and mastery in their own character save", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    bea.g.unlocked.add("byakurai");
+    bea.g.newLoadout("Bea's kido"); bea.g.setSlot(0, "byakurai"); bea.g.prog.abil["byakurai"] = 70;
+    const saved = charOf(bea.g), again = new Game(fakeCanvas(), zGuest, SEED, mergeSave(worldOf(w.host.g, w.host.s.seqOfTiles).save, saved));
+    expect(again.loadout.name).toBe("Bea's kido"); expect(again.loadout.slots[0]).toBe("byakurai"); expect(again.abilLevelOf("byakurai")).toBe(2);
+    expect(w.host.g.prog.loadouts.every((l) => l.name !== "Bea's kido")).toBe(true);
+  });
+  it("a guest's mastered ability and combination finish hurt the host's monster, judged by the host", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const e = foe(w, bea.g); e.hp = e.max = 3000;
+    w.run(300);
+    const mine = bea.g.enemies.find((q) => q.id === e.id)!;
+    (bea.g as unknown as { comboStart: (r: string, e: unknown) => void }).comboStart("reaper", mine); mine.air = 1.5;
+    bea.g.unlocked.add("byakurai"); bea.g.p.rei = 999; bea.g.cds["byakurai"] = 0; bea.g.useAbility("byakurai");
+    expect(bea.g.combo?.step).toBe(2);
+    (bea.g as unknown as { comboMelee: (e: unknown, wt: string, air: boolean, d: number) => void }).comboMelee(mine, "sword", true, 40);
+    w.run(300);
+    expect(e.hp).toBeLessThan(3000); // the finish reached the host as a hit
+    expect(mine.hp).toBe(e.hp); // the guest's copy follows the host
+    expect(bea.g.prog.abil["combo:reaper"]).toBe(1);
+  });
+});

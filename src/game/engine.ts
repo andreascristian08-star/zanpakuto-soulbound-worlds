@@ -10,6 +10,7 @@ import { hollowFrame, FRAMES as HOLLOW_FRAMES, type HollowAnim, type HollowLook 
 import { BOSS_FRAMES, bossFrame, type BossAnim, type BossLook } from "./bosses";
 import { LinePicker, speak, type VoiceStyle } from "./voice";
 import { MOVE_XP, AIR_HITS, ARMOUR_OPEN, ARMOUR_OPEN_MULT, ARMOUR_SOAK, BOSS_POSTURE_GROWTH, BREAK_GUARD, BREAK_MULT, BREAK_TIME, COMBO_LEN, COUNTER_MULT, COUNTER_TIME, GUARD, MOVE_COLOR, MOVE_NAME, MOVE_OF, MOVE_PERKS, PARRY_WINDOW, POSTURE_PER_DMG, POSTURE_REGEN_WAIT, armourFor, moveLevel, moveStats, postureMax, ELITES, ELITE_CHANCE, ELITE_COLOR, ELITE_DMG, ELITE_HP, ELITE_NAME, type EliteId, type HitSrc, type MoveStyle } from "./combat";
+import { ABIL_NAME, ABIL_PERKS, ABIL_XP, COMBOS, DEFAULT_SLOTS, MASTERED, MAX_LOADOUTS, SLOTTABLE, SLOT_KEYS, SLOT_LEVEL, SLOT_SHORT, abilCd, abilDmg, abilLevel, type MasteredId, type SlotAbility } from "./abilities";
 import { BREACH, INSCRIPTIONS, MODS, ROOM_NAME, breachesIn, chestLoot, layoutBreach, type Breach, type BreachInfo, type ModId, type Room } from "./dungeons";
 import { newProg, progFrom, type Prog } from "./progress";
 import { HAZARD_NAME, STEP, TRIALS, hashOf, linesFor, personaOf, spiritLook, spiritTitle, themeFor, voiceOf, type Moment, type Theme, type TrialDef } from "./trials";
@@ -642,8 +643,9 @@ interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; 
   /** Part of an awakening trial: gives nothing when it falls, never leaves the Inner World. */
   trial?: boolean;
   /** An elite variant, and its own clock (shots, auras). */ el?: EliteId; elT?: number;
-  /** In a Spiritual Breach: the room it guards (its fall opens the way on). */ room?: number }
-interface Proj { ghost?: boolean; struck?: Set<string>; x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
+  /** In a Spiritual Breach: the room it guards (its fall opens the way on). */ room?: number;
+  /** A Quincy's mark on it (seconds left). */ mark?: number }
+interface Proj { ab?: string; charged?: boolean; ghost?: boolean; struck?: Set<string>; x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
 interface Drop { x: number; y: number; vy: number; item: Item; n: number; wait?: number }
 /** A standing tree: its kind, trunk height, top and lowest trunk block, and whether it still has its crown. */
@@ -706,8 +708,13 @@ class Sfx {
   }
 }
 
+export interface SlotSnap { key: string; id: string; name: string; real: string; open: boolean; level: number }
+export interface LoadoutSnap { name: string; active: number; names: string[]; slots: SlotSnap[]; choices: { id: string; name: string; has: boolean }[] }
+export interface AbilSnap { id: string; name: string; lvl: number; xp: number; next: number; perk: string; nextPerk: string; has: boolean }
 export interface BreachSnap { name: string; room: number; rooms: number; here: string; mods: string[]; foes: number; puzzle: number; done: boolean; secret: boolean }
 export interface Snapshot {
+  /** The ability loadout in use and the saved ones; mastery of each ability; a race combination under way. */
+  loadout: LoadoutSnap; abil: AbilSnap[]; combo: { name: string; step: number; next: string; t: number } | null; combos: { name: string; steps: string[]; done: number }[];
   /** Spiritual sensing: on now, cooldown left, its cost. */ sense: { on: boolean; cd: number; cost: number };
   /** Inside a Spiritual Breach: where, and what is left. */ breach: BreachSnap | null;
   hp: number; maxHp: number; rei: number; maxRei: number;
@@ -1362,6 +1369,7 @@ export class Game {
   text(x: number, y: number, text: string, color: string) { this.texts.push({ x: x + (Math.random() - 0.5) * 10, y, life: 0.8, text, color }); if (this.texts.length > 40) this.texts.shift(); }
   shoot(o: Pick<Proj, "x" | "y" | "vx" | "vy" | "dmg"> & Partial<Proj>) {
     const pr: Proj = { life: 1, friendly: true, color: "#fff", r: 6, pierce: true, hit: new Set(), explode: 0, home: false, shape: "orb", elemental: false, bomb: false, ...o };
+    if (pr.friendly && this.abCur) { pr.dmg *= this.abDmg; pr.ab = this.abCur; } // the ability's mastery
     this.projs.push(pr);
     if (pr.friendly) this.fx({ k: "s", x: pr.x, y: pr.y, vx: pr.vx, vy: pr.vy, r: pr.r, c: pr.color, sh: pr.shape, l: pr.life, pi: pr.pierce || !!pr.thru, ex: pr.explode, b: pr.bomb, ...(pr.tall !== undefined ? { tall: pr.tall } : {}), ...(pr.grav !== undefined ? { g: pr.grav } : {}) });
   }
@@ -1540,6 +1548,11 @@ export class Game {
     this.lastMoveT = this.clock;
     this.fx({ k: "m", s: style, x: x0, y: y0, x2: style === "shunpo" ? p.x : x0 + dx * st.dist, y2: style === "shunpo" ? p.y : y0 + dy * st.dist, c: col });
     this.moveXp(1);
+    if (style === "sonido") { // aimed at a foe ahead: the first step of the Gran Rey Fang
+      const ahead = this.enemies.filter((e) => e.hp > 0 && Math.sign(e.x + e.w / 2 - (x0 + 6)) === Math.sign(dx || p.face) && Math.abs(e.x + e.w / 2 - (x0 + 6)) < st.dist + 60 && Math.abs(e.y + e.h / 2 - (y0 + 14)) < 60)
+        .sort((a, b) => Math.abs(a.x - x0) - Math.abs(b.x - x0))[0];
+      if (ahead) { this.comboStart("hollow", ahead); if (this.combo) this.combo.side = Math.sign(x0 + 6 - (ahead.x + ahead.w / 2)) || 1; }
+    }
     return true;
   }
   /** Keep the story's view of the player current: races, chosen race, awakened forms, the form they are in. */
@@ -1581,30 +1594,45 @@ export class Game {
   useAbility(id: AbilityId) {
     if (id === "shunpo") { this.raceMove(); return; } // movement is the race's own now (Shunpo, Sonido, Hirenkyaku)
     if (!this.unlocked.has(id) || (this.cds[id] ?? 0) > 0) return;
+    const lvl = this.abilLevelOf(id);
+    this.abCur = id; this.abDmg = abilDmg(id, lvl);
+    try { this.castAbility(id, lvl); } finally { this.abCur = ""; this.abDmg = 1; }
+    if ((this.cds[id] ?? 0) <= 0) return; // not cast (no reiatsu, wrong form...)
+    this.cds[id] = (this.cds[id] ?? 0) * abilCd(id, lvl);
+    if ((MASTERED as string[]).includes(id)) this.abilXp(id as MasteredId, 1);
+    this.comboCast(id);
+  }
+  private castAbility(id: AbilityId, lvl: number) {
     if (id !== "kaido" && id !== "hollow" && id !== "pick2") this.castT = 0.35; // the casting pose: a hand thrown out at the target
     const p = this.p, a = this.aim(), el = this.z.element, col = ELEMENT_COLOR[el];
     const sp = this.st.spirit;
     const pay = (c0: number) => { const c = c0 * this.st.cost * this.costMod() * (this.unlocked.has("blend") ? 0.8 : 1); if (this.hollow > 0) return true; if (p.rei < c) { this.say("Not enough reiatsu."); return false; } p.rei -= c; return true; };
     const cx = p.x + p.w / 2, cy = p.y + 12, base = Math.atan2(a.dy, a.dx);
     if (id === "wave" && pay(25)) {
-      const w = WAVE[el];
-      for (let i = 0; i < w.n; i++) {
-        const ang = base + (i - (w.n - 1) / 2) * w.spread;
+      const w = WAVE[el], wn = w.n + (lvl >= 2 ? 1 : 0), spread = w.spread || 0.12;
+      for (let i = 0; i < wn; i++) {
+        const ang = base + (i - (wn - 1) / 2) * spread;
         this.shoot({ x: cx, y: cy, vx: Math.cos(ang) * w.speed, vy: Math.sin(ang) * w.speed, life: w.life, dmg: (w.n > 1 ? 40 / w.n : 28) * this.mult() * sp, color: col, r: w.r * (this.bankai ? 1.5 : 1), explode: w.explode, home: w.home, shape: "wave", elemental: true });
       }
       this.cds[id] = 0.8; p.face = Math.sign(a.dx) || 1; this.sfx.play("wave");
     } else if (id === "byakurai" && pay(15)) {
-      this.shoot({ x: cx, y: cy, vx: a.dx * 950, vy: a.dy * 950, life: 0.5, dmg: 20 * sp * (this.bankai ? 1.5 : 1), color: "#cfeaff", r: 4, shape: "beam" });
+      for (const o of lvl >= 2 ? [-0.06, 0.06] : [0]) this.shoot({ x: cx, y: cy, vx: Math.cos(base + o) * 950, vy: Math.sin(base + o) * 950, life: 0.5, dmg: 20 * sp * (this.bankai ? 1.5 : 1), color: "#cfeaff", r: 4, shape: "beam", pierce: lvl >= 1 });
       this.cds[id] = 0.5; this.sfx.play("wave");
     } else if (id === "shakkaho" && pay(22)) {
-      this.shoot({ x: cx, y: cy, vx: a.dx * 430, vy: a.dy * 430, life: 1.6, dmg: 38 * sp * (this.bankai ? 1.5 : 1), color: "#ff3b3b", r: 9, pierce: false, explode: 62 });
+      for (const o of lvl >= 2 ? [-0.15, 0.15] : [0]) this.shoot({ x: cx, y: cy, vx: Math.cos(base + o) * 430, vy: Math.sin(base + o) * 430, life: 1.6, dmg: 38 * sp * (this.bankai ? 1.5 : 1), color: "#ff3b3b", r: 9, pierce: false, explode: lvl >= 4 ? 110 : lvl >= 1 ? 80 : 62, home: lvl >= 3 });
       this.cds[id] = 1.2; this.sfx.play("wave");
     } else if (id === "rikujo" && pay(20)) {
       let n = 0;
-      for (const e of this.enemies) if (Math.hypot(e.x + e.w / 2 - a.wx, e.y + e.h / 2 - a.wy) < 100 + e.w / 2) { e.bind = isBoss(e) ? 1.5 : e.kind === "menos" ? 2.5 : 4.5; n++; this.burst(e.x + e.w / 2, e.y + e.h / 2, 10, "#ffe680", 160, 0.5, 3, 0); }
+      for (const e of this.enemies) if (Math.hypot(e.x + e.w / 2 - a.wx, e.y + e.h / 2 - a.wy) < (lvl >= 1 ? 140 : 100) + e.w / 2) {
+        e.bind = (isBoss(e) ? 1.5 : e.kind === "menos" ? 2.5 : 4.5) * (lvl >= 2 ? 1.5 : 1); n++; this.burst(e.x + e.w / 2, e.y + e.h / 2, 10, "#ffe680", 160, 0.5, 3, 0);
+        if (lvl >= 4 && !isBoss(e) && e.kind !== "menos") { const nx = a.wx - e.w / 2 + (n % 3 - 1) * 10, ny = a.wy - e.h / 2; if (!this.hits({ ...e, x: nx, y: ny })) { e.x = nx; e.y = ny; } } // pulled together
+      }
       this.cds[id] = n ? 7 : 1; this.say(n ? "Bakudo #61: Rikujokoro!" : "No enemy near your cursor."); if (n) this.sfx.play("heal");
-    } else if (id === "kaido" && pay(40)) {
-      p.hp = Math.min(this.hpMax, p.hp + 40); this.cds[id] = 6; this.text(cx, p.y - 6, "+40", "#7dffa0"); this.sfx.play("heal");
+    } else if (id === "kaido" && pay(lvl >= 3 ? 20 : 40)) {
+      const heal = 40 + (lvl >= 1 ? 20 : 0);
+      p.hp = Math.min(this.hpMax, p.hp + heal); this.cds[id] = 6; this.text(cx, p.y - 6, `+${heal}`, "#7dffa0"); this.sfx.play("heal");
+      if (lvl >= 2) this.healT = 4;
+      if (lvl >= 4) p.stam = this.st.stamina;
       for (let i = 0; i < 24; i++) this.parts.push({ x: cx + (Math.random() - 0.5) * 20, y: cy + 10, vx: 0, vy: -40 - Math.random() * 120, life: 0.8, color: "#7dffa0", s: 3, g: 0 });
     } else if (id === "bankai") {
       this.transform();
@@ -1612,7 +1640,7 @@ export class Game {
       // a Hollow's Cero: plain red until Resurrección, when it takes the shape of their own power
       const res = this.bankai && (this.formId === "res" || this.formId === "segunda"), hp = this.power("hollow"), w = WAVE[hp?.element ?? el];
       if (res) for (let i = 0; i < w.n; i++) { const ang = base + (i - (w.n - 1) / 2) * w.spread; this.shoot({ x: cx, y: cy, vx: Math.cos(ang) * w.speed * 1.2, vy: Math.sin(ang) * w.speed * 1.2, life: w.life, dmg: (w.n > 1 ? 60 / w.n : 44) * this.mult() * sp, color: ELEMENT_COLOR[hp?.element ?? el], r: w.r * 1.3, explode: w.explode, home: w.home, shape: "orb", elemental: true }); }
-      else this.shoot({ x: cx, y: cy, vx: a.dx * 700, vy: a.dy * 700, life: 1.1, dmg: 30 * this.mult() * sp, color: "#ff2347", r: 10, shape: "orb" });
+      else for (const o of lvl >= 2 ? [0, 0.08] : [0]) this.shoot({ x: cx, y: cy, vx: Math.cos(base + o) * 700, vy: Math.sin(base + o) * 700, life: 1.1, dmg: 30 * this.mult() * sp, color: "#ff2347", r: 10, shape: "orb" });
       this.cds[id] = 1; p.face = Math.sign(a.dx) || 1; this.sfx.play("cero"); this.shake = Math.min(10, this.shake + 4);
     } else if (id === "lanza") {
       if (!(this.bankai && this.formId === "segunda")) { this.say("The Lanza only forms in Segunda Etapa."); return; }
@@ -1622,7 +1650,8 @@ export class Game {
     } else if (id === "regen") {
       if (!(this.bankai && this.formId === "voll")) { this.say("Licht Regen needs the wings of Vollständig."); return; }
       if (!pay(35)) return;
-      for (let i = 0; i < 12; i++) this.shoot({ x: a.wx + (i - 5.5) * 14 + (Math.random() - 0.5) * 10, y: a.wy - 260 - Math.random() * 60, vx: (Math.random() - 0.5) * 40, vy: 640, life: 0.9, dmg: 14 * this.mult() * sp, color: "#8fd8ff", r: 4, pierce: false, thru: true, shape: "arrow", elemental: this.unlocked.has("schrift"), wt: "bow" });
+      const nr = lvl >= 2 ? 16 : 12;
+      for (let i = 0; i < nr; i++) this.shoot({ x: a.wx + (i - (nr - 1) / 2) * 14 + (Math.random() - 0.5) * 10, y: a.wy - 260 - Math.random() * 60, vx: (Math.random() - 0.5) * 40, vy: 640, life: 0.9, dmg: 14 * this.mult() * sp, color: "#8fd8ff", r: 4, pierce: false, thru: true, shape: "arrow", elemental: this.unlocked.has("schrift"), wt: "bow" });
       this.cds[id] = 6; this.say("Licht Regen!"); this.sfx.play("wave");
     } else if (id === "sstrike" && pay(50)) {
       // the Schrift itself: three volleys in the shape of the player's letter
@@ -1630,7 +1659,7 @@ export class Game {
       for (let i = 0; i < n; i++) { const ang = base + (i - (n - 1) / 2) * Math.max(0.09, w.spread * 0.6); this.shoot({ x: cx, y: cy, vx: Math.cos(ang) * w.speed, vy: Math.sin(ang) * w.speed, life: w.life * 1.2, dmg: 150 / n * this.mult() * sp, color: ELEMENT_COLOR[qe], r: w.r, explode: w.explode, home: w.home, shape: "wave", elemental: true, wt: "bow" }); }
       this.cds[id] = 12; this.shake = 12; this.flash = 0.4; this.say(`${qp?.name ?? "Schrift"}: ${qp?.technique ?? "release"}!`); this.sfx.play("big");
     } else if (id === "hollow") {
-      this.hollow = 15; this.cds[id] = 45; this.say("Your inner Hollow takes over!"); this.burst(cx, cy, 50, "#1a0005", 300, 0.8, 5, 0); this.burst(cx, cy, 20, "#ff2347", 300, 0.6, 3, 0); this.shake = 10; this.sfx.play("cero");
+      this.hollow = 15 + (lvl >= 1 ? 3 : 0) + (lvl >= 2 ? 3 : 0); this.cds[id] = 45; this.say("Your inner Hollow takes over!"); this.burst(cx, cy, 50, "#1a0005", 300, 0.8, 5, 0); this.burst(cx, cy, 20, "#ff2347", 300, 0.6, 3, 0); this.shake = 10; this.sfx.play("cero");
     } else if (id === "final" && pay(80)) {
       this.shoot({ x: cx, y: cy, vx: a.dx * 760, vy: a.dy * 760, life: 1.6, dmg: 160 * this.mult() * sp, color: col, r: 60, shape: "wave", elemental: true });
       this.cds[id] = 20; this.shake = 16; this.flash = 0.7; this.hitstop = 0.3; this.say(`FINAL ${this.z.technique.toUpperCase()}!`); this.sfx.play("big");
@@ -1837,7 +1866,9 @@ export class Game {
     }
     for (const id in this.cds) this.cds[id] = Math.max(0, (this.cds[id] ?? 0) - dt);
     p.inv = Math.max(0, p.inv - dt); p.dash = Math.max(0, p.dash - dt); p.comboT = Math.max(0, p.comboT - dt);
-    if (this.hollow > 0) this.hollow = Math.max(0, this.hollow - dt);
+    if (this.hollow > 0) { this.hollow = Math.max(0, this.hollow - dt); if (this.abilLevelOf("hollow") >= 4) p.hp = Math.min(this.hpMax, p.hp + this.hpMax * 0.02 * dt); }
+    if (this.healT > 0) { this.healT -= dt; p.hp = Math.min(this.hpMax, p.hp + 5 * dt); }
+    if (this.combo && (this.combo.t -= dt) <= 0) this.combo = null;
     const maxRei = this.maxRei();
     const form = this.bankai ? formById(this.formId) : undefined;
     if (this.bankai) { p.rei -= (this.formId === "true" ? 2.5 : this.formId === "segunda" || this.formId === "voll" ? 5 : 4) * this.st.drain * dt; if (p.rei <= 0) { p.rei = 0; this.bankai = false; this.say(`Out of reiatsu: ${form?.name ?? "Bankai"} fades.`); } }
@@ -2035,10 +2066,11 @@ export class Game {
         const po = dealt * (POSTURE_PER_DMG[wpn.type] ?? 0.5) * (fin ? 2 : 1) * (this.swingMods.dash ? 1.5 : 1) * (counter ? 2 : 1);
         this.hurtEnemy(e, dealt, Math.cos(p.swingA), imbued, crit, { po, heavy: fin || counter });
         if (!isBoss(e) && e.kind !== "menos") {
-          if (this.swingMods.launch) { e.vy = -470; e.air = 1.6; this.text(e.x + e.w / 2, e.y - 10, "LAUNCH", "#ffffff"); }
+          if (this.swingMods.launch) { e.vy = -470; e.air = 1.6; this.text(e.x + e.w / 2, e.y - 10, "LAUNCH", "#ffffff"); this.comboStart("reaper", e); }
           else if (air && (e.air ?? 0) > 0) { e.vy = Math.min(e.vy, -150); e.air = 0.8; } // juggled in the air
         }
         if (air) { p.vy = Math.min(p.vy, -60); this.airHits++; } // an aerial combo holds you up, for a few hits
+        this.comboMelee(e, wpn.type, air, dealt);
         if (this.moveStyle() === "sonido" && moveStats("sonido", this.moveLevelOf("sonido")).refund && this.clock - this.lastMoveT < 1.2) this.cds["move"] = 0; // Sonido comes back on a hit
         this.rpg.mastery[wpn.type] = (this.rpg.mastery[wpn.type] ?? 0) + 1;
         if (wpn.perk === "leech") p.hp = Math.min(this.hpMax, p.hp + dealt * 0.06);
@@ -2083,6 +2115,7 @@ export class Game {
             if (pr.wt) this.rpg.mastery[pr.wt] = (this.rpg.mastery[pr.wt] ?? 0) + 1;
             if (pr.explode) { this.explode(pr.x, pr.y, pr.explode, pr.dmg, pr.color, true); if (pr.bomb) this.blast(pr.x, pr.y); pr.life = 0; break; }
             this.hurtEnemy(e, pr.dmg, pr.vx, pr.elemental);
+            if (pr.wt === "bow") this.comboArrow(e, !!pr.charged);
             if (pr.shape === "arrow") this.burst(pr.x, pr.y, pr.r >= 5 ? 9 : 5, pr.color, pr.r >= 5 ? 150 : 100, 0.3, 2, 0); // an arrow's impact
             if ((!pr.pierce && !pr.thru) || pr.home) { pr.life = 0; break; }
           }
@@ -2223,6 +2256,7 @@ export class Game {
       if ((e.armOpen ?? 0) > 0 && (e.armOpen = (e.armOpen ?? 0) - dt) <= 0 && (e.armMax ?? 0) > 0) e.arm = e.armMax ?? 0; // the plates close again
       if ((e.post ?? 0) < (e.postMax ?? 0) && this.clock - (e.lastHit ?? -9) > POSTURE_REGEN_WAIT) e.post = Math.min(e.postMax ?? 0, (e.post ?? 0) + (e.postMax ?? 0) * 0.3 * dt);
       if ((e.air ?? 0) > 0) e.air = (e.air ?? 0) - dt;
+      if ((e.mark ?? 0) > 0) e.mark = (e.mark ?? 0) - dt;
       if ((e.brk ?? 0) > 0) { // broken: reeling, open to anything
         e.brk = (e.brk ?? 0) - dt; e.vx *= 0.8;
         if (e.kind === "flyer" || e.kind === "rift" || isBoss(e)) e.vy = 0; else { e.vy = Math.min(e.vy + 1500 * dt, 900); this.move(e, dt); }
@@ -3680,6 +3714,137 @@ export class Game {
     this.exitTrial(false);
     this.p.hp = Math.max(1, Math.round(this.hpMax * 0.5));
   }
+  // ---------- loadouts, ability mastery and race combinations (abilities.ts) ----------
+  private abCur = "";
+  private abDmg = 1;
+  /** Kaido's healing over time, seconds left. */ healT = 0;
+  /** A race combination under way: which, how far, time left for the next step, on which foe. */
+  combo: { race: Race; step: number; t: number; foe: Enemy; side: number } | null = null;
+  abilLevelOf(id: string) { return abilLevel(this.prog.abil[id] ?? 0); }
+  abilXp(id: MasteredId, n: number) {
+    const was = this.abilLevelOf(id);
+    this.prog.abil[id] = (this.prog.abil[id] ?? 0) + n;
+    const now = this.abilLevelOf(id);
+    if (now > was) { this.banner(`${ABIL_NAME[id]} mastery ${now}`, ABIL_PERKS[id][now] ?? ""); this.sfx.play("quest"); }
+  }
+  /** The saved loadouts (made with the default keys the first time). */
+  private loadouts() {
+    const pr = this.prog;
+    if (!pr.loadouts.length) pr.loadouts.push({ name: "Loadout 1", slots: [...DEFAULT_SLOTS] });
+    pr.active = Math.max(0, Math.min(pr.loadouts.length - 1, pr.active));
+    for (const l of pr.loadouts) { while (l.slots.length < SLOT_KEYS.length) l.slots.push(""); l.slots.length = SLOT_KEYS.length; }
+    return pr.loadouts;
+  }
+  get loadout() { return this.loadouts()[this.prog.active]!; }
+  slotOpen(i: number) { return this.rpg.level >= (SLOT_LEVEL[i] ?? 999); }
+  /** The ability a slot would use now ("power" and "final" follow the race of the weapon in hand). */
+  slotReal(id: string): AbilityId | "" {
+    if (id !== "power" && id !== "final") return (SLOTTABLE as readonly string[]).includes(id) ? (id as AbilityId) : "";
+    const map: Record<Race, AbilityId> = id === "power" ? { reaper: "wave", hollow: "cero", quincy: "regen" } : { reaper: "final", hollow: "lanza", quincy: "sstrike" };
+    const first = this.heldRace();
+    for (const r of [first, ...this.char.races.filter((q) => q !== first)]) if (this.unlocked.has(map[r])) return map[r];
+    return map[first];
+  }
+  /** Press a slot's key. */
+  useSlot(i: number) {
+    if (!this.slotOpen(i)) { if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 1.5; this.say(`This slot opens at level ${SLOT_LEVEL[i]}.`); } return; }
+    const id = this.loadout.slots[i] ?? "";
+    if (!id) return;
+    if (id === "power") this.cast("q"); else if (id === "final") this.cast("f"); else this.useAbility(id as AbilityId);
+  }
+  setSlot(i: number, id: string) {
+    if (i < 0 || i >= SLOT_KEYS.length || (id && !(SLOTTABLE as readonly string[]).includes(id))) return false;
+    if (!this.slotOpen(i)) { this.say(`This slot opens at level ${SLOT_LEVEL[i]}.`); return false; }
+    const sl = this.loadout.slots, was = sl.indexOf(id);
+    if (id && was >= 0 && was !== i) sl[was] = sl[i] ?? ""; // swapped, never on two keys at once
+    sl[i] = id;
+    return true;
+  }
+  newLoadout(name?: string) {
+    const ls = this.loadouts();
+    if (ls.length >= MAX_LOADOUTS) { this.say(`At most ${MAX_LOADOUTS} loadouts.`); return false; }
+    ls.push({ name: (name ?? `Loadout ${ls.length + 1}`).slice(0, 24), slots: [...this.loadout.slots] });
+    this.prog.active = ls.length - 1;
+    return true;
+  }
+  selectLoadout(n: number) {
+    const ls = this.loadouts();
+    if (n < 0 || n >= ls.length || n === this.prog.active) return false;
+    if ((this.cds["loadout"] ?? 0) > 0) { this.say("You are still changing your stance."); return false; }
+    this.prog.active = n; this.cds["loadout"] = 1;
+    this.text(this.p.x + 6, this.p.y - 10, ls[n]!.name, "#9fe8ff");
+    return true;
+  }
+  renameLoadout(n: number, name: string) { const l = this.loadouts()[n]; if (!l || !name.trim()) return false; l.name = name.trim().slice(0, 24); return true; }
+  deleteLoadout(n: number) {
+    const ls = this.loadouts();
+    if (ls.length <= 1 || n < 0 || n >= ls.length) return false;
+    ls.splice(n, 1); if (this.prog.active >= n) this.prog.active = Math.max(0, this.prog.active - 1);
+    return true;
+  }
+  loadoutSnap(): LoadoutSnap {
+    const ls = this.loadouts(), l = this.loadout;
+    const has = (id: string) => { const r = this.slotReal(id); return !!r && this.unlocked.has(r); };
+    return {
+      name: l.name, active: this.prog.active, names: ls.map((q) => q.name),
+      slots: SLOT_KEYS.map((k, i) => { const id = l.slots[i] ?? ""; return { key: k.toUpperCase(), id, name: id ? SLOT_SHORT[id as SlotAbility] ?? id : "", real: id ? this.slotReal(id) : "", open: this.slotOpen(i), level: SLOT_LEVEL[i] ?? 1 }; }),
+      choices: SLOTTABLE.map((id) => ({ id, name: SLOT_SHORT[id], has: has(id) })),
+    };
+  }
+  abilSnap(): AbilSnap[] {
+    return MASTERED.map((id) => { const xp = this.prog.abil[id] ?? 0, lvl = abilLevel(xp); return { id, name: ABIL_NAME[id], lvl, xp, next: ABIL_XP[lvl + 1] ?? 0, perk: ABIL_PERKS[id][lvl] ?? "", nextPerk: ABIL_PERKS[id][lvl + 1] ?? "", has: this.unlocked.has(id as AbilityId) }; });
+  }
+  /** The first step of this race's combination, on this foe. */
+  private comboStart(race: Race, e: Enemy) {
+    if (!this.char.races.includes(race) || e.hp <= 0) return;
+    this.combo = { race, step: 1, t: COMBOS[race].window, foe: e, side: 0 };
+  }
+  private comboStep(e: Enemy) { const c = this.combo; if (!c || c.foe !== e) return; c.step++; c.t = COMBOS[c.race].window; this.text(e.x + e.w / 2, e.y - 22, `${COMBOS[c.race].name} ${c.step}/3`, "#ffd23c"); }
+  /** An ability was cast: the Soul Reaper's second step, the Hollow's last. */
+  private comboCast(id: AbilityId) {
+    const c = this.combo;
+    if (!c || c.foe.hp <= 0) return;
+    if (c.race === "reaper" && c.step === 1 && (id === "byakurai" || id === "shakkaho" || id === "wave") && (c.foe.air ?? 0) > 0) this.comboStep(c.foe);
+    else if (c.race === "hollow" && c.step === 2 && id === "cero") {
+      const p = this.p, e = c.foe, cx = p.x + 6, cy = p.y + 12, dx = e.x + e.w / 2 - cx, dy = e.y + e.h / 2 - cy, l = Math.hypot(dx, dy) || 1, pw = this.power("hollow");
+      this.shoot({ x: cx, y: cy, vx: dx / l * 820, vy: dy / l * 820, life: 1.2, dmg: 70 * this.mult() * this.st.spirit, color: pw ? ELEMENT_COLOR[pw.element] : "#ff2347", r: 18, pierce: true, shape: "orb", elemental: true });
+      this.comboDone(e);
+    }
+  }
+  /** A melee blow: the Soul Reaper's aerial finish, the Hollow's claw from behind. */
+  private comboMelee(e: Enemy, wt: WType, air: boolean, dealt: number) {
+    const c = this.combo;
+    if (!c || c.foe !== e) return;
+    if (c.race === "reaper" && c.step === 2 && air) {
+      this.hurtEnemy(e, dealt * 2, this.p.face, true, true, { po: 60, heavy: true });
+      if (!isBoss(e)) { e.vy = 900; e.air = 0; }
+      this.comboDone(e);
+    } else if (c.race === "hollow" && c.step === 1 && wt === "claw" && Math.sign(this.p.x + 6 - (e.x + e.w / 2)) === -c.side) this.comboStep(e);
+  }
+  /** An arrow hit: it marks the foe; a fully drawn one on a marked foe makes the mark burst. */
+  private comboArrow(e: Enemy, charged: boolean) {
+    if (!this.char.races.includes("quincy")) return;
+    if (charged && (e.mark ?? 0) > 0) {
+      const x = e.x + e.w / 2, y = e.y + e.h / 2;
+      e.mark = 0; this.combo = { race: "quincy", step: 2, t: 1, foe: e, side: 0 };
+      this.explode(x, y, 90, 45 * this.mult() * this.st.spirit, "#8fd8ff", true);
+      for (const q of this.enemies) if (Math.hypot(q.x + q.w / 2 - x, q.y + q.h / 2 - y) < 90 + q.w / 2) q.bind = Math.max(q.bind, isBoss(q) ? 0.6 : 1.5);
+      this.comboDone(e);
+    } else { e.mark = COMBOS.quincy.window; this.comboStart("quincy", e); }
+  }
+  private comboDone(e: Enemy) {
+    const c = this.combo;
+    if (!c) return;
+    const name = COMBOS[c.race].name, key = `combo:${c.race}`, first = !this.prog.abil[key];
+    this.prog.abil[key] = (this.prog.abil[key] ?? 0) + 1;
+    this.combo = null;
+    const pw = this.power(c.race), col = pw ? ELEMENT_COLOR[pw.element] : "#ffd23c"; // the finish carries the colour of the player's own power
+    this.burst(e.x + e.w / 2, e.y + e.h / 2, 40, col, 300, 0.7, 4, 0); this.burst(e.x + e.w / 2, e.y + e.h / 2, 20, "#ffffff", 220, 0.5, 3, 0);
+    this.text(e.x + e.w / 2, e.y - 30, name.toUpperCase(), "#ffd23c");
+    this.shake = Math.min(14, this.shake + 8); this.flash = 0.25; this.hitstop = 0.12; this.sfx.play("big");
+    if (first) this.banner("Combination mastered", name);
+  }
+
   // ---------- Spiritual Breaches (dungeons.ts) ----------
   /** The breach this player is inside (null in the world). */
   dungeon: Dungeon | null = null;
@@ -4227,7 +4392,7 @@ export class Game {
     const base = Math.atan2(a.dy, a.dx), v = w.range * (BOW_STAGE_SPEED[stage] ?? 1);
     for (let i = 0; i < n; i++) {
       const ang = base + (i - (n - 1) / 2) * 0.09;
-      this.shoot({ x: p.x + 6 + a.dx * 10, y: p.y + 11 + a.dy * 10, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, life: 1.2, dmg, color: schrift ? ELEMENT_COLOR[el] : w.rei ? "#8fd8ff" : "#e6d6a8", r: charge >= 1 ? 5 : 4, pierce: false,
+      this.shoot({ charged: charge >= 0.7, x: p.x + 6 + a.dx * 10, y: p.y + 11 + a.dy * 10, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, life: 1.2, dmg, color: schrift ? ELEMENT_COLOR[el] : w.rei ? "#8fd8ff" : "#e6d6a8", r: charge >= 1 ? 5 : 4, pierce: false,
         thru: type.pierce || w.perk === "pierce" || (charge >= 1 && this.st.pierce > 0), shape: "arrow", elemental: schrift, wt: "bow", grav: w.rei ? 0 : 260 });
     }
     // the release: a snap of light off the string
@@ -5085,6 +5250,7 @@ export class Game {
       if (e.hp < e.max && !isBoss(e)) { c.fillStyle = "#000"; c.fillRect(e.x - 1, e.y - 8, e.w + 2, 4); c.fillStyle = "#e0253f"; c.fillRect(e.x, e.y - 7, e.w * Math.max(0, e.hp / e.max), 2); }
       this.drawGuardState(e, now);
       if (e.el) this.drawElite(e, now);
+      if ((e.mark ?? 0) > 0) { const mx = e.x + e.w / 2, my = e.y - 16 - Math.sin(now * 0.008) * 2; c.fillStyle = "#8fd8ff"; c.fillRect(mx - 1, my - 5, 2, 10); c.fillRect(mx - 5, my - 1, 10, 2); c.fillStyle = "#ffffff"; c.fillRect(mx - 1, my - 1, 2, 2); }
     }
     if (this.senseT > 0) this.drawSense(now, cx, cy, vw, vh);
     c.font = "bold 9px 'Pixelify Sans', monospace"; c.textAlign = "center"; c.lineWidth = 2; c.strokeStyle = "#000";
@@ -6097,6 +6263,9 @@ export class Game {
         return { style: st, name: MOVE_NAME[st], lvl, xp: this.prog.move[st] ?? 0, next: MOVE_XP[lvl + 1] ?? 0, left: (this.cds["move"] ?? 0) > 0.15 ? 0 : Math.max(0, chainLeft), chains: ms.chains, cd: Math.max(0, this.cds["move"] ?? 0), perk: MOVE_PERKS[st][lvl] ?? "", nextPerk: MOVE_PERKS[st][lvl + 1] ?? "" }; })(),
       counter: this.counterT > 0,
       trial: this.trialSnap(),
+      loadout: this.loadoutSnap(), abil: this.abilSnap(),
+      combo: this.combo && this.combo.step > 0 ? { name: COMBOS[this.combo.race].name, step: this.combo.step, next: COMBOS[this.combo.race].steps[this.combo.step] ?? "", t: this.combo.t } : null,
+      combos: this.char.races.map((r) => ({ name: COMBOS[r].name, steps: [...COMBOS[r].steps], done: this.prog.abil[`combo:${r}`] ?? 0 })),
       sense: { on: this.senseT > 0, cd: Math.max(0, this.cds["sense"] ?? 0), cost: Math.round(15 * this.costMod()) },
       breach: this.breachSnap(),
       powers: this.char.races.flatMap((r) => { const pw = this.power(r); return pw ? [{ race: r, name: known ? pw.name : "???", wielder: known ? pw.wielder : "???", technique: known ? pw.technique : "???", element: pw.element, second: this.unlocked.has("schrift") || r !== "quincy" ? pw.second ?? "" : "" }] : []; }),
