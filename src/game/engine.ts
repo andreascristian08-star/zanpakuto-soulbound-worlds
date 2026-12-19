@@ -20,6 +20,7 @@ import { HAZARD_NAME, STEP, TRIALS, hashOf, linesFor, personaOf, spiritLook, spi
 import { MASK_PANELS, art, drawSheet, maskPanel, preloadSheets, sheetFrame, sheetScale, type SheetName } from "./sheets";
 import { CW, chunkIndex, chunkStart, makeChunk, outerBiome, type Chunk } from "./chunks";
 import { makeLivingChunk } from "./livingchunk";
+import { WEATHER_NAME, lightningAt, weatherAt, type Climate, type WeatherNow } from "./weather";
 import { LBIOME_NAME, OLD_KIND, biomeAt, type LBiome } from "./biomes";
 import { TREE, bareKind, paintCrown, paintTrunk, type Pix, type TreeKind } from "./trees";
 import { makeTablets, type Tablet, type TabletSlot } from "./tablets";
@@ -744,6 +745,7 @@ class Sfx {
     else if (name === "mine") this.tone("square", 150, 90, 0.05, 0.025);
     else if (name === "break") this.tone("triangle", 300, 110, 0.08, 0.05);
     else if (name === "dig_soft") this.tone("sine", 180, 90, 0.08, 0.05);
+    else if (name === "thunder") { this.tone("sawtooth", 70, 30, 1.6, 0.12); this.tone("square", 110, 40, 0.9, 0.06); }
     else if (name === "dig_stone") { this.tone("square", 260, 120, 0.06, 0.04); this.tone("triangle", 520, 300, 0.04, 0.02); }
     else if (name === "dig_wood") this.tone("triangle", 340, 200, 0.07, 0.05);
     else if (name === "dig_glass") { this.tone("sine", 1400, 2200, 0.12, 0.035); this.tone("sine", 2100, 1600, 0.1, 0.02); }
@@ -774,6 +776,7 @@ export interface BreachSnap { name: string; room: number; rooms: number; here: s
 export interface Snapshot {
   /** The ability loadout in use and the saved ones; mastery of each ability; a race combination under way. */
   loadout: LoadoutSnap; abil: AbilSnap[]; knowledge: KnowSnap; challenge: ChallengeSnap; combo: { name: string; step: number; next: string; t: number } | null; combos: { name: string; steps: string[]; done: number }[];
+  /** The weather here now. */ weather: { kind: string; name: string };
   /** Spiritual sensing: on now, cooldown left, its cost. */ sense: { on: boolean; cd: number; cost: number };
   /** Inside a Spiritual Breach: where, and what is left. */ breach: BreachSnap | null;
   hp: number; maxHp: number; rei: number; maxRei: number;
@@ -2235,6 +2238,7 @@ export class Game {
     if (this.inner) this.updateTrial(dt);
     if (this.dungeon) this.updateDungeon(dt);
     if (this.senseT > 0) this.senseT = Math.max(0, this.senseT - dt);
+    this.updateWeather();
     if (!this.guest || this.pocket) this.updateEnemies(dt); else this.guestEnemies(dt); // a trial's foes are this player's alone
     this.updateHazards(dt);
 
@@ -5150,7 +5154,7 @@ export class Game {
     const ptx = (p.x + 6) / TS, pty = (p.y + 14) / TS;
     const outer = this.endless && (ptx < 0 || ptx >= WW) ? this.biome(Math.floor(ptx)) : null;
     const wd = this.realm === "hueco" ? 1 : this.realm === "soul" ? 0 : outer ? (outer === "desert" ? 1 : 0) : clamp01((WW * 0.27 - ptx) / 16 + 0.5), ws = this.realm !== "living" ? 0 : outer ? (outer === "snow" ? 1 : 0) : clamp01((ptx - WW * 0.73) / 16 + 0.5);
-    const dr = this.daylight(), day = dr * (1 - wd) + 0.42 * wd, dn = clamp01((dr - 0.12) / 0.88);
+    const dr = this.daylight(), wx = this.weather, day = (dr * (1 - wd) + 0.42 * wd) * wx.dim, dn = clamp01((dr - 0.12) / 0.88);
     this.dayL = day;
     // sky
     const sunset = clamp01(1 - Math.abs(dr - 0.45) / 0.35);
@@ -5158,6 +5162,13 @@ export class Game {
     let botC = lerpC(lerpC([28, 22, 54], [196, 226, 246], dn), [255, 150, 90], sunset * 0.55);
     topC = lerpC(topC, [3, 3, 9], wd); botC = lerpC(botC, [40, 42, 62], wd);
     if (this.invasion) { topC = lerpC(topC, [60, 0, 8], 0.7); botC = lerpC(botC, [120, 10, 20], 0.5); }
+    { // weather and place colour the sky: grey under rain and fog, violet over the corruption, warm over the dunes in a sandstorm
+      const over = Math.min(1, wx.rain * 0.8 + wx.fog * 0.6 + wx.storm * 0.4), grey = [98, 104, 116].map((v) => v * (0.3 + 0.7 * dn));
+      topC = lerpC(topC, grey, over * 0.75); botC = lerpC(botC, grey.map((v) => v * 1.25), over * 0.6);
+      if (wx.sand) { topC = lerpC(topC, [180, 150, 100], wx.sand * 0.5); botC = lerpC(botC, [220, 190, 140], wx.sand * 0.5); }
+      const lbS = this.lbiome(Math.floor(ptx));
+      if (lbS === "corruption" || wx.spirit) { const k = lbS === "corruption" ? 0.55 : wx.spirit * 0.4; topC = lerpC(topC, [40, 10, 60], k); botC = lerpC(botC, [110, 50, 140], k); }
+    }
     const g = c.createLinearGradient(0, 0, 0, vh);
     g.addColorStop(0, rgb(topC)); g.addColorStop(1, rgb(botC));
     c.fillStyle = g; c.fillRect(0, 0, vw, vh);
@@ -5191,9 +5202,9 @@ export class Game {
       c.fillStyle = rgb(lerpC(topC, botC, 0.2)); c.beginPath(); c.arc(vw * 0.72 + 11, vh * 0.2 - 5, 23, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1;
     }
     // clouds
-    const cloudA = (1 - wd) * (0.25 + 0.6 * day);
+    const cloudA = Math.min(0.95, (1 - wd) * (0.25 + 0.6 * day) + wx.rain * 0.4 + wx.storm * 0.3);
     if (cloudA > 0.05) {
-      c.fillStyle = rgb(lerpC([255, 255, 255], botC, 0.25));
+      c.fillStyle = rgb(lerpC(lerpC([255, 255, 255], botC, 0.25), [70, 74, 86], Math.min(1, wx.rain + wx.storm * 0.5)));
       for (let i = 0; i < 7; i++) {
         const span = vw + 320, x = (((i * 397 + now * (5 + (i % 3) * 3) - cx * 0.04) % span) + span) % span - 160, y = 24 + ((i * 53) % 130) - cy * 0.02 + 20;
         c.globalAlpha = cloudA * (0.55 + (i % 3) * 0.15);
@@ -5243,6 +5254,7 @@ export class Game {
       else { c.fillRect(tx2 - 1.5, gy - th * 0.6, 3, th * 0.6 + 2); for (const [ox, oy, rr] of [[0, 0.8, 0.36], [-0.26, 0.62, 0.26], [0.26, 0.62, 0.26]] as const) { c.beginPath(); c.arc(tx2 + ox * th, gy - oy * th, rr * th, 0, Math.PI * 2); c.fill(); } }
     }
     ridge(0.16, nb, 90, nearCol, 11);
+    if (!this.pocket && this.realm === "living") this.drawBiomeBack(vw, vh, now, cx, cy, day, dn, botC);
     if (this.inner) this.drawInnerSky(vw, vh, now, cx); // the Inner World's own sky over everything behind
     else if (this.dungeon) this.drawBreachSky(vw, vh, now, cx);
 
@@ -5347,6 +5359,7 @@ export class Game {
       const M = LIGHT_MARGIN, gw = lw + M * 2;
       // the dark itself has a colour: violet in Hueco Mundo, deep blue in Soul Society, near-black at home
       const [ar, ag, ab] = this.pocket ? this.pocket.tint : CAVE_TINT[this.realm], pcx = ptx, pcy = pty;
+      const lbN = this.lbiome(Math.floor(ptx)), nightC = this.realm !== "living" ? [ar, ag, ab] : lbN === "corruption" ? [34, 8, 48] : lbN === "cemetery" ? [14, 16, 26] : [10, 14, 44];
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         let dep = 99;
         for (let dx = -5; dx <= 5; dx++) { const d = y - (this.topAt(x + dx) ?? 0) + Math.abs(dx) * 1.2; if (d < dep) dep = d; }
@@ -5365,7 +5378,8 @@ export class Game {
         const t = this.get(x, y);
         if (t === CRYSTAL || t === SHARD || t === MOON) L = Math.max(L, 0.38);
         const o = ((y - y0) * lw + (x - x0)) * 4;
-        img.data[o] = ar; img.data[o + 1] = ag; img.data[o + 2] = ab;
+        if (dep <= 0 && !this.pocket) { img.data[o] = nightC[0]!; img.data[o + 1] = nightC[1]!; img.data[o + 2] = nightC[2]!; } // open air at night: blue and violet, not cave black
+        else { img.data[o] = ar; img.data[o + 1] = ag; img.data[o + 2] = ab; }
         img.data[o + 3] = Math.round((1 - Math.max(0.02, Math.min(1, L))) * 255);
       }
       lc.putImageData(img, 0, 0);
@@ -5402,6 +5416,7 @@ export class Game {
     if (this.bankai || this.hollow > 0) this.glow(p.x + 6, p.y + 14, 46 + Math.sin(now * 10) * 4, this.hollow > 0 ? "#ff2347" : col, 0.4);
     for (const o of this.others.values()) if (o.realm === this.realm && !o.tr && !this.pocket && (o.form || o.mask)) this.glow(o.x + 6, o.y + 14, 40 + Math.sin(now * 10) * 4, o.mask ? "#ff2347" : "#c9d4ff", 0.35);
     for (const pr of this.projs) this.glow(pr.x, pr.y, pr.r * 3.2, pr.color, 0.6);
+    if (!this.pocket) this.drawAtmosphere(cx, cy, vw, vh, now, dn, sunset);
     c.globalCompositeOperation = "source-over";
     // eyes that shine in the dark: yellow while unaware, red once they have seen you
     for (const e of this.enemies) {
@@ -5638,7 +5653,7 @@ export class Game {
     if (this.gust <= 0 && Math.random() < dt * 0.04) this.gust = 3 + Math.random() * 3;
     this.gust = Math.max(0, this.gust - dt);
     const b = this.biome(Math.floor(this.p.x / TS)), place = this.realm === "hueco" ? 0.35 : b === "snow" ? 1.4 : b === "desert" ? 1.1 : this.realm === "soul" ? 0.7 : 0.9;
-    const target = (Math.sin(this.windT * 0.07) * 0.55 + Math.sin(this.windT * 0.23 + 2) * 0.3 + (this.gust > 0 ? Math.sign(Math.sin(this.windT * 0.07) || 1) * 0.8 : 0)) * place;
+    const target = (Math.sin(this.windT * 0.07) * 0.55 + Math.sin(this.windT * 0.23 + 2) * 0.3 + (this.gust > 0 ? Math.sign(Math.sin(this.windT * 0.07) || 1) * 0.8 : 0)) * place * (1 + this.weather.wind * 1.6);
     this.wind += (target - this.wind) * Math.min(1, dt * 1.5);
     for (const [k, s] of this.treeShake) { s.t -= dt; if (s.t <= 0) this.treeShake.delete(k); }
     for (const f of this.felled) {
@@ -5789,6 +5804,7 @@ export class Game {
     if (t === LOG || t === QUARTZ || FOLIAGE.has(t)) return; // trees are drawn whole, by drawTrees()
     if (t === WATER) return this.drawWater(x, y, px, py, now);
     if (DECO.has(t)) { // a decoration: its picture, swaying a little if it is a plant, nothing to stand on
+      if (this.get(x, y - 1) === WATER || this.get(x - 1, y) === WATER || this.get(x + 1, y) === WATER) this.drawWater(x, y, px, py, now); // under water: water behind it
       const cv = this.blockCanvas(t, h % 4);
       if (cv) { const plant = BLOCK[t]?.sound === "soft" && !BLOCK[t]?.hang, sway = plant ? Math.round(Math.sin(now * 1.6 + x * 0.7) * this.windNow()) : 0; c.drawImage(cv, px + sway, py, TS + 0.5, TS + 0.5); }
       return;
@@ -6219,6 +6235,96 @@ export class Game {
     this.grassTexs.set(v, cv);
     return cv;
   }
+  /** The far scenery of the Living World's biomes, between the hills and the land: a town's skyline with lit windows,
+   *  great peaks, bamboo stems, a pagoda over the graves, the sea's horizon, violet shards drifting over corruption. */
+  private drawBiomeBack(vw: number, vh: number, now: number, cx: number, cy: number, day: number, dn: number, botC: number[]) {
+    const lb = this.lbiome(Math.floor((this.p.x + 6) / TS));
+    if (!lb) return;
+    const c = this.ctx, par = cx * 0.22, base = vh * 0.86 - (cy - (66 * TS - vh * 0.55)) * 0.14;
+    const sil = (col: number[], haze: number) => rgb(lerpC(col.map((v) => v * (0.2 + 0.8 * day)), botC, haze));
+    c.globalAlpha = 0.95;
+    if (lb === "town") {
+      for (let i = Math.floor(par / 46) - 1; i * 46 - par < vw + 50; i++) {
+        const h = 40 + Math.floor(this.h01(i, 41) * 90), w = 30 + Math.floor(this.h01(i, 42) * 14), x = i * 46 - par;
+        c.fillStyle = sil([70, 78, 98], 0.35); c.fillRect(x, base - h, w, h + vh);
+        if (this.h01(i, 44) < 0.4) c.fillRect(x + w / 2 - 1, base - h - 12, 2, 12); // an antenna
+        for (let wy = base - h + 6; wy < base - 6; wy += 9) for (let wxx = x + 4; wxx < x + w - 5; wxx += 7) if (this.h01(Math.floor(wxx), Math.floor(wy)) < (dn < 0.5 ? 0.45 : 0.12)) { c.fillStyle = dn < 0.5 ? "#ffd27a" : "rgba(200,220,240,0.5)"; c.fillRect(wxx, wy, 3, 4); }
+      }
+    } else if (lb === "mountain" || lb === "snow") {
+      c.fillStyle = sil([96, 108, 136], 0.4); c.beginPath(); c.moveTo(0, vh);
+      for (let x = 0; x <= vw + 10; x += 10) { const wxx = x + par * 0.8; c.lineTo(x, base - 40 - Math.abs(Math.sin(wxx * 0.006)) * 170 - vnoise(wxx * 0.02) * 40); }
+      c.lineTo(vw + 10, vh); c.fill();
+      c.fillStyle = "rgba(240,246,252,0.7)"; // snow on the high peaks
+      for (let x = 0; x <= vw; x += 10) { const wxx = x + par * 0.8, y = base - 40 - Math.abs(Math.sin(wxx * 0.006)) * 170 - vnoise(wxx * 0.02) * 40; if (y < base - 150) c.fillRect(x, y, 10, 10); }
+    } else if (lb === "bamboo") {
+      c.fillStyle = sil([40, 96, 52], 0.3);
+      for (let i = Math.floor(par / 14) - 1; i * 14 - par < vw + 20; i++) { const x = i * 14 - par + Math.sin(now * 0.8 + i) * 2 * this.windNow(); c.fillRect(x, base - 220 - this.h01(i, 45) * 60, 4, vh); for (let y = base - 200; y < base; y += 34) c.fillRect(x - 1, y, 6, 2); }
+    } else if (lb === "cemetery" || lb === "village") { // a far pagoda or a broken roofline in the mist
+      const x = vw * 0.65 - (par * 0.5) % (vw + 200) + 100;
+      c.fillStyle = sil([52, 48, 60], 0.45);
+      for (let k = 0; k < (lb === "cemetery" ? 4 : 2); k++) { const w = 70 - k * 14, y = base - 30 - k * 26; c.fillRect(x - w / 2, y, w, 26); c.fillRect(x - w / 2 - 8, y, w + 16, 4); }
+      c.fillRect(x - 2, base - 30 - 4 * 26 - 14, 4, 18);
+    } else if (lb === "coast") { // the sea to the horizon
+      const sy = base - 30;
+      c.fillStyle = sil([40, 96, 150], 0.25); c.fillRect(0, sy, vw, vh);
+      c.fillStyle = "rgba(255,255,255,0.25)"; for (let i = 0; i < 20; i++) c.fillRect(((i * 97 + now * 6) % (vw + 40)) - 20, sy + 6 + (i * 13) % 50, 12, 1);
+    } else if (lb === "corruption") {
+      for (let i = 0; i < 16; i++) { const x = ((i * 131 - par * 0.3 + now * 4) % (vw + 40) + vw + 40) % (vw + 40) - 20, y = base - 80 - (i * 37) % 140 + Math.sin(now + i) * 6; c.fillStyle = i % 3 ? "#5a1a7a" : "#a43cff"; c.globalAlpha = 0.5; c.fillRect(x, y, 4, 6); c.fillRect(x + 1, y - 2, 2, 2); }
+    }
+    c.globalAlpha = 1;
+  }
+  /** Weather and light over the scene: rain, snow, sand, spirit motes, fog, lightning; the colour of evening and
+   *  night; each biome's own light (sun through the forest canopy, green bamboo shade, violet corruption). */
+  private drawAtmosphere(cx: number, cy: number, vw: number, vh: number, now: number, dn: number, sunset: number) {
+    const c = this.ctx, w = this.weather, ptx = Math.floor((this.p.x + 6) / TS), dep = (this.p.y + 14) / TS - (this.topAt(ptx) ?? 0), open = clamp01(1 - (dep - 2) / 8);
+    const lb = this.lbiome(ptx), wind = this.wind;
+    // place light
+    if (open > 0) {
+      c.globalAlpha = open;
+      if (sunset > 0.1) { c.fillStyle = `rgba(255,140,60,${0.1 * sunset})`; c.fillRect(cx, cy, vw, vh); }
+      if (dn < 0.6) { c.fillStyle = `rgba(30,40,110,${0.14 * (1 - dn / 0.6)})`; c.fillRect(cx, cy, vw, vh); }
+      const tint = lb === "bamboo" ? "rgba(60,140,60,0.07)" : lb === "mountain" ? "rgba(120,150,200,0.06)" : lb === "corruption" ? "rgba(120,40,160,0.12)" : lb === "cemetery" ? "rgba(40,44,60,0.12)" : lb === "forest" ? "rgba(40,110,50,0.05)" : "";
+      if (tint) { c.fillStyle = tint; c.fillRect(cx, cy, vw, vh); }
+      if (lb === "forest" && dn > 0.6 && w.rain < 0.3) { // sun through the canopy: shafts that move with the leaves
+        c.globalCompositeOperation = "lighter"; c.fillStyle = "rgba(255,240,180,0.05)";
+        for (let i = 0; i < 6; i++) { const x = cx + ((i * 173 + Math.sin(now * 0.3 + i) * 20 + wind * 10) % vw); c.beginPath(); c.moveTo(x, cy); c.lineTo(x + 30, cy); c.lineTo(x + 110, cy + vh); c.lineTo(x + 60, cy + vh); c.fill(); }
+        c.globalCompositeOperation = "source-over";
+      }
+      c.globalAlpha = 1;
+    }
+    if (open <= 0) return;
+    const R = (i: number, k: number) => this.h01(i, k);
+    // rain and its splashes
+    if (w.rain > 0.02) {
+      const n = Math.round(260 * w.rain), slant = wind * 6 + 2;
+      c.strokeStyle = `rgba(175,205,240,${0.45 * open})`; c.lineWidth = 1; c.beginPath();
+      for (let i = 0; i < n; i++) { const x = cx + ((R(i, 1) * (vw + 100) - now * slant * 40) % (vw + 100) + vw + 100) % (vw + 100) - 50, y = cy + (R(i, 2) * vh + now * (700 + R(i, 3) * 200)) % vh; c.moveTo(x, y); c.lineTo(x + slant, y + 10); }
+      c.stroke();
+      c.fillStyle = `rgba(200,225,255,${0.5 * open})`;
+      for (let i = 0; i < n / 6; i++) { const tx = Math.floor((cx + R(i, 4) * vw) / TS), ty = this.topAt(tx); if (ty === undefined) continue; const ph = (now * 3 + R(i, 5)) % 1; if (ph < 0.3) { const sx = tx * TS + R(i, 6) * 14, sy = ty * TS; c.fillRect(sx - ph * 8, sy - 2 - ph * 4, 1, 1); c.fillRect(sx + ph * 8, sy - 2 - ph * 4, 1, 1); } }
+    }
+    if (w.snow > 0.02) { c.fillStyle = `rgba(255,255,255,${0.85 * open})`; for (let i = 0; i < 160 * w.snow; i++) { const x = cx + ((R(i, 7) * vw + Math.sin(now + i) * 20 + now * wind * 30) % vw + vw) % vw, y = cy + (R(i, 8) * vh + now * (40 + R(i, 9) * 40)) % vh; c.fillRect(x, y, R(i, 10) < 0.3 ? 2 : 1, R(i, 10) < 0.3 ? 2 : 1); } }
+    if (w.sand > 0.02) { c.fillStyle = `rgba(220,190,140,${0.35 * w.sand * open})`; c.fillRect(cx, cy, vw, vh); c.fillStyle = `rgba(240,215,170,${0.6 * open})`; for (let i = 0; i < 120 * w.sand; i++) { const x = cx + ((R(i, 11) * vw + now * 600 * Math.sign(wind || 1)) % vw + vw) % vw, y = cy + R(i, 12) * vh; c.fillRect(x, y, 6, 1); } }
+    if (w.spirit > 0.02) { for (let i = 0; i < 70 * w.spirit; i++) { const x = cx + R(i, 13) * vw + Math.sin(now * 0.7 + i) * 10, y = cy + vh - ((R(i, 14) * vh + now * 30) % vh); c.fillStyle = i % 3 ? "rgba(164,60,255,0.6)" : "rgba(232,184,255,0.7)"; c.fillRect(x, y, 2, 2); } }
+    if (w.fog > 0.02) { // drifting banks of fog
+      c.fillStyle = `rgba(205,210,222,${0.16 * w.fog * open})`; c.fillRect(cx, cy, vw, vh);
+      for (let b = 0; b < 4; b++) { // soft banks: each a vertical fade, drifting at its own pace
+        const y = cy + vh * (0.3 + b * 0.16), x = cx + ((now * (8 + b * 4) + b * 300) % (vw + 700)) - 350, hgt = 70 + b * 10;
+        const gr = c.createLinearGradient(0, y - hgt / 2, 0, y + hgt / 2); gr.addColorStop(0, "rgba(220,224,232,0)"); gr.addColorStop(0.5, `rgba(220,224,232,${0.2 * w.fog * open})`); gr.addColorStop(1, "rgba(220,224,232,0)");
+        c.fillStyle = gr; c.fillRect(x, y - hgt / 2, 700, hgt);
+      }
+    }
+    // lightning: the same second for everyone (world time), a bolt and a flash, thunder close behind
+    if (w.storm > 0.5) {
+      const sec = Math.floor((this.day + this.time) * 2400);
+      if (lightningAt(this.seed, sec, w.storm) && this.boltAt !== sec) { this.boltAt = sec; this.boltX = cx + this.h01(sec, 15) * vw; this.flashW = 1; this.sfx.play("thunder"); this.shake = Math.max(this.shake, 3); }
+      if (this.flashW > 0) {
+        c.fillStyle = `rgba(230,235,255,${0.45 * this.flashW * open})`; c.fillRect(cx, cy, vw, vh);
+        if (this.flashW > 0.6) { c.strokeStyle = "#ffffff"; c.lineWidth = 2; c.beginPath(); let x = this.boltX, y = cy; c.moveTo(x, y); for (let k = 0; k < 9; k++) { x += (this.h01(this.boltAt, k + 20) - 0.5) * 40; y += vh * 0.07; c.lineTo(x, y); } c.stroke(); }
+        this.flashW = Math.max(0, this.flashW - 0.06);
+      }
+    }
+  }
   /** A block of the expanded set as an image (cached by tile and variant). */
   blockCanvas(t: number, v: number): HTMLCanvasElement | null {
     const b = BLOCK[t];
@@ -6247,7 +6353,13 @@ export class Game {
   }
   /** The player was in water last frame (for the splash). */ inWater = false;
   /** How hard the wind blows now, in pixels of sway (the weather can raise it). */
-  windNow() { return 0.8; }
+  windNow() { return 0.6 + Math.abs(this.wind) * 1.2; }
+  // ---------- weather (weather.ts) ----------
+  weather: WeatherNow = weatherAt(0, "living", 1, 0.3);
+  /** The climate here: a pocket has none (clear), the Living World's biomes have their own. */
+  climate(): Climate | null { if (this.pocket) return null; if (this.realm !== "living") return this.realm; return this.lbiome(Math.floor((this.p.x + 6) / TS)) ?? "living"; }
+  updateWeather() { const cl = this.climate(); this.weather = cl ? weatherAt(this.seed, cl, this.day, this.time) : { kind: "clear", rain: 0, snow: 0, fog: 0, wind: 0, storm: 0, spirit: 0, sand: 0, dim: 1 }; }
+  private boltAt = -1; private boltX = 0; private flashW = 0;
   /** Water: translucent, its surface rippling, a little lighter at the top. */
   private drawWater(x: number, y: number, px: number, py: number, now: number) {
     const c = this.ctx, surf = this.get(x, y - 1) !== WATER;
@@ -6552,6 +6664,7 @@ export class Game {
       loadout: this.loadoutSnap(), abil: this.abilSnap(), knowledge: this.knowSnap(), challenge: this.challengeSnap(),
       combo: this.combo && this.combo.step > 0 ? { name: COMBOS[this.combo.race].name, step: this.combo.step, next: COMBOS[this.combo.race].steps[this.combo.step] ?? "", t: this.combo.t } : null,
       combos: this.char.races.map((r) => ({ name: COMBOS[r].name, steps: [...COMBOS[r].steps], done: this.prog.abil[`combo:${r}`] ?? 0 })),
+      weather: { kind: this.weather.kind, name: WEATHER_NAME[this.weather.kind] },
       sense: { on: this.senseT > 0, cd: Math.max(0, this.cds["sense"] ?? 0), cost: Math.round(15 * this.costMod()) },
       breach: this.breachSnap(),
       powers: this.char.races.flatMap((r) => { const pw = this.power(r); return pw ? [{ race: r, name: known ? pw.name : "???", wielder: known ? pw.wielder : "???", technique: known ? pw.technique : "???", element: pw.element, second: this.unlocked.has("schrift") || r !== "quincy" ? pw.second ?? "" : "" }] : []; }),

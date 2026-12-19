@@ -1124,3 +1124,14 @@ describe("new blocks and biomes in a shared world", () => {
     expect(bea.g.get(x, y)).toBe(MARBLE); expect(cal.g.get(x, y)).toBe(MARBLE);
   });
 });
+
+describe("weather in a shared world", () => {
+  it("host and guest standing together see the same weather", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    bea.g.p.x = w.host.g.p.x; w.host.g.updateWeather(); bea.g.updateWeather();
+    expect(bea.g.time).toBeCloseTo(w.host.g.time, 2);
+    expect(bea.g.weather.kind).toBe(w.host.g.weather.kind);
+  });
+});
