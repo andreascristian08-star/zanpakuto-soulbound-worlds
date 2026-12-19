@@ -3,7 +3,7 @@
 // split into a trunk and a crown so the crown can sway in the wind and shake when the trunk is chopped.
 // Nothing here touches the canvas: the engine turns the buffers into images when it draws.
 
-export type TreeKind = "oak" | "birch" | "bushy" | "pine" | "snowpine" | "dead" | "ancient" | "dark" | "cherry" | "spirit" | "hueco";
+export type TreeKind = "oak" | "birch" | "bushy" | "pine" | "snowpine" | "dead" | "ancient" | "dark" | "cherry" | "spirit" | "hueco" | "willow" | "autumn" | "palm" | "corrupt";
 
 export interface TreeInfo {
   /** Wood it gives (an item id). */
@@ -32,6 +32,10 @@ export const TREE: Record<TreeKind, TreeInfo> = {
   cherry: { wood: "sakura_wood", leaves: ["#f3a6c8", "#ffd0e4", "#d97aa6"], shed: 0.18, sway: 3, chop: 240, bark: "#5a3036" },
   spirit: { wood: "sakura_wood", leaves: ["#ffc2dd", "#fff0f6", "#e88ab4"], shed: 0.25, sway: 3, chop: 250, bark: "#3a2a30" },
   hueco: { wood: "quartz", leaves: [], shed: 0, sway: 0, chop: 520, bark: "#e6e9ef" },
+  willow: { wood: "dark_wood", leaves: ["#5a9a3a", "#7ab84a", "#3a7a2a"], shed: 0.08, sway: 4, chop: 200, bark: "#5a4a32" },
+  autumn: { wood: "wood", leaves: ["#d8782e", "#e8a040", "#b8401e", "#f0c050"], shed: 0.3, sway: 2, chop: 215, bark: "#6a4428" },
+  palm: { wood: "bamboo", leaves: ["#4a9a3a", "#6aba4a"], shed: 0.01, sway: 4, chop: 260, bark: "#a8865a" },
+  corrupt: { wood: "dead_wood", leaves: ["#a43cff", "#5a1a7a"], shed: 0.12, sway: 1, chop: 160, bark: "#2a1a34" },
 };
 
 /** A small deterministic hash for pixel noise. */
@@ -76,6 +80,9 @@ const LEAF: Record<string, string[]> = {
   dark: ["#120a1e", "#2a1d44", "#3c2b5e", "#56407a", "#8a6ab8"],
   cherry: ["#5a1a36", "#c2668f", "#e08ab0", "#f3a6c8", "#ffd8ea"],
   spirit: ["#5a2040", "#d47aa4", "#f0a2c6", "#ffc8df", "#fff4fa"],
+  willow: ["#123a14", "#2f6a2a", "#4a8a34", "#6aaa44", "#a8d870"],
+  autumn: ["#3a1a08", "#a8401e", "#d8702e", "#e8a040", "#f8d070"],
+  palm: ["#0e3014", "#2a6a2a", "#3f8a34", "#5aaa44", "#8ad06a"],
 };
 const BARK: Record<string, string[]> = { // [outline, dark, mid, light]
   oak: ["#2a1608", "#5a3418", "#8a5a2f", "#b07a44"],
@@ -89,22 +96,27 @@ const BARK: Record<string, string[]> = { // [outline, dark, mid, light]
   cherry: ["#24100e", "#3e1e1e", "#5a3036", "#7a4a4e"],
   spirit: ["#140c10", "#2a1c24", "#3a2a30", "#5a4450"],
   hueco: ["#7d8594", "#b9c0cc", "#e6e9ef", "#ffffff"],
+  willow: ["#1e160c", "#3a2e1e", "#5a4a32", "#7a6a4a"],
+  autumn: ["#24140a", "#4a2c18", "#6a4428", "#8a6038"],
+  palm: ["#3a2a14", "#7a5e3a", "#a8865a", "#c8a87a"],
+  corrupt: ["#0a0410", "#1e1028", "#2a1a34", "#4a2a5a"],
 };
 
 /** The trunk: `h` blocks tall, with bark texture and a flared foot. */
 export function paintTrunk(kind: TreeKind, h: number, variant: number): Pix {
-  const tall = h * 16, wide = kind === "ancient" ? 14 : kind === "birch" || kind === "pine" || kind === "snowpine" ? 8 : kind === "hueco" ? 6 : kind === "dead" ? 9 : 10;
+  const tall = h * 16, wide = kind === "palm" ? 7 : kind === "ancient" ? 14 : kind === "birch" || kind === "pine" || kind === "snowpine" ? 8 : kind === "hueco" ? 6 : kind === "dead" ? 9 : 10;
   const flare = kind === "ancient" ? 7 : kind === "dead" || kind === "pine" || kind === "snowpine" ? 4 : 3;
   const W = wide + flare * 2 + 4, p = pix(W, tall + 1, Math.floor(W / 2), tall);
   const pal = BARK[kind] ?? BARK["oak"]!, cx = p.ox, r = rng(variant * 977 + h);
   for (let y = 0; y < tall; y++) {
     const fromFoot = tall - y, f = fromFoot < flare * 2 ? Math.round((flare * 2 - fromFoot) / 2) : 0;
-    const lean = kind === "dead" ? Math.round(Math.sin(y / 14 + variant) * 1.5) : 0;
+    const lean = kind === "dead" || kind === "corrupt" ? Math.round(Math.sin(y / 14 + variant) * 1.5) : kind === "palm" ? Math.round(((tall - y) / tall) ** 2 * (variant % 2 ? 8 : -8)) : 0;
     const half = Math.floor(wide / 2) + f;
     for (let x = -half; x < wide - Math.floor(wide / 2) + f; x++) {
       const u = (x + half) / (half * 2), n = hash(x + variant, Math.floor(y / 3));
       let col = u < 0.22 ? pal[3]! : u > 0.72 ? pal[1]! : pal[2]!;
       if (kind === "birch") { col = u > 0.75 ? pal[1]! : pal[2]!; if (hash(Math.floor(y / 2), variant) < 0.12 && u > 0.2 && u < 0.85) col = "#2a2a30"; }
+      else if (kind === "palm") { if (y % 6 === 0) col = pal[1]!; else if (y % 6 === 1) col = pal[3]!; } // ringed palm bark
       else if (n < 0.14) col = pal[1]!; // bark grooves
       else if (n > 0.93 && u < 0.5) col = pal[3]!;
       put(p, cx + x + lean, y, col);
@@ -122,13 +134,14 @@ export function paintTrunk(kind: TreeKind, h: number, variant: number): Pix {
 export function paintCrown(kind: TreeKind, h: number, variant: number): Pix {
   const r = rng(variant * 7919 + h * 31 + kind.length);
   if (kind === "pine" || kind === "snowpine") return pine(kind, h, r);
-  if (kind === "dead" || kind === "hueco") return bare(kind, h, r);
+  if (kind === "dead" || kind === "hueco" || kind === "corrupt") return bare(kind, h, r);
+  if (kind === "palm") return palm(h, variant, r);
   // leafy crowns: overlapping round clumps, lit from the upper left
   // like the reference art: a big crown that hangs well down over the trunk, the bare trunk showing below it
-  const size = { oak: 1, birch: 0.9, bushy: 1.25, ancient: 1.45, dark: 1.05, cherry: 1.05, spirit: 1.1 }[kind] ?? 1;
+  const size = { oak: 1, birch: 0.9, bushy: 1.25, ancient: 1.45, dark: 1.05, cherry: 1.05, spirit: 1.1, willow: 0.95, autumn: 1.05 }[kind] ?? 1;
   const tall = h * 16, above = Math.round(22 * size), below = Math.round(tall * (kind === "birch" ? 0.62 : 0.55));
   const rx = Math.round((30 + h * 2.2) * size * (kind === "birch" ? 0.82 : 1)), ry = Math.round((above + below) / 2);
-  const W = rx * 2 + 16, H = ry * 2 + 16, p = pix(W, H, Math.floor(W / 2), 8 + above);
+  const W = rx * 2 + 16, H = ry * 2 + 16 + (kind === "willow" ? 34 : 0), p = pix(W, H, Math.floor(W / 2), 8 + above);
   const cx = p.ox, cy = 8 + ry;
   const clumps: [number, number, number][] = [];
   const n = Math.round(9 + size * 8 + h * 0.6);
@@ -156,6 +169,12 @@ export function paintCrown(kind: TreeKind, h: number, variant: number): Pix {
     put(p, x, y, up ? pal[4]! : pal[1]!); put(p, x + 1, y, up ? pal[3]! : pal[1]!);
   }
   if (kind === "spirit") for (let i = 0; i < 14; i++) { const x = Math.floor(r() * W), y = Math.floor(r() * H); if (filled(p, x, y)) put(p, x, y, "#ffffff"); }
+  if (kind === "willow") for (let x = 2; x < W - 2; x += 2) { // long hanging strands, the willow's own shape
+    let y = H - 1; while (y > 0 && !filled(p, x, y)) y--;
+    if (y <= 0 || y < cy - 4) continue;
+    const len = 10 + Math.floor(r() * 22);
+    for (let k = 1; k < len && y + k < H; k++) put(p, x + (k > len * 0.6 && x % 4 === 0 ? 1 : 0), y + k, k % 3 === 0 ? pal[3]! : pal[2]!);
+  }
   if (kind === "ancient") for (let i = 0; i < 6; i++) { // hanging moss
     const x = cx - rx + Math.floor(r() * rx * 2);
     let y = H - 1; while (y > 0 && !filled(p, x, y)) y--;
@@ -199,7 +218,7 @@ function pine(kind: TreeKind, h: number, r: () => number): Pix {
 /** Bare branches: the twisted dead tree, or Hueco Mundo's pale quartz trees with crystal tips. */
 function bare(kind: TreeKind, h: number, r: () => number): Pix {
   const tall = h * 16, W = 80 + h * 4, H = 40 + Math.round(tall * 0.5), p = pix(W, H, Math.floor(W / 2), 34);
-  const pal = BARK[kind]!, hueco = kind === "hueco";
+  const pal = BARK[kind]!, hueco = kind === "hueco", corrupt = kind === "corrupt";
   const limb = (x: number, y: number, ang: number, len: number, th: number, depth: number) => {
     let px = x, py = y;
     for (let i = 0; i < len; i++) {
@@ -210,6 +229,7 @@ function bare(kind: TreeKind, h: number, r: () => number): Pix {
       if (depth > 0 && i > len * 0.35 && r() < (hueco ? 0.07 : 0.11)) limb(px, py, ang + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.6), len * 0.55, Math.max(1, t - 1), depth - 1);
     }
     if (hueco) { put(p, px, py, "#9fe8ff"); put(p, px + 1, py, "#e6fbff"); put(p, px, py - 1, "#e6fbff"); }
+    else if (corrupt) { put(p, px, py, "#c04aff"); put(p, px + 1, py, "#e8b8ff"); put(p, px, py - 1, "#a43cff"); } // the corruption glows at every tip
     else if (r() < 0.6) put(p, px + 1, py - 1, pal[2]!); // a little hooked twig
   };
   const top = p.oy; // the trunk's top; branches grow from its upper half
@@ -224,4 +244,21 @@ function bare(kind: TreeKind, h: number, r: () => number): Pix {
 }
 
 /** Leafy trees have a crown; a stump does not. */
-export const bareKind = (k: TreeKind) => k === "dead" || k === "hueco";
+export const bareKind = (k: TreeKind) => k === "dead" || k === "hueco" || k === "corrupt";
+
+/** A palm: a fan of long fronds drooping from the top of a ringed, leaning trunk, coconuts under them. */
+function palm(h: number, variant: number, r: () => number): Pix {
+  const W = 96, H = 54, p = pix(W, H, Math.floor(W / 2) + (variant % 2 ? 8 : -8), 20), pal = LEAF["palm"]!, cx = p.ox, cy = 20;
+  for (let f = 0; f < 7; f++) {
+    const dir = f < 3 ? -1 : f > 3 ? 1 : 0, len = 26 + r() * 14, lift = 0.5 + r() * 0.5;
+    for (let i = 0; i < len; i++) {
+      const t = i / len, x = cx + (dir === 0 ? (r() - 0.5) * 2 : dir * i * (0.8 + f % 2 * 0.2)), y = cy - lift * 14 * Math.sin(t * Math.PI * 0.8) + t * t * 22 + (dir === 0 ? -i * 0.4 : 0);
+      put(p, x, y, pal[2]!); put(p, x, y + 1, pal[1]!);
+      if (i % 2 === 0 && i > 3) { put(p, x, y + 2, pal[3]!); put(p, x + (dir || 1), y + 3, pal[2]!); put(p, x - (dir || 1), y - 1, pal[4]!); } // leaflets
+    }
+  }
+  for (const dx of [-2, 1, 3]) { put(p, cx + dx, cy + 3, "#6a4a22"); put(p, cx + dx + 1, cy + 3, "#8a6a32"); put(p, cx + dx, cy + 4, "#4a3214"); }
+  void h;
+  outline(p, pal[0]!);
+  return p;
+}

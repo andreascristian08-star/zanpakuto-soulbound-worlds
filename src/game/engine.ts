@@ -13,11 +13,14 @@ import { MOVE_XP, AIR_HITS, ARMOUR_OPEN, ARMOUR_OPEN_MULT, ARMOUR_SOAK, BOSS_POS
 import { ABIL_NAME, ABIL_PERKS, ABIL_XP, COMBOS, DEFAULT_SLOTS, MASTERED, MAX_LOADOUTS, SLOTTABLE, SLOT_KEYS, SLOT_LEVEL, SLOT_SHORT, abilCd, abilDmg, abilLevel, type MasteredId, type SlotAbility } from "./abilities";
 import { CHAL_NAME, CHAL_DESC, CHALLENGES, TRAILS, chalAtk, chalHp, chalRewards, chalTitles, difficulty, has as chalHas, REMATCH, maskOf, modsOf, type ChalId } from "./challenges";
 import { COLLECTIONS, INSCRIPTION_CAT } from "./knowledge";
+import { BLOCK, BLOCKS, BLOCK_COLOR, BLOCK_DESC, BLOCK_ITEM_KEYS, BLOCK_NAME, DECO, TURFS, WATER, WINDOW, STREETLAMP, MOSS_GRASS as MOSS_GRASS_T, blockPixels, turfPixels, type Grid } from "./blocks";
 import { BREACH, INSCRIPTIONS, MODS, ROOM_NAME, breachesIn, chestLoot, layoutBreach, type Breach, type BreachInfo, type ModId, type Room } from "./dungeons";
 import { newProg, progFrom, type Prog } from "./progress";
 import { HAZARD_NAME, STEP, TRIALS, hashOf, linesFor, personaOf, spiritLook, spiritTitle, themeFor, voiceOf, type Moment, type Theme, type TrialDef } from "./trials";
 import { MASK_PANELS, art, drawSheet, maskPanel, preloadSheets, sheetFrame, sheetScale, type SheetName } from "./sheets";
-import { CW, chunkIndex, makeChunk, outerBiome, type Chunk } from "./chunks";
+import { CW, chunkIndex, chunkStart, makeChunk, outerBiome, type Chunk } from "./chunks";
+import { makeLivingChunk } from "./livingchunk";
+import { LBIOME_NAME, OLD_KIND, biomeAt, type LBiome } from "./biomes";
 import { TREE, bareKind, paintCrown, paintTrunk, type Pix, type TreeKind } from "./trees";
 import { makeTablets, type Tablet, type TabletSlot } from "./tablets";
 import { BOSSES, BOSS_ORDER, KEY_BOSSES, NPCS, REALMS, REALM_ORDER, TABLETS, bossBlockers, bossById, chapterOf, condText, holds, loreById, newStory, npcById, questById, questReady, questsDue, questsActive, questsOffered, reportTo,
@@ -140,7 +143,7 @@ export const ITEMS = ["dirt", "stone", "wood", "planks", "torch", "shrine", "sha
   "frag_menos", "frag_kyoru", "frag_fischer", "frag_living4", "gkey", "altar",
   "chest2", "chest3", "chest4", "chest5", "essence", "ginto",
   "pine_wood", "birch_wood", "dark_wood", "ancient_wood", "dead_wood", "sakura_wood", "pine_planks", "birch_planks", "dark_planks", "ancient_planks", "sakura_planks", "ancientbow", "hammer",
-  "breachshard", "ember", "inscription"] as const;
+  "breachshard", "ember", "inscription", ...BLOCK_ITEM_KEYS] as const;
 export type Item = (typeof ITEMS)[number];
 export const ITEM_NAME: Record<Item, string> = {
   dirt: "Dirt", stone: "Stone", wood: "Oak Wood", planks: "Planks", torch: "Torch", shrine: "Zanpakuto Shrine",
@@ -164,7 +167,7 @@ export const ITEM_NAME: Record<Item, string> = {
   essence: "Hollow Essence", ginto: "Gintō Tube",
   pine_wood: "Pine Wood", birch_wood: "Birch Wood", dark_wood: "Dark Wood", ancient_wood: "Ancient Wood", dead_wood: "Dead Wood", sakura_wood: "Sakura Wood",
   pine_planks: "Pine Planks", birch_planks: "Birch Planks", dark_planks: "Dark Planks", ancient_planks: "Ancient Planks", sakura_planks: "Sakura Planks", ancientbow: "Ancient Bow", hammer: "Builder's Hammer",
-  breachshard: "Breach Shard", ember: "Mastery Ember", inscription: "Ancient Inscription",
+  breachshard: "Breach Shard", ember: "Mastery Ember", inscription: "Ancient Inscription", ...BLOCK_NAME,
 };
 export const ITEM_COLOR: Record<Item, string> = {
   dirt: "#6b4428", stone: "#6c6f78", wood: "#5a3a22", planks: "#a8743f", torch: "#ffb02b", shrine: "#c8102e",
@@ -188,7 +191,7 @@ export const ITEM_COLOR: Record<Item, string> = {
   essence: "#c8102e", ginto: "#9fd8ff",
   pine_wood: "#4a3222", birch_wood: "#dfe3ea", dark_wood: "#3a2a42", ancient_wood: "#5a4030", dead_wood: "#6e4a32", sakura_wood: "#d98aa8",
   pine_planks: "#c08a52", birch_planks: "#e0c896", dark_planks: "#4a3448", ancient_planks: "#7f6248", sakura_planks: "#d98aa8", ancientbow: "#7f6248", hammer: "#b9c0cc",
-  breachshard: "#6ae0c8", ember: "#ff9a3a", inscription: "#d9cfb0",
+  breachshard: "#6ae0c8", ember: "#ff9a3a", inscription: "#d9cfb0", ...BLOCK_COLOR,
 };
 export interface Tool { kind: ToolKind; power: number; tier: number; all?: boolean }
 /** Tools dig their own kind of block `power` times faster than the starting Soul Pick, and other blocks at half speed. */
@@ -215,6 +218,18 @@ const PLACE: Partial<Record<Item, number>> = { dirt: DIRT, stone: STONE, planks:
   bed: BED, campfire: CAMPFIRE, bookshelf: BOOKSHELF, paperlamp: PAPERLAMP, door: DOOR, irondoor: IRONDOOR, shojidoor: SHOJIDOOR, garganta: GARGANTA, senkaimon: SENKAIMON, whitewall: WHITEWALL, chest: CHESTBOX, altar: RIFTALTAR,
   chest2: CHEST2, chest3: CHEST3, chest4: CHEST4, chest5: CHEST5 };
 for (const [w, logT, pk] of WOODS) { PLACE[w] = logT; DROP[logT] = w; TILE_ART[logT] = w; const t = WOOD_PLANK[pk]; if (t !== undefined) { PLACE[pk as Item] = t; DROP[t] = pk as Item; TILE_ART[t] = pk as Item; } }
+// the expanded block set (blocks.ts): each block's mining, drop, placement and collision come from its entry
+for (const b of BLOCKS) {
+  TILE_COLOR[b.id] = b.color; HARD[b.id] = b.hard; SHADES[b.id] = [tint(b.color, 0.9), b.color, tint(b.color, 1.07)];
+  if (b.tool && b.tool !== "pick") TOOL_CLASS[b.id] = b.tool;
+  if (b.solid !== false) SOLID.add(b.id);
+  const d = b.drop ?? b.key;
+  if (d) DROP[b.id] = d as Item;
+  if (b.drop === undefined && b.place !== false) PLACE[b.key as Item] = b.id;
+  const n = parseInt(b.color.slice(1), 16); MINI[b.id] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+/** What a placed block may replace: leaves, decorations and water. */
+const REPLACE = new Set<number>([...FOLIAGE, ...DECO]);
 
 export type Slot = "sword" | "pick" | Item;
 export const ITEM_DESC: Record<Slot, string> = {
@@ -278,6 +293,7 @@ export const ITEM_DESC: Record<Slot, string> = {
   breachshard: "A splinter of a Spiritual Breach, still humming. Found only in breaches; forges rare things.",
   ember: "Use it to feed your mastery: your movement and the ability you use most grow at once.",
   inscription: "A rubbing of words cut into a breach's wall. Use it to read what it remembers.",
+  ...BLOCK_DESC,
   hammer: "Builds behind the world. Put a block in its slot (in your inventory) to place it as a background wall; with the slot empty it knocks out walls you placed. Natural cave walls do not move.",
 };
 export interface SaveData {
@@ -297,6 +313,8 @@ export interface SaveData {
   pwalls?: Partial<Record<Realm, Record<string, number>>>;
   /** Where the map has been explored, per realm: pairs of [map column, bitmask of the rows seen there]. */
   explored?: Partial<Record<Realm, number[]>>;
+  /** The chunks made the old way, by realm: [west, east] chunk index. Chunks past them get the new biomes. */
+  biomeFront?: Partial<Record<Realm, [number, number]>>;
   /** The block held in this player's Builder's Hammer slot. */
   hammer?: [Slot, number] | null;
   /** The character's progress in mastery, trials, loadouts, knowledge and challenges (progress.ts). */
@@ -445,6 +463,32 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "pick_crystal", cat: "tools", name: "Crystal Pickaxe", desc: "The fastest pickaxe: 5× faster", cost: { crystal: 12, ironbar: 4 }, station: "shrine", item: { item: "pick_crystal", n: 1 } },
     { id: "bomb", cat: "tools", name: "Kido Bomb ×3", desc: "Throw it to blow up blocks and Hollows", cost: { coal: 2, shard: 1 }, station: "bench", item: { item: "bomb", n: 3 } },
     { id: "glass", cat: "blocks", name: "Glass ×2", desc: "A see-through block", cost: { sand: 2 }, station: "furnace", item: { item: "glass", n: 2 } },
+    { id: "bamboo_planks", cat: "blocks", name: "Bamboo Planks ×4", desc: "Light planks split from bamboo", cost: { bamboo: 1 }, item: { item: "bamboo_planks", n: 4 } },
+    { id: "moss_brick", cat: "blocks", name: "Mossy Bricks ×2", desc: "Old-looking bricks for ruins and shrines", cost: { brick: 2, vine: 1 }, station: "bench", item: { item: "moss_brick", n: 2 } },
+    { id: "marble", cat: "blocks", name: "Marble ×2", desc: "Limestone fired until it turns white", cost: { limestone: 4 }, station: "furnace", item: { item: "marble", n: 2 } },
+    { id: "deco_tile", cat: "blocks", name: "Decorative Tiles ×4", desc: "Glazed tiles for floors and walls", cost: { clay: 2, glass: 1 }, station: "furnace", item: { item: "deco_tile", n: 4 } },
+    { id: "wood_panel", cat: "blocks", name: "Wooden Panels ×2", desc: "Framed panelling for Japanese rooms", cost: { planks: 2 }, station: "bench", item: { item: "wood_panel", n: 2 } },
+    { id: "pillar", cat: "blocks", name: "Stone Pillar", desc: "A fluted column", cost: { stone: 3 }, station: "bench", item: { item: "pillar", n: 1 } },
+    { id: "lattice", cat: "blocks", name: "Lattice Wall ×2", desc: "Crossed slats for screens and fences", cost: { planks: 1 }, station: "bench", item: { item: "lattice", n: 2 } },
+    { id: "asphalt", cat: "blocks", name: "Asphalt ×4", desc: "Road surface for a town", cost: { gravel: 2, coal: 1 }, station: "furnace", item: { item: "asphalt", n: 4 } },
+    { id: "paving", cat: "blocks", name: "Paving Slabs ×2", desc: "Slabs for streets and paths", cost: { stone: 2 }, station: "bench", item: { item: "paving", n: 2 } },
+    { id: "window", cat: "blocks", name: "House Window ×2", desc: "A window that glows warm at night", cost: { glass: 1, planks: 1 }, station: "bench", item: { item: "window", n: 2 } },
+    { id: "pillar_marble", cat: "blocks", name: "Marble Pillar", desc: "A white column", cost: { marble: 2 }, station: "bench", item: { item: "pillar", n: 2 } },
+    { id: "stone_lantern", cat: "furniture", name: "Stone Lantern", desc: "A shrine lantern with a soft light", cost: { stone: 4, torch: 1 }, station: "bench", item: { item: "stone_lantern", n: 1 } },
+    { id: "torii", cat: "furniture", name: "Torii Beams ×2", desc: "Red beams for shrine gates", cost: { planks: 2, flower: 1 }, station: "bench", item: { item: "torii", n: 2 } },
+    { id: "pole", cat: "furniture", name: "Wooden Poles ×2", desc: "For street lamps and wires", cost: { wood: 1 }, station: "bench", item: { item: "pole", n: 2 } },
+    { id: "streetlamp", cat: "furniture", name: "Street Lamp", desc: "Lights the street, brighter at night", cost: { ironbar: 1, glass: 1, torch: 1 }, station: "furnace", item: { item: "streetlamp", n: 1 } },
+    { id: "mailbox", cat: "furniture", name: "Mailbox", desc: "A red postbox", cost: { ironbar: 1, flower: 1 }, station: "furnace", item: { item: "mailbox", n: 1 } },
+    { id: "signpost", cat: "furniture", name: "Sign", desc: "A shop or street sign", cost: { planks: 2 }, station: "bench", item: { item: "signpost", n: 1 } },
+    { id: "gravestone", cat: "furniture", name: "Gravestone", desc: "A stone for the dead", cost: { stone: 3 }, station: "bench", item: { item: "gravestone", n: 1 } },
+    { id: "bone_block", cat: "blocks", name: "Hollow Bone Block", desc: "Bones fused into a block", cost: { bone: 4 }, station: "bench", item: { item: "bone_block", n: 1 } },
+    { id: "bones_from_fossil", cat: "basics", name: "Bones ×3", desc: "Chip the bones out of a fossil", cost: { fossil: 1 }, item: { item: "bone", n: 3 } },
+    { id: "shoji_reed", cat: "blocks", name: "Shoji ×2 (reeds)", desc: "Paper screens from riverside reeds", cost: { reed: 3, planks: 1 }, station: "bench", item: { item: "shoji", n: 2 } },
+    { id: "ironbar_mineral", cat: "basics", name: "Iron Bar (from Spirit Mineral)", desc: "Smelt green-veined rock", cost: { mineral: 2 }, station: "furnace", item: { item: "ironbar", n: 1 } },
+    { id: "condensed_stone", cat: "blocks", name: "Condensed Spiritual Stone ×2", desc: "Stone packed with reiatsu", cost: { stone: 4, shard: 2 }, station: "shrine", item: { item: "condensed_stone", n: 2 } },
+    { id: "spirit_marble", cat: "blocks", name: "Spiritual Marble ×2", desc: "Marble threaded with light", cost: { marble: 2, reishi_crystal: 1 }, station: "shrine", item: { item: "spirit_marble", n: 2 } },
+    { id: "quincy_crystal_arrows", cat: "arrows", races: ["quincy"], name: "Arrows ×20 (Quincy Crystal)", desc: "Ancient crystal shaped into arrowheads", cost: { quincy_crystal: 1, wood: 1 }, station: "bench", item: { item: "arrow", n: 20 } },
+    { id: "breachshard_corrupt", cat: "gear", name: "Breach Shard (from Corrupted Reishi)", desc: "Purify corrupted reishi into a shard", cost: { corrupt_reishi: 3 }, station: "shrine", item: { item: "breachshard", n: 1 } },
     { id: "claybrick", cat: "blocks", name: "Red Brick ×4", desc: "A classic red building block", cost: { clay: 2 }, station: "furnace", item: { item: "claybrick", n: 4 } },
     { id: "rooftile", cat: "blocks", name: "Roof Tile ×4", desc: "Blue-grey Seireitei roofing", cost: { clay: 2, coal: 1 }, station: "furnace", item: { item: "rooftile", n: 4 } },
     { id: "sandbrick", cat: "blocks", name: "Sandstone Brick ×4", desc: "A warm desert building block", cost: { sandstone: 2 }, station: "bench", item: { item: "sandbrick", n: 4 } },
@@ -699,6 +743,12 @@ class Sfx {
     else if (name === "hit") this.tone("square", 220, 70, 0.09, 0.05);
     else if (name === "mine") this.tone("square", 150, 90, 0.05, 0.025);
     else if (name === "break") this.tone("triangle", 300, 110, 0.08, 0.05);
+    else if (name === "dig_soft") this.tone("sine", 180, 90, 0.08, 0.05);
+    else if (name === "dig_stone") { this.tone("square", 260, 120, 0.06, 0.04); this.tone("triangle", 520, 300, 0.04, 0.02); }
+    else if (name === "dig_wood") this.tone("triangle", 340, 200, 0.07, 0.05);
+    else if (name === "dig_glass") { this.tone("sine", 1400, 2200, 0.12, 0.035); this.tone("sine", 2100, 1600, 0.1, 0.02); }
+    else if (name === "dig_metal") this.tone("square", 900, 700, 0.1, 0.03);
+    else if (name === "dig_bone") this.tone("triangle", 420, 160, 0.06, 0.05);
     else if (name === "pick") this.tone("sine", 700, 1200, 0.08, 0.04);
     else if (name === "hurt") this.tone("sawtooth", 200, 60, 0.2, 0.06);
     else if (name === "wave") this.tone("sawtooth", 300, 900, 0.25, 0.045);
@@ -920,6 +970,7 @@ export class Game {
     this.seed = seed;
     this.generate();
     this.gen = save ? save.gen ?? 1 : GEN;
+    if (!save) this.biomeFront = { living: [0, 0] }; // a new world: all the land past the map has the new biomes
     this.reshape("living");
     this.legacy = !!save && save.v === 1;
     this.sites.living = this.plan("living");
@@ -942,7 +993,34 @@ export class Game {
     this.inscribe();
     this.npcs = this.people();
   }
-  biome(tx: number) { return tx >= 0 && tx < WW ? biomeOf(this.realm, tx) : outerBiome(this.seed, this.realm, tx, WW); }
+  biome(tx: number) { if (tx >= 0 && tx < WW) return biomeOf(this.realm, tx); const lb = this.lbiome(tx); return lb ? OLD_KIND[lb] : outerBiome(this.seed, this.realm, tx, WW); }
+  // ---------- the Living World's biomes (biomes.ts, livingchunk.ts) ----------
+  /** Chunks of each realm made the old way ([west, east]); past them the land has the new biomes. New worlds: none. */
+  biomeFront: Partial<Record<Realm, [number, number]>> = {};
+  newBiomes(realm: Realm, ci: number) { const f = this.biomeFront[realm]; return realm === "living" && !!f && (ci < f[0] || ci > f[1]); }
+  /** How fully the new land applies at x: it eases in over 48 blocks from land made the old way, so there is no cliff. */
+  biomeFade(x: number) {
+    const f = this.biomeFront.living;
+    if (!f || (f[0] === 0 && f[1] === 0)) return 1;
+    const d = x < 0 ? chunkStart(f[0], WW) - x : x - chunkStart(f[1] + 1, WW) + 1;
+    const k = Math.max(0, Math.min(1, d / 48));
+    return k * k * (3 - 2 * k);
+  }
+  /** The new biome at column x, or null (the original map, other realms, land made the old way). */
+  lbiome(x: number): LBiome | null {
+    if (this.realm !== "living" || (x >= 0 && x < WW) || !this.newBiomes("living", chunkIndex(x, WW)) || this.biomeFade(x) < 0.35) return null;
+    return biomeAt(this.seed, x);
+  }
+  /** An older world: every chunk explored or changed so far keeps the old land, with a chunk to spare each side. */
+  private frontOf(s: SaveData): [number, number] {
+    let w = -1, e = 1;
+    const note = (x: number) => { if (x < 0) w = Math.min(w, chunkIndex(x, WW)); else if (x >= WW) e = Math.max(e, chunkIndex(x, WW)); };
+    const ex = s.explored?.living ?? [];
+    for (let i = 0; i + 1 < ex.length; i += 2) { const cx = ex[i] ?? 0; note(cx * MAP_CW); note(cx * MAP_CW + MAP_CW - 1); }
+    for (const k of Object.keys(s.chunks?.living ?? {})) { const ci = Number(k); if (Number.isFinite(ci)) { if (ci < 0) w = Math.min(w, ci); else e = Math.max(e, ci); } }
+    note(s.x / TS);
+    return [w - 1, e + 1];
+  }
 
   destroy() { void this.sfx.ac?.close().catch(() => undefined); }
   say(s: string) { this.log.unshift(s); if (this.log.length > 5) this.log.pop(); }
@@ -978,7 +1056,7 @@ export class Game {
     let c = this.chunks.get(key);
     if (!c) {
       const edge = (side: -1 | 1) => { const m = realm === this.realm ? this.top : this.maps[realm]?.top; return (m?.[side < 0 ? 0 : WW - 1] ?? 66); };
-      c = makeChunk(this.seed, realm, ci, WW, WH, edge);
+      c = this.newBiomes(realm, ci) ? makeLivingChunk(this.seed, ci, WW, WH, edge, { fade: (x) => this.biomeFade(x) }) : makeChunk(this.seed, realm, ci, WW, WH, edge);
       const d = this.chunkDiffs[realm]?.[ci];
       if (d) { for (let i = 0; i + 1 < d.length; i += 2) c.tiles[d[i] ?? 0] = d[i + 1] ?? 0; for (let lx = 0; lx < CW; lx++) this.chunkTop(c, lx); }
       for (const [k, w] of Object.entries(this.pwalls[realm] ?? {})) { const [wx = 0, wy = 0] = k.split(",").map(Number); if (wx >= c.x0 && wx < c.x0 + CW && wy >= 0 && wy < WH) c.walls[wy * CW + (wx - c.x0)] = w; } // walls players built here
@@ -1753,7 +1831,7 @@ export class Game {
   }
   /** Things worth keeping at hand go to an empty hotbar cell first; materials go to the pack. */
   private handy(item: Item) {
-    return PLACE[item] !== undefined || !!TOOLS[item] || !!WEAPONS[item] || ["beacon", "respec", "bait", "horn", "elixir", "candy", "bomb", "gkey", "butterfly", "ginto", "ember", "inscription"].includes(item);
+    return PLACE[item] !== undefined || !!TOOLS[item] || !!WEAPONS[item] || ["beacon", "respec", "bait", "horn", "elixir", "candy", "bomb", "gkey", "butterfly", "ginto", "ember", "inscription", "mushroom"].includes(item);
   }
   /** Put items in the pack (an empty cell from `at` first, if given). What does not fit falls at the player's feet. */
   private store(item: Item, n: number, at?: number) {
@@ -1911,7 +1989,12 @@ export class Game {
       }
       if (!jump && p.vy < -200) p.vy = -200;
       if (jump && this.winged() && p.vy > 70) p.vy = 70; // wings: hold jump to glide
-      p.vy = Math.min(p.vy + 1500 * dt, 900);
+      const wet = this.get(Math.floor((p.x + 6) / TS), Math.floor((p.y + 18) / TS)) === WATER;
+      if (wet) { // swimming: slow sinking, hold jump to rise, a splash on the way in
+        if (!this.inWater && p.vy > 200) { this.burst(p.x + 6, p.y + 18, 14, "#bfe6ff", 160, 0.5, 2, 500); this.sfx.play("dig_soft"); }
+        p.vy = Math.min(p.vy + 420 * dt, 130); if (jump) p.vy = Math.max(-230, p.vy - 1100 * dt); p.vx *= 1 - Math.min(1, dt * 3); p.jumps = Math.max(p.jumps, 1);
+      } else p.vy = Math.min(p.vy + 1500 * dt, 900);
+      this.inWater = wet;
     } else {
       this.ghosts.push({ x: p.x, y: p.y, face: p.face, life: 0.3, ...(this.dashColor ? { color: this.dashColor } : {}) });
     }
@@ -2001,6 +2084,8 @@ export class Game {
         }
       } else if (slot === "respec") {
         if (click && this.inv.respec > 0) this.useRespec();
+      } else if (slot === "mushroom" && click && this.inv.mushroom > 0 && (this.cds["eat"] ?? 0) <= 0 && p.hp < this.hpMax) {
+        this.inv.mushroom--; this.cds["eat"] = 0.5; p.hp = Math.min(this.hpMax, p.hp + 8); this.text(p.x + 6, p.y - 6, "+8", "#ff7aa5"); this.sfx.play("heal");
       } else if (slot === "ember" || slot === "inscription") {
         if (click && this.inv[slot] > 0 && (this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 0.6; if (slot === "ember") this.useEmber(); else this.readInscription(); }
       } else if (slot === "butterfly") {
@@ -2019,9 +2104,12 @@ export class Game {
         else if (slot === "hammer") { if (reach) this.hammerWork(tx, ty, click, dt); }
         else if (reach && tool) {
           const t = this.get(tx, ty);
+          const need = BLOCK[t]?.tier ?? 0;
           if (t === SEKKI && tool.tier < 3) {
             if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 4; this.say("Sekkiseki only yields to a Reishi Pickaxe or better."); }
-          } else if (t !== AIR && t !== TABLET && ty >= 0 && ty < WH - 2) {
+          } else if (need && tool.tier < need && !tool.all) {
+            if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 4; this.say(`${BLOCK[t]!.name} needs ${need >= 3 ? "a Reishi" : need >= 2 ? "an Iron" : "a Stone"} Pickaxe or better.`); }
+          } else if (t !== AIR && t !== TABLET && t !== WATER && ty >= 0 && ty < WH - 2) {
             if (this.mine.x !== tx || this.mine.y !== ty) this.mine = { x: tx, y: ty, p: 0 };
             const power = tool.all || tool.kind === (TOOL_CLASS[t] ?? "pick") ? tool.power : 0.5;
             this.mine.p += dt * power * (this.bankai ? 2 : 1) * (this.unlocked.has("pick2") ? 2 : 1) / (HARD[t] ?? 0.5);
@@ -2035,7 +2123,7 @@ export class Game {
         } else if (reach && slot !== "pick" && slot !== "sword") {
           const item = slot, tile = PLACE[item], cur = this.get(tx, ty);
           const door = tile !== undefined && DOORS.has(tile), above = this.get(tx, ty - 1);
-          if (tile !== undefined && this.inv[item] > 0 && (cur === AIR || FOLIAGE.has(cur)) && (!door || above === AIR || FOLIAGE.has(above))) {
+          if (tile !== undefined && this.inv[item] > 0 && (cur === AIR || REPLACE.has(cur)) && (!door || above === AIR || REPLACE.has(above))) {
             const near = this.supportAt(tx, ty);
             const over = (b: Body) => tx * TS < b.x + b.w && tx * TS + TS > b.x && ty * TS < b.y + b.h && ty * TS + TS > b.y;
             if (near && !(SOLID.has(tile) && ((!door && over(p)) || this.enemies.some(over))) && this.net) {
@@ -2217,9 +2305,12 @@ export class Game {
     }
     this.set(tx, ty, AIR);
     this.mine = { x: -1, y: -1, p: 0 };
-    this.sfx.play("break");
-    const px = tx * TS + 8, py = ty * TS + 8;
-    this.burst(px, py, 6, TILE_COLOR[t] ?? "#ccc", 110, 0.4, 2, 400);
+    const px = tx * TS + 8, py = ty * TS + 8, snd = BLOCK[t]?.sound;
+    this.sfx.play(snd ? `dig_${snd}` : "break");
+    if (snd === "glass") { this.burst(px, py, 10, TILE_COLOR[t] ?? "#ccc", 160, 0.5, 2, 300); this.burst(px, py, 4, "#ffffff", 120, 0.4, 1, 0); }
+    else if (snd === "soft") this.burst(px, py, 8, TILE_COLOR[t] ?? "#ccc", 70, 0.5, 2, 120);
+    else if (snd === "wood") this.burst(px, py, 7, TILE_COLOR[t] ?? "#ccc", 120, 0.45, 2, 500);
+    else this.burst(px, py, 6, TILE_COLOR[t] ?? "#ccc", 110, 0.4, 2, 400);
     if (t === HEART) { this.gainHeart(px, py); return; }
     if (t === CHEST) {
       const loot: [Item, number][] = [["shard", 4 + Math.floor(this.r() * 6)], ["torch", 5]];
@@ -4617,7 +4708,7 @@ export class Game {
     if (tile === undefined || y < 1 || y >= WH - 2 || (!this.endless && (x < 0 || x >= WW))) return { ok: false, why: "That cannot be placed." };
     if (Math.hypot(x * TS + 8 - (who.x + 6), y * TS + 8 - (who.y + 14)) > TS * 10) return { ok: false, why: "Too far away." };
     const cur = this.get(x, y), door = DOORS.has(tile), above = this.get(x, y - 1);
-    if (!(cur === AIR || FOLIAGE.has(cur)) || (door && !(above === AIR || FOLIAGE.has(above)))) return { ok: false, why: "Something is already there." };
+    if (!(cur === AIR || REPLACE.has(cur)) || (door && !(above === AIR || REPLACE.has(above)))) return { ok: false, why: "Something is already there." };
     const near = this.supportAt(x, y);
     if (!near) return { ok: false, why: "It needs something next to it." };
     const over = (b: { x: number; y: number; w: number; h: number }) => x * TS < b.x + b.w && x * TS + TS > b.x && y * TS < b.y + b.h && y * TS + TS > b.y;
@@ -4925,7 +5016,7 @@ export class Game {
       realm: this.realm, realms, beds, at: { ...this.at, [this.realm]: [Math.round(this.p.x), Math.round(this.p.y)] },
       story: JSON.parse(JSON.stringify(this.story)) as StoryState,
       tablets: this.tablets, chests: JSON.parse(JSON.stringify(this.chests)) as Record<string, Chest>, rpg: JSON.parse(JSON.stringify(this.rpg)) as Rpg, char: this.char,
-      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(), pwalls: JSON.parse(JSON.stringify(this.pwalls)) as typeof this.pwalls, explored: this.exploredSave(),
+      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(), biomeFront: JSON.parse(JSON.stringify(this.biomeFront)) as typeof this.biomeFront, pwalls: JSON.parse(JSON.stringify(this.pwalls)) as typeof this.pwalls, explored: this.exploredSave(),
       hammer: this.hammerCell ? [this.hammerCell.id, this.hammerCell.n] : null,
       prog: JSON.parse(JSON.stringify(this.prog)) as unknown,
     };
@@ -4937,6 +5028,7 @@ export class Game {
     this.loadPlayer(s);
     applyDiff(this.tiles, s.diff);
     if (this.legacy && !s.deco) { this.endless = false; this.stamp("living", true, true); this.endless = true; } // an older world: add the new buildings around what the player built
+    this.biomeFront = s.biomeFront ? JSON.parse(JSON.stringify(s.biomeFront)) as typeof this.biomeFront : { living: this.frontOf(s) }; // decided once, then saved: explored land never changes
     this.chunks.clear(); this.hot = [null, null]; this.chunkDiffs = JSON.parse(JSON.stringify(s.chunks ?? {})) as typeof this.chunkDiffs; // the land past the edges, as the player left it
     this.pwalls = JSON.parse(JSON.stringify(s.pwalls ?? {})) as typeof this.pwalls; this.placeWalls("living");
     this.explored = {}; for (const [realm, a] of Object.entries(s.explored ?? {}) as [Realm, number[]][]) if (Array.isArray(a) && (realm === "living" || realm === "hueco" || realm === "soul")) this.addExplored(realm, a.slice(0, 200000));
@@ -5164,6 +5256,8 @@ export class Game {
     // tiles
     for (let y = y0 - 9; y <= y1 + 9; y++) for (let x = x0 - 9; x <= x1 + 9; x++) {
       const t = this.get(x, y);
+      const bl = BLOCK[t]?.light; if (bl) lights.push([x + 0.5, y + 0.5, t === STREETLAMP ? (this.isNight() ? bl[1] * 1.6 : bl[1] * 0.6) : bl[1], 0.85]);
+      else if (t === WINDOW && this.isNight()) lights.push([x + 0.5, y + 0.5, 6, 0.8]);
       if (t === TORCH) lights.push([x + 0.5, y + 0.5, 10 + Math.sin(now * 9 + x * 3.1) * 0.5 + Math.sin(now * 23 + y) * 0.25, 1, 1]); // flickers else if (t === LANTERN) lights.push([x + 0.5, y + 0.5, 14, 1]); else if (t === HEART) lights.push([x + 0.5, y + 0.5, 4, 0.7]); else if (t === SHRINE || t === FURNACE || t === SHARDBLOCK || t === CRYSTALBLOCK) lights.push([x + 0.5, y + 0.5, 5, 0.7]); else if (t === CAMPFIRE || t === PAPERLAMP) lights.push([x + 0.5, y + 0.5, 11, 1]); else if (t === GARGANTA || t === SENKAIMON) lights.push([x + 0.5, y - 0.5, 9, 0.9]); else if (t === TABLET || t === RELIC || t === MOON) lights.push([x + 0.5, y + 0.5, 3, 0.6]);
       if (x < x0 || x > x1 || y < y0 || y > y1) continue;
       const px = x * TS, py = y * TS;
@@ -5185,6 +5279,7 @@ export class Game {
       }
       if (t === AIR) { if (!w) { const b = this.get(x, y + 1); if (b === GRASS || b === SAND || b === SNOW) this.drawDecor(b, px, py, hh, now); } continue; }
       this.drawTile(t, x, y, px, py, hh, now);
+      if (BLOCK[t]?.light || (t === WINDOW && this.isNight())) glowTiles.push([px + 8, py + 8, t]);
       if (t === SHARD || t === CRYSTAL || t === HEART || t === TORCH || t === SHRINE || t === LANTERN || t === CAMPFIRE || t === PAPERLAMP || t === FURNACE || t === SHARDBLOCK || t === CRYSTALBLOCK || t === GARGANTA || t === SENKAIMON || t === TABLET || t === RELIC || t === MOON) glowTiles.push([px + 8, py + 8, t]);
     }
     // mining crack
@@ -5299,6 +5394,8 @@ export class Game {
       else if (t === MOON) this.glow(gx, gy, 15, "#cfd6ff", 0.2 + Math.sin(now * 2 + gx * 0.3) * 0.06);
       else if (t === TABLET) this.glow(gx, gy, 20, "#9fe8ff", 0.16 + Math.sin(now * 2) * 0.05);
       else if (t === RELIC) this.glow(gx, gy, 18, "#ffd98a", 0.3);
+      else if (t === WINDOW) this.glow(gx, gy, 22, "#ffd27a", 0.3);
+      else if (t !== undefined && BLOCK[t]?.light) { const [lc, lr] = BLOCK[t]!.light!; this.glow(gx, gy, lr * 5 * (t === STREETLAMP && this.isNight() ? 1.5 : 1), lc, 0.22 + Math.sin(now * 2 + gx * 0.2) * 0.04); }
       else this.glow(gx, gy, 30, "#ff3050", 0.3);
     }
     for (const d of this.drops) this.glow(d.x, d.y, 11, ITEM_COLOR[d.item], 0.35);
@@ -5451,6 +5548,23 @@ export class Game {
    *  kinds of tree; their kinds now come from the place, the leaves and the column, the same on every visit. */
   kindAt(x: number, y: number, t: number, leaf: number, base: number): TreeKind {
     if (this.realm === "hueco") return "hueco";
+    const lb = this.lbiome(x);
+    if (lb && t !== QUARTZ) { // the new biomes choose their own trees
+      const u = this.h01(x, 7), tall = base - y + 1;
+      if (leaf === PINE) return lb === "snow" || lb === "mountain" && base < 40 ? "snowpine" : "pine";
+      if (leaf === SAKURA) return "cherry";
+      switch (lb) {
+        case "corruption": return "corrupt";
+        case "coast": case "desert": return "palm";
+        case "cemetery": return u < 0.45 ? "dark" : u < 0.75 ? "willow" : "dead";
+        case "village": return u < 0.5 ? "autumn" : u < 0.8 ? "dead" : "oak";
+        case "river": return u < 0.6 ? "willow" : "oak";
+        case "plains": return this.h01(Math.floor(x / 150), 5) < 0.4 ? "autumn" : u < 0.7 ? "oak" : "birch";
+        case "forest": return this.h01(Math.floor(x / 64), 3) < 0.25 ? "dark" : u < 0.32 ? "oak" : u < 0.52 ? "birch" : u < 0.66 ? "bushy" : u < 0.78 ? "willow" : tall >= 8 ? "ancient" : "autumn";
+        case "snow": case "mountain": return "snowpine";
+        default: return u < 0.6 ? "oak" : "birch";
+      }
+    }
     if (t === QUARTZ) return "dead"; // the bleached trees of the Living World's dunes
     if (leaf === PINE) return this.biome(x) === "snow" ? "snowpine" : "pine";
     if (leaf === SAKURA) return this.realm === "soul" ? "spirit" : "cherry";
@@ -5673,6 +5787,12 @@ export class Game {
       c.fillStyle = "#e6be50"; c.fillRect(px + 7, py + 8, 2, 4); c.fillRect(px + 2, py + 8, 12, 1); return;
     }
     if (t === LOG || t === QUARTZ || FOLIAGE.has(t)) return; // trees are drawn whole, by drawTrees()
+    if (t === WATER) return this.drawWater(x, y, px, py, now);
+    if (DECO.has(t)) { // a decoration: its picture, swaying a little if it is a plant, nothing to stand on
+      const cv = this.blockCanvas(t, h % 4);
+      if (cv) { const plant = BLOCK[t]?.sound === "soft" && !BLOCK[t]?.hang, sway = plant ? Math.round(Math.sin(now * 1.6 + x * 0.7) * this.windNow()) : 0; c.drawImage(cv, px + sway, py, TS + 0.5, TS + 0.5); }
+      return;
+    }
     if (t === LOG || t === QUARTZ) {
       const q = t === QUARTZ, inset = q ? 5 : 2, w = TS - inset * 2;
       c.fillStyle = q ? "#cfd3da" : "#5a3a22"; c.fillRect(px + inset, py, w, TS + 0.5);
@@ -5708,7 +5828,14 @@ export class Game {
     else if (t === MOON) { c.fillStyle = "#9aa6e8"; c.fillRect(px + 2 + (h % 3), py + 3, 5, 4); c.fillRect(px + 9, py + 9 + ((h >> 2) % 3), 4, 3); c.fillStyle = "#e9edff"; c.fillRect(px + 3 + (h % 3), py + 3, 3, 3); c.fillRect(px + 10, py + 9 + ((h >> 2) % 3), 2, 2); c.fillStyle = "#ffffff"; c.fillRect(px + 3 + (h % 3), py + 3, 1, 1); }
     else if (t === WHITEWALL) { c.fillStyle = "#cfcdc2"; c.fillRect(px, py + 15, TS, 1); c.fillRect(px + (y % 2 ? 4 : 12), py, 1, TS); c.fillStyle = "rgba(255,255,255,0.5)"; c.fillRect(px, py, TS, 1); }
     const up = this.solid(x, y - 1);
-    if (!up) {
+    if (!up && TURFS.has(t)) { // a grass of the new kinds: its own turf and blades
+      const turf = this.turfCanvas(t, h % 4), b = BLOCK[t]!, tc = b.turf ?? [];
+      if (turf) c.drawImage(turf, px, py, TS + 0.5, 6);
+      for (let i = 0; i < 5; i++) {
+        const bx = px + 1 + ((h >> (i * 4)) % 14), tall = 2 + ((h >> (i * 3 + 1)) % (t === MOSS_GRASS_T ? 2 : 5)), sway = Math.round(Math.sin(now * 1.8 + x * 0.7 + i * 1.3) * this.windNow());
+        c.fillStyle = tc[i % 3] ?? "#58b947"; c.fillRect(bx, py - tall + 1, 1, tall - 1); c.fillStyle = tc[3] ?? "#a6e57e"; c.fillRect(bx + sway, py - tall, 1, 1);
+      }
+    } else if (!up) {
       if (t === GRASS) {
         // turf: a lit top, a mid green, and a ragged edge where the roots run down into the dirt
         const turf = this.grassTex(h);
@@ -6092,7 +6219,45 @@ export class Game {
     this.grassTexs.set(v, cv);
     return cv;
   }
+  /** A block of the expanded set as an image (cached by tile and variant). */
+  blockCanvas(t: number, v: number): HTMLCanvasElement | null {
+    const b = BLOCK[t];
+    if (!b || typeof document === "undefined") return null;
+    const key = -(t * 16 + v), hit = this.texCache.get(key);
+    if (hit) return hit;
+    const cv = this.gridCanvas(blockPixels(b, v));
+    if (cv) this.texCache.set(key, cv);
+    return cv;
+  }
+  turfCanvas(t: number, v: number): HTMLCanvasElement | null {
+    const b = BLOCK[t];
+    if (!b || typeof document === "undefined") return null;
+    const key = -(t * 16 + v) - 100000, hit = this.texCache.get(key);
+    if (hit) return hit;
+    const cv = this.gridCanvas(turfPixels(b, v));
+    if (cv) this.texCache.set(key, cv);
+    return cv;
+  }
+  private gridCanvas(gr: Grid): HTMLCanvasElement | null {
+    const cv = document.createElement("canvas"); cv.width = gr[0]?.length ?? 16; cv.height = gr.length;
+    const g = cv.getContext("2d");
+    if (!g) return null;
+    gr.forEach((row, y) => row.forEach((col, x) => { if (col) { g.fillStyle = col; g.fillRect(x, y, 1, 1); } }));
+    return cv;
+  }
+  /** The player was in water last frame (for the splash). */ inWater = false;
+  /** How hard the wind blows now, in pixels of sway (the weather can raise it). */
+  windNow() { return 0.8; }
+  /** Water: translucent, its surface rippling, a little lighter at the top. */
+  private drawWater(x: number, y: number, px: number, py: number, now: number) {
+    const c = this.ctx, surf = this.get(x, y - 1) !== WATER;
+    c.fillStyle = "rgba(42,106,168,0.62)"; c.fillRect(px, py, TS + 0.5, TS + 0.5);
+    c.fillStyle = "rgba(90,160,220,0.35)";
+    for (let i = 0; i < 3; i++) { const yy = (Math.floor(now * 6 + x * 3 + i * 5 + y * 7) % 16); c.fillRect(px + ((x * 5 + i * 6) % 12), py + yy, 4, 1); }
+    if (surf) { const w = Math.round(Math.sin(now * 2.5 + x * 0.9) * 1); c.fillStyle = "rgba(200,235,255,0.8)"; c.fillRect(px, py + 1 + w, TS + 0.5, 1); c.fillStyle = "rgba(160,210,250,0.5)"; c.fillRect(px, py + 2 + w, TS + 0.5, 2); }
+  }
   tileTex(t: number, h: number): HTMLCanvasElement | null {
+    if (BLOCK[t]) return this.blockCanvas(t, h % 8);
     const kind = NATURAL[t];
     if (!kind || typeof document === "undefined") return null;
     const v = h % 8, key = t * 16 + v, hit = this.texCache.get(key);
@@ -6365,7 +6530,8 @@ export class Game {
     for (const n of this.npcs) where[n.id] = [Math.floor(n.x / TS) - px, Math.floor(n.y / TS) - py];
     for (const s of this.sites[this.realm] ?? []) { const d: [number, number] = [s.x + (s.w >> 1) - px, s.y - py], o = where[s.tag]; if (!o || Math.abs(d[0]) + Math.abs(d[1]) < Math.abs(o[0]) + Math.abs(o[1])) where[s.tag] = d; }
     const safe = !!this.safe && px > this.safe[0] && px < this.safe[1];
-    const place = this.pocket ? this.pocket.label : this.realm === "hueco" ? (depth > 12 ? "Menos Forest" : "Hueco Mundo") : depth > 90 ? "The Depths" : depth > 12 ? "Underground"
+    const lbHere = this.lbiome(ptx);
+    const place = this.pocket ? this.pocket.label : lbHere && depth <= 12 ? LBIOME_NAME[lbHere] : this.realm === "hueco" ? (depth > 12 ? "Menos Forest" : "Hueco Mundo") : depth > 90 ? "The Depths" : depth > 12 ? "Underground"
       : this.realm === "soul" ? (safe ? "Seireitei" : "Rukongai") : depth < -14 ? "Above the clouds" : b === "desert" ? "Pale Dunes" : b === "snow" ? "Frozen Peaks" : "Karakura Woods";
     return {
       hp: this.p.hp, maxHp: this.hpMax, rei: this.p.rei, maxRei: this.maxRei(), inv: { ...this.inv }, sel: this.sel, hotbar: [...this.hotbar],

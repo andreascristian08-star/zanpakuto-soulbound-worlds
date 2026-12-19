@@ -1,6 +1,7 @@
 // Pixel art for every item, on a 16x16 grid. The HUD (SVG), dropped items, the held item and
 // placed furniture/blocks all draw from these rects, so an item looks the same everywhere.
 import type { Slot } from "./engine";
+import { BLOCKS, blockPixels, type BlockItem } from "./blocks";
 
 export type Rect = [number, number, number, number, string];
 export type IconId = Slot | "scroll" | "robe";
@@ -144,7 +145,17 @@ const ALTAR = [
   "......oPPo......", ".....oPWWPo.....", "......oPPo......", "...oooooooooo...", "..oLLLLLLLLLLo..", "..oCCCCPCCCCCo..", "...oCCCPCCCCo...", "...oCCPCPCCCo...",
   "...oCCCCCCCCo...", "..oLLLLLLLLLLo..", "..oCCCCCCCCCCo..", "..oDDDDDDDDDDo..", "..oooooooooooo..",
 ];
+/** A block of the expanded set: its icon is its own world picture, row by row (runs of one colour as one rect). */
+function gridRects(key: string): Rect[] {
+  const b = BLOCKS.find((q) => q.key === key);
+  if (!b) return [];
+  const out: Rect[] = [];
+  blockPixels(b, 0).forEach((row, y) => { let x = 0; while (x < 16) { const c = row[x] ?? ""; let w = 1; while (x + w < 16 && row[x + w] === c) w++; if (c) out.push([x, y, w, 1, c]); x += w; } });
+  return out;
+}
+const BLOCK_ICONS = Object.fromEntries(BLOCKS.filter((b) => b.drop === undefined).map((b) => [b.key, () => gridRects(b.key)])) as Record<BlockItem, () => Rect[]>;
 const BUILD: Record<IconId, () => Rect[]> = {
+  ...BLOCK_ICONS,
   frag_menos: () => art(FRAG_MASK, { W: "#ffffff", L: "#e8e8e8", D: "#c00010" }, 3),
   frag_kyoru: () => art(FRAG_BLADE, { L: "#ffffff", C: "#bfe9ff", D: "#5a8aa8" }, 2),
   frag_fischer: () => art(FRAG_SCALE, { W: "#ffffff", L: "#ffb3c8", C: "#ff5d8f", D: "#a8264f" }, 3),

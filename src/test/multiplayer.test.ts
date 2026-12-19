@@ -10,6 +10,7 @@ import { BOSS_REWARD_RANGE, MpSession, type SessionEvent } from "../game/net/ses
 import { charOf, mergeSave, worldOf, asCharSave, asWorldDoc, type WorldDoc } from "../game/net/saves";
 import { DROP_MS, HOST_AWAY_MS, INTERP_DELAY_MS, PROTOCOL } from "../game/net/protocol";
 import { ZANPAKUTO } from "../game/zanpakuto";
+import { MARBLE } from "../game/blocks";
 import type { Look } from "../game/look";
 
 const fakeCanvas = () => ({ getContext: () => ({}), width: 0, height: 0, style: {} }) as unknown as HTMLCanvasElement;
@@ -1100,5 +1101,26 @@ describe("boss challenges in a shared world", () => {
     expect(w.host.g.prog.challenges["menos"]!.wins).toBe(1);
     expect(bea.g.prog.challenges["menos"]!.wins).toBe(1);
     expect(bea.g.inv.frag_menos).toBe(0); // a rematch never hands out the story's fragment
+  });
+});
+
+describe("new blocks and biomes in a shared world", () => {
+  it("host and guest see the same biome land; the world save carries the biome frontier", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    for (const x of [WW + 900, -1400]) expect(Array.from(bea.g.chunkAt(x).tiles)).toEqual(Array.from(w.host.g.chunkAt(x).tiles));
+    expect(worldOf(w.host.g, w.host.s.seqOfTiles).save.biomeFront).toEqual(w.host.g.biomeFront);
+  });
+  it("a guest places a new kind of block; the host and others see it", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea"), cal = w.guest(2, "Cal");
+    w.run(800);
+    const x = Math.floor(bea.g.p.x / 16) + 2, y = (bea.g.topAt(x) ?? 60) - 1;
+    bea.g.give("marble", 1);
+    bea.g.net!.place(x, y, "marble");
+    w.run(600);
+    expect(w.host.g.get(x, y)).toBe(MARBLE);
+    expect(bea.g.get(x, y)).toBe(MARBLE); expect(cal.g.get(x, y)).toBe(MARBLE);
   });
 });

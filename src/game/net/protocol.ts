@@ -52,7 +52,7 @@ export const ShotSchema = z.object({
 });
 const big2 = z.number().finite().min(-1e8).max(1e8);
 const fxColor = z.string().max(32);
-const TREE_KINDS = ["oak", "birch", "bushy", "pine", "snowpine", "dead", "ancient", "dark", "cherry", "spirit", "hueco"] as const;
+const TREE_KINDS = ["oak", "birch", "bushy", "pine", "snowpine", "dead", "ancient", "dark", "cherry", "spirit", "hueco", "willow", "autumn", "palm", "corrupt"] as const;
 /** A visible effect a player made (a shot, a burst, an explosion, a tree falling or shaking, an action pose). Look only. */
 export const FxSchema = z.discriminatedUnion("k", [
   z.object({ k: z.literal("s"), x: big2, y: big2, vx: num(-1e4, 1e4), vy: num(-1e4, 1e4), r: num(0, 400), c: fxColor, sh: z.enum(["wave", "orb", "beam", "slash", "arrow"]), l: num(0, 30), pi: z.boolean(), ex: num(0, 600), b: z.boolean(), tall: num(0, 400).optional(), g: num(-5000, 5000).optional() }),
