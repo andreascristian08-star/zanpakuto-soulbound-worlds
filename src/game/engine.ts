@@ -11,6 +11,8 @@ import { BOSS_FRAMES, bossFrame, type BossAnim, type BossLook } from "./bosses";
 import { LinePicker, speak, type VoiceStyle } from "./voice";
 import { MOVE_XP, AIR_HITS, ARMOUR_OPEN, ARMOUR_OPEN_MULT, ARMOUR_SOAK, BOSS_POSTURE_GROWTH, BREAK_GUARD, BREAK_MULT, BREAK_TIME, COMBO_LEN, COUNTER_MULT, COUNTER_TIME, GUARD, MOVE_COLOR, MOVE_NAME, MOVE_OF, MOVE_PERKS, PARRY_WINDOW, POSTURE_PER_DMG, POSTURE_REGEN_WAIT, armourFor, moveLevel, moveStats, postureMax, ELITES, ELITE_CHANCE, ELITE_COLOR, ELITE_DMG, ELITE_HP, ELITE_NAME, type EliteId, type HitSrc, type MoveStyle } from "./combat";
 import { ABIL_NAME, ABIL_PERKS, ABIL_XP, COMBOS, DEFAULT_SLOTS, MASTERED, MAX_LOADOUTS, SLOTTABLE, SLOT_KEYS, SLOT_LEVEL, SLOT_SHORT, abilCd, abilDmg, abilLevel, type MasteredId, type SlotAbility } from "./abilities";
+import { CHAL_NAME, CHAL_DESC, CHALLENGES, TRAILS, chalAtk, chalHp, chalRewards, chalTitles, difficulty, has as chalHas, REMATCH, maskOf, modsOf, type ChalId } from "./challenges";
+import { COLLECTIONS, INSCRIPTION_CAT } from "./knowledge";
 import { BREACH, INSCRIPTIONS, MODS, ROOM_NAME, breachesIn, chestLoot, layoutBreach, type Breach, type BreachInfo, type ModId, type Room } from "./dungeons";
 import { newProg, progFrom, type Prog } from "./progress";
 import { HAZARD_NAME, STEP, TRIALS, hashOf, linesFor, personaOf, spiritLook, spiritTitle, themeFor, voiceOf, type Moment, type Theme, type TrialDef } from "./trials";
@@ -392,6 +394,8 @@ export interface Recipe {
   hybrid?: boolean;
   /** The category it is filed under for each race (default: `cat`). */
   cats?: Partial<Record<Race, RecipeCat>>;
+  /** Ancient knowledge needed (a recipe unlocked by a completed collection, knowledge.ts). */
+  know?: string;
 }
 
 /** Everything this character can ever make: race-only recipes for other races are left out. */
@@ -528,6 +532,8 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "chest5", cat: "furniture", name: "Legendary Chest", desc: "60 slots. Gold, moonstone and a sliver of the Hogyoku", cost: { chest4: 1, hogyoku: 1, moon: 12, crystal: 20 }, station: "shrine", needs: { realm: "hueco" }, item: { item: "chest5", n: 1 } },
     { id: "beacon", cat: "realms", name: "Arrancar Beacon", desc: "Light it at the scorched crater to call out Kyoru", cost: { mask: 10, shard: 15, core: 1 }, station: "shrine", needs: { boss: "menos" }, item: { item: "beacon", n: 1 } },
     { id: "respec", cat: "gear", name: "Kikanshinki", desc: "Use it to take back every spent attribute point", cost: { crystal: 20, core: 2 }, station: "shrine", item: { item: "respec", n: 1 } },
+    { id: "ember_forge", cat: "gear", name: "Mastery Ember", desc: "Ancient knowledge (Blades and Arts): breach shards burned into mastery", cost: { breachshard: 8, crystal: 2 }, station: "shrine", item: { item: "ember", n: 1 }, know: "ember" },
+    { id: "respec_shards", cat: "gear", name: "Kikanshinki (from shards)", desc: "Ancient knowledge (The Archers' Account): the old way to unmake a choice", cost: { breachshard: 12, core: 1 }, station: "shrine", item: { item: "respec", n: 1 }, know: "respec" },
     { id: "lurecharm", cat: "gear", name: "Angler's Charm", desc: "Passive: +8% critical chance. Made from Grand Fischer's lure", cost: { lure: 1, crystal: 10 }, station: "shrine", ability: "lurecharm" },
   ];
   // a recipe several races share is shown once, in the way of the race the character chose (or their other one)
@@ -607,7 +613,7 @@ export interface NetHooks {
   chestPut(key: string, item: Item, n: number, cell?: number): void;
   chestTake(key: string, item: Item, n: number, cell?: number): void;
   chestName(key: string, name: string): void;
-  summon(boss: BossId, item: Item | null, at: { x: number; y: number } | null): void;
+  summon(boss: BossId, item: Item | null, at: { x: number; y: number } | null, ch?: number): void;
 }
 /** What the host answers about a change a guest asked for. */
 export interface HostResult { ok: boolean; why?: string; drops?: [Item, number][]; heart?: boolean; chest?: Chest }
@@ -644,7 +650,8 @@ interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; 
   trial?: boolean;
   /** An elite variant, and its own clock (shots, auras). */ el?: EliteId; elT?: number;
   /** In a Spiritual Breach: the room it guards (its fall opens the way on). */ room?: number;
-  /** A Quincy's mark on it (seconds left). */ mark?: number }
+  /** A Quincy's mark on it (seconds left). */ mark?: number;
+  /** A boss rematch: the challenge modifiers (bit mask, challenges.ts), its clock. */ ch?: number; chT?: number }
 interface Proj { ab?: string; charged?: boolean; ghost?: boolean; struck?: Set<string>; x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; s: number; g: number }
 interface Drop { x: number; y: number; vy: number; item: Item; n: number; wait?: number }
@@ -708,13 +715,15 @@ class Sfx {
   }
 }
 
+export interface KnowSnap { collections: { id: string; name: string; cats: string[]; have: number; need: number; done: boolean; unlock: string }[]; cats: Record<string, number>; inscriptions: string[]; research: string[]; recipes: string[]; titles: string[] }
+export interface ChallengeSnap { party: number; bosses: { id: BossId; name: string; beaten: boolean; wins: number; best: number; why: string | null; trail: string }[]; mods: { id: ChalId; name: string; desc: string }[]; trails: { id: string; name: string; color: string }[]; trail: string; canStart: boolean }
 export interface SlotSnap { key: string; id: string; name: string; real: string; open: boolean; level: number }
 export interface LoadoutSnap { name: string; active: number; names: string[]; slots: SlotSnap[]; choices: { id: string; name: string; has: boolean }[] }
 export interface AbilSnap { id: string; name: string; lvl: number; xp: number; next: number; perk: string; nextPerk: string; has: boolean }
 export interface BreachSnap { name: string; room: number; rooms: number; here: string; mods: string[]; foes: number; puzzle: number; done: boolean; secret: boolean }
 export interface Snapshot {
   /** The ability loadout in use and the saved ones; mastery of each ability; a race combination under way. */
-  loadout: LoadoutSnap; abil: AbilSnap[]; combo: { name: string; step: number; next: string; t: number } | null; combos: { name: string; steps: string[]; done: number }[];
+  loadout: LoadoutSnap; abil: AbilSnap[]; knowledge: KnowSnap; challenge: ChallengeSnap; combo: { name: string; step: number; next: string; t: number } | null; combos: { name: string; steps: string[]; done: number }[];
   /** Spiritual sensing: on now, cooldown left, its cost. */ sense: { on: boolean; cd: number; cost: number };
   /** Inside a Spiritual Breach: where, and what is left. */ breach: BreachSnap | null;
   hp: number; maxHp: number; rei: number; maxRei: number;
@@ -723,7 +732,7 @@ export interface Snapshot {
   time: string; night: boolean; nearShrine: boolean; near: Record<Station, boolean>; depth: number; log: string[];
   day: number; place: string; invasion: boolean; muted: boolean;
   /** The boss in this realm, for the health bar: its recent hits (newest last, by id) drive the damage numbers. */
-  boss: { id: number; hp: number; max: number; name: string; title: string; ph: number; hits: { id: number; dmg: number; crit: boolean }[] } | null;
+  boss: { id: number; hp: number; max: number; name: string; title: string; ph: number; hits: { id: number; dmg: number; crit: boolean }[]; mods: string[] } | null;
   hotbar: (Slot | null)[]; pickups: { item: Item; n: number }[];
   realm: Realm; story: StoryState; dialog: Dialog | null; prompt: string; note: { title: string; sub: string } | null;
   /** Tiles from the player to each person here and to the nearest place of each kind: [east, down]. */
@@ -1397,6 +1406,7 @@ export class Game {
   /** Guest in the host's realm: a hit is sent to the host, which owns the monster's life. */
   onHit: ((e: Enemy, dmg: number, kx: number, elemental: boolean, crit: boolean, extra?: { po?: number; heavy?: boolean; parry?: boolean }) => void) | null = null;
   hurtEnemy(e: Enemy, dmg: number, kx: number, elemental: boolean, crit = false, extra: { po?: number; heavy?: boolean } = {}) {
+    if (e.boss && this.prog.know.research.includes(e.boss)) dmg *= 1.15; // ancient knowledge: you know where it is weak
     if ((e.kind === "fischer" || e.kind === "kyoru") && (e.state === 9 || this.cine)) return; // no damage until an entrance or transformation is over
     if (this.onHit && !this.pocket) this.onHit(e, dmg, kx, elemental, crit, extra); // the host works out armour and posture
     else { dmg = this.foeHit(e, dmg, extra); this.recordBossDmg(e, "", dmg, crit); e.hp -= dmg; }
@@ -1526,7 +1536,7 @@ export class Game {
     if (dx) p.face = Math.sign(dx);
     const x0 = p.x, y0 = p.y;
     // a hybrid's trail carries both bloods
-    const races = this.char.races, col = races.length > 1 ? MOVE_COLOR[MOVE_OF[races[(this.moveChain.n + (chain ? 1 : 0)) % races.length] ?? "reaper"]] : MOVE_COLOR[style];
+    const races = this.char.races, col = this.trailColor() ?? (races.length > 1 ? MOVE_COLOR[MOVE_OF[races[(this.moveChain.n + (chain ? 1 : 0)) % races.length] ?? "reaper"]] : MOVE_COLOR[style]);
     if (style === "shunpo") { // a flash step: there, then here, with nothing in between but afterimages
       let tx = p.x, ty = p.y;
       for (let d = 4; d <= st.dist; d += 4) { const nx = x0 + dx * d, ny = y0 + dy * d; if (this.hits({ ...p, x: nx, y: ny })) break; tx = nx; ty = ny; }
@@ -1670,6 +1680,7 @@ export class Game {
   craft(rc: Recipe, times = 1) {
     if (!this.recs.some((q) => q.id === rc.id)) return this.say("Your kind cannot make that."); // race recipes are checked here, not just hidden
     if (rc.needs && !holds(this.story, rc.needs)) return this.say(`Not yet. First: ${condText(rc.needs)}.`);
+    if (rc.know && !this.prog.know.recipes.includes(rc.know)) return this.say("This needs ancient knowledge you have not pieced together yet (see the Journal).");
     if (rc.station && !this.nearStation(rc.station)) return this.say(`Stand near a ${STATION_NAME[rc.station]}.`);
     const isTool = !!rc.item && (!!TOOLS[rc.item.item] || !!WEAPONS[rc.item.item]);
     if (rc.item && isTool && this.inv[rc.item.item] > 0) return this.say("You already have one of those.");
@@ -2268,6 +2279,7 @@ export class Game {
       if (e.el === "swift") e.cd -= dt * 0.6; // and it strikes sooner
       const dx = p.x + p.w / 2 - (e.x + e.w / 2), dy = p.y + p.h / 2 - (e.y + e.h / 2), l = Math.hypot(dx, dy) || 1;
       if (e.el) this.eliteTick(e, dx, dy, l, dt);
+      if (e.ch && e.state !== 9) this.challengeTick(e, dt);
       if (e.el === "hunter" || e.room !== undefined) { e.aggro = true; e.lost = Math.max(e.lost, 5); } // it always knows where you are
       if (e.bind > 0) {
         e.bind -= dt; e.vx = 0;
@@ -2329,7 +2341,7 @@ export class Game {
         }
       } else if (e.kind === "grande") {
         // The Menos Grande. Its numbers come from BOSSES in story.ts.
-        const A = bossById("menos")?.atk ?? {}, rage = e.hp < e.max / 2, rest = (A["rest"] ?? 2.2) * (rage ? 0.6 : 1);
+        const A = this.atkOf(e, "menos"), rage = e.hp < e.max / 2, rest = (A["rest"] ?? 2.2) * (rage ? 0.6 : 1);
         e.st -= dt;
         const ctx0 = Math.floor((e.x + e.w / 2) / TS);
         let gy = WH;
@@ -2432,7 +2444,7 @@ export class Game {
   onDeath: ((e: Enemy) => void) | null = null;
   /** What this player gets when an enemy falls: its drops, experience, quest progress and, for a boss, the story moving on. */
   /** `share` (0..1): this player's part of a boss's experience, by damage dealt, in a shared fight. */
-  reward(e: Pick<Enemy, "kind" | "max" | "x" | "y" | "w" | "h" | "boss"> & { el?: EliteId | undefined }, share?: number) {
+  reward(e: Pick<Enemy, "kind" | "max" | "x" | "y" | "w" | "h" | "boss"> & { el?: EliteId | undefined; ch?: number | undefined }, share?: number) {
     const ex = e.x + e.w / 2, ey = e.y + e.h / 2;
     this.burst(ex, ey, isBoss(e) ? 120 : 26, "#ffffff", 320, 0.8, 4, 0); this.burst(ex, ey, 14, "#16161a", 260, 0.7, 4);
     this.sfx.play("kill");
@@ -2440,6 +2452,7 @@ export class Game {
     this.onKill(e);
     if (this.st.lifeOnKill) this.p.hp = Math.min(this.hpMax, this.p.hp + this.st.lifeOnKill);
     const b = e.boss ? bossById(e.boss) : undefined;
+    if (b && e.ch) { this.challengeWon(b, e.ch, share ?? 1, ex, ey); return; } // a rematch pays its own way, never the story's again
     const xp = b ? Math.round(b.xp * (share ?? 1)) : Math.round(e.max / 6);
     if (e.el) { // an elite leaves more than an ordinary foe: breach shards, often an ember, an ancient one an inscription
       this.prog.elites[e.el] = (this.prog.elites[e.el] ?? 0) + 1;
@@ -3256,7 +3269,7 @@ export class Game {
       this.dialog = { kind: "talk", id: t.id }; this.sfx.play("talk"); this.chapterCheck();
     } else if (t.kind === "lore") {
       const tb = this.tablets[t.id], l = tb ? undefined : loreById(this.loreAt.get(t.id) ?? "balance");
-      if (tb && (!tb.needs || this.story.bosses.includes(tb.needs)) && !this.story.tabs.includes(t.id)) { this.story.tabs.push(t.id); this.sfx.play("discover"); this.say(`Journal: tablet ${tb.id}, "${tb.title}", recorded.`); this.addXp(15); }
+      if (tb && (!tb.needs || this.story.bosses.includes(tb.needs)) && !this.story.tabs.includes(t.id)) { this.story.tabs.push(t.id); this.sfx.play("discover"); this.say(`Journal: tablet ${tb.id}, "${tb.title}", recorded.`); this.addXp(15); this.checkKnowledge(); }
       if (l && holds(this.story, l.when)) { if (!this.story.lore.includes(l.id)) this.sfx.play("discover"); this.learn(l.id); }
       this.dialog = { kind: "lore", id: t.id };
     } else { this.dialog = { kind: "travel", id: t.id }; this.sfx.play("talk"); }
@@ -3328,6 +3341,7 @@ export class Game {
     return {
       id: e.id ?? 0, hp: Math.max(0, Math.round(e.hp)), max: Math.max(1, Math.round(e.max)), name: e.kind === "fischer" && (e.ph ?? 1) >= 2 ? "Awakened Grand Fischer" : b?.name ?? "Vasto Lorde", title: b?.title ?? "", ph: Math.floor(e.ph ?? 1),
       hits: this.bossHits.filter((h) => now - h.t < 1.5).map((h) => ({ id: h.id, dmg: h.dmg, crit: h.crit })),
+      mods: modsOf(e.ch ?? 0).map((m) => CHAL_NAME[m]),
     };
   }
   /** Paint the current boss's head and shoulders into a small canvas, for the health bar's portrait. */
@@ -3653,7 +3667,7 @@ export class Game {
     this.summoning = true;
     const x = inn.w - 16, e = this.mkEnemy("spirit", x * TS, ((this.topAt(x) ?? 200) - 2) * TS, true);
     this.summoning = false;
-    e.trial = true; e.lost = 1e9; e.face = -1; e.hp = e.max = Math.round(inn.def.spiritHp * (1 + this.rpg.level * 0.01)); e.tick = 2.5; e.st2 = 4;
+    e.trial = true; e.lost = 1e9; e.face = -1; e.hp = e.max = Math.round(inn.def.spiritHp * (1 + this.rpg.level * 0.01) * (this.prog.know.research.includes("awaken") ? 0.85 : 1)); e.tick = 2.5; e.st2 = 4;
     this.banner(spiritTitle(inn.race), inn.def.mastery ? "Break its guard to hurt it" : "Prove yourself");
     this.spiritSay("duel");
   }
@@ -3844,6 +3858,111 @@ export class Game {
     this.shake = Math.min(14, this.shake + 8); this.flash = 0.25; this.hitstop = 0.12; this.sfx.play("big");
     if (first) this.banner("Combination mastered", name);
   }
+
+  // ---------- Ancient Knowledge (knowledge.ts) ----------
+  /** Tablets and inscriptions read, by category. */
+  private knowCats(): Record<string, number> {
+    const n: Record<string, number> = {};
+    for (const k of this.story.tabs) { const tb = this.tablets[k]; if (tb) n[tb.cat] = (n[tb.cat] ?? 0) + 1; }
+    for (const id of this.prog.know.tablets) if (id.startsWith("insc:")) { const c = INSCRIPTION_CAT[Number(id.slice(5))]; if (c) n[c] = (n[c] ?? 0) + 1; }
+    return n;
+  }
+  /** Complete every collection whose tablets are all read, and unlock what each one gives. */
+  checkKnowledge() {
+    const n = this.knowCats(), kn = this.prog.know;
+    for (const col of COLLECTIONS) {
+      if (kn.collections.includes(col.id)) continue;
+      const have = col.cats.reduce((s, c) => s + (n[c] ?? 0), 0);
+      if (have < col.need) continue;
+      kn.collections.push(col.id);
+      const u = col.unlock;
+      if (u.kind === "recipe") kn.recipes.push(u.id);
+      else if (u.kind === "boss" || u.kind === "awaken") { for (const id of u.id.split(",")) if (!kn.research.includes(id)) kn.research.push(id); }
+      else if (u.kind === "structure" && !kn.places.includes(u.id)) kn.places.push(u.id);
+      this.banner(`Knowledge: ${col.name}`, u.text); this.sfx.play("quest"); this.addXp(50);
+      if (kn.collections.length >= 3 && !this.prog.titles.includes("Keeper of Old Words")) { this.prog.titles.push("Keeper of Old Words"); this.banner("Title earned", "Keeper of Old Words"); }
+    }
+    if (kn.places.includes("breaches") && !this.pocket) { // the old words point to where the wounds are
+      let n2 = 0;
+      for (const b of this.breachesNear(Math.floor(this.p.x / TS), 1000)) if (b.hidden && !this.prog.breaches.found.includes(b.id)) { this.prog.breaches.found.push(b.id); n2++; }
+      if (n2) this.say(`The old words point to ${n2} hidden breach${n2 > 1 ? "es" : ""} nearby.`);
+    }
+  }
+  knowSnap(): KnowSnap {
+    const n = this.knowCats(), kn = this.prog.know;
+    return {
+      collections: COLLECTIONS.map((c) => ({ id: c.id, name: c.name, cats: c.cats, have: Math.min(c.need, c.cats.reduce((s, q) => s + (n[q] ?? 0), 0)), need: c.need, done: kn.collections.includes(c.id), unlock: c.unlock.text })),
+      cats: n, inscriptions: kn.tablets.filter((t) => t.startsWith("insc:")).map((t) => INSCRIPTIONS[Number(t.slice(5))] ?? ""), research: [...kn.research], recipes: [...kn.recipes], titles: [...this.prog.titles],
+    };
+  }
+
+  // ---------- boss rematches (challenges.ts) ----------
+  /** A boss's attack numbers, made harder in a rematch. */
+  private atkOf(e: Enemy, id: BossId): Record<string, number> { const A = bossById(id)?.atk ?? {}; return e.ch ? chalAtk(id, A) : A; }
+  /** Why a rematch with this boss cannot start now, or null. */
+  challengeBlock(b: BossDef): string | null {
+    if (!this.story.bosses.includes(b.id)) return "Defeat it once first.";
+    if (this.pocket) return "Not from in here.";
+    return this.summonBlock(b);
+  }
+  /** Call a beaten boss again with challenge modifiers (a guest asks the host). */
+  challenge(id: BossId, mods: ChalId[]): boolean {
+    const b = bossById(id);
+    if (!b) return false;
+    const why = this.challengeBlock(b);
+    if (why) { this.say(why); return false; }
+    const mask = maskOf(mods) | REMATCH;
+    if (this.net) { this.net.summon(b.id, null, null, mask); this.say("You call it back..."); return true; }
+    this.startChallenge(b, mask, this.p);
+    return true;
+  }
+  /** The host brings the boss back, changed by the modifiers. Its first-fight numbers are left as they were. */
+  startChallenge(b: BossDef, mask: number, near: { x: number; y: number; face: number }) {
+    const e = this.spawnBoss(b, undefined, near);
+    e.ch = mask | REMATCH; e.chT = 4;
+    e.hp = e.max = Math.round(e.max * chalHp(e.ch, this.party));
+    delete e.postMax; this.initFoe(e);
+    if (chalHas(e.ch, "reinforced")) e.arm = e.armMax = 8;
+    if (chalHas(e.ch, "relentless")) { e.postMax = (e.postMax ?? 100) * 2.5; e.post = e.postMax; }
+    const mods = modsOf(e.ch);
+    this.banner(`Challenge: ${b.name}`, mods.length ? mods.map((m) => CHAL_NAME[m]).join(" · ") : "No modifiers");
+    return e;
+  }
+  /** What a challenged boss does besides its own fight. */
+  private challengeTick(e: Enemy, dt: number) {
+    const m = e.ch ?? 0;
+    if (chalHas(m, "aggressive")) e.st -= dt * 0.35; // its attacks come round sooner
+    if (chalHas(m, "swift")) { e.cd -= dt * 0.3; e.st -= dt * 0.15; if (e.kind !== "grande") this.move(e, dt * 0.25); }
+    if (chalHas(m, "relentless") && this.clock - (e.lastHit ?? -9) > 3 && e.hp < e.max) e.hp = Math.min(e.max, e.hp + e.max * 0.01 * dt);
+    if (chalHas(m, "unstable") && (e.chT = (e.chT ?? 4) - dt) <= 0) {
+      e.chT = 3.5;
+      for (const t of this.everyone()) { const x = t.x + 6 + (this.r() - 0.5) * 160, tx = Math.floor(x / TS); this.hazards.push({ x, gy: (this.topAt(tx) ?? Math.floor((t.y + 28) / TS)) * TS, warn: 1.1, fire: 0, dmg: 18, hit: false, c: "#ff2347", w: 44 }); }
+    }
+  }
+  /** A challenge won: materials by how hard it was, titles, the boss's trail the first time it is beaten with two or more modifiers. */
+  private challengeWon(b: BossDef, mask: number, share: number, ex: number, ey: number) {
+    const mods = modsOf(mask), n = mods.length, rec = (this.prog.challenges[b.id] ??= { wins: 0, best: 0 });
+    rec.wins++; const newBest = n > rec.best; rec.best = Math.max(rec.best, n);
+    this.addXp(Math.round(b.xp * (0.4 + 0.2 * n) * Math.max(0.25, share)));
+    for (const [it, k] of chalRewards(n)) this.drops.push({ x: ex + (Math.random() - 0.5) * 30, y: ey, vy: -200, item: it, n: k });
+    for (const t of chalTitles(b.name, n)) if (!this.prog.titles.includes(t)) { this.prog.titles.push(t); this.banner("Title earned", t); }
+    if (n >= 2 && TRAILS[b.id] && !this.prog.cosmetics.includes(b.id)) { this.prog.cosmetics.push(b.id); this.banner("Cosmetic won", `${TRAILS[b.id]!.name} movement trail`); }
+    this.say(`Challenge won: ${b.name} with ${n} modifier${n === 1 ? "" : "s"}${newBest ? " (a new best)" : ""}.`);
+    this.burst(ex, ey, 120, "#ffd23c", 320, 0.8, 4, 0); this.shake = 14; this.flash = 0.6; this.sfx.play("big"); this.hazards = [];
+  }
+  trailColor(): string | undefined { const t = this.prog.trail; return t ? TRAILS[t as BossId]?.color : undefined; }
+  setTrail(id: string) { if (id && !this.prog.cosmetics.includes(id)) return false; this.prog.trail = id; return true; }
+  challengeSnap(): ChallengeSnap {
+    return {
+      party: this.party,
+      bosses: BOSSES.filter((b) => !b.reserved).map((b) => { const r = this.prog.challenges[b.id]; return { id: b.id, name: b.name, beaten: this.story.bosses.includes(b.id), wins: r?.wins ?? 0, best: r?.best ?? 0, why: this.challengeBlock(b), trail: TRAILS[b.id]?.name ?? "" }; }),
+      mods: CHALLENGES.map((id) => ({ id, name: CHAL_NAME[id], desc: CHAL_DESC[id] })),
+      trails: this.prog.cosmetics.flatMap((id) => { const t = TRAILS[id as BossId]; return t ? [{ id, name: t.name, color: t.color }] : []; }), trail: this.prog.trail,
+      canStart: !this.enemies.some(isBoss),
+    };
+  }
+  /** The difficulty rating a challenge would have here. */
+  challengeDifficulty(mods: ChalId[]) { return difficulty(mods, this.party); }
 
   // ---------- Spiritual Breaches (dungeons.ts) ----------
   /** The breach this player is inside (null in the world). */
@@ -4201,7 +4320,7 @@ export class Game {
     this.inv.inscription--;
     const read = this.prog.know.tablets, unread = INSCRIPTIONS.map((_, i) => i).filter((i) => !read.includes(`insc:${i}`));
     const i = unread.length ? unread[Math.floor(this.r() * unread.length)]! : Math.floor(this.r() * INSCRIPTIONS.length);
-    if (unread.length) { read.push(`insc:${i}`); this.addXp(20); }
+    if (unread.length) { read.push(`insc:${i}`); this.addXp(20); this.checkKnowledge(); }
     this.banner(unread.length ? "Inscription deciphered" : "A familiar inscription", INSCRIPTIONS[i] ?? "");
     this.say(`"${INSCRIPTIONS[i] ?? ""}"`); this.sfx.play("discover");
   }
@@ -4543,11 +4662,12 @@ export class Game {
     return { ok: true, chest: this.chestCopy(ch) };
   }
   /** A guest calls a boss (with its item, or by the girl in the village). The host checks the boss can come now. */
-  hostSummon(id: BossId, who: { x: number; y: number; face: number; realm: Realm }, at: { x: number; y: number } | null): HostResult {
+  hostSummon(id: BossId, who: { x: number; y: number; face: number; realm: Realm }, at: { x: number; y: number } | null, ch = 0): HostResult {
     const b = bossById(id);
     if (!b || b.reserved) return { ok: false, why: "Nothing answers." };
     if (who.realm !== this.realm || b.realm !== this.realm) return { ok: false, why: `${b.name} can only be called in ${REALMS[b.realm].name}.` };
     if (this.enemies.some(isBoss)) return { ok: false, why: "A great enemy is already here." };
+    if (ch) { this.startChallenge(b, ch, who); return { ok: true }; }
     this.spawnBoss(b, at ?? undefined, who);
     return { ok: true };
   }
@@ -4584,7 +4704,7 @@ export class Game {
   }
   /** Called on the host when an enemy hurts another player: that player's game takes the damage. */
   onStrike: ((id: string, dmg: number, fromX: number, tick: boolean, src?: { e?: number | undefined; heavy: boolean }) => void) | null = null;
-  strike(t: Target, dmg: number, fromX: number, tick = false, src?: HitSrc) { const el = (src?.e as Enemy | undefined)?.el; if (el) dmg *= ELITE_DMG[el]; if (t === this.p) this.hurtPlayer(dmg, fromX, tick, src); else if ("id" in t) this.onStrike?.(t.id, dmg, fromX, tick, src ? { e: (src.e as Enemy | undefined)?.id, heavy: !!src.heavy || !!src.noParry } : undefined); }
+  strike(t: Target, dmg: number, fromX: number, tick = false, src?: HitSrc) { const el = (src?.e as Enemy | undefined)?.el; if (el) dmg *= ELITE_DMG[el]; if (chalHas((src?.e as Enemy | undefined)?.ch, "enhanced")) dmg *= 1.35; if (t === this.p) this.hurtPlayer(dmg, fromX, tick, src); else if ("id" in t) this.onStrike?.(t.id, dmg, fromX, tick, src ? { e: (src.e as Enemy | undefined)?.id, heavy: !!src.heavy || !!src.noParry } : undefined); }
   /** A guest only carries the host's enemies forward between updates. */
   guestEnemies(dt: number) { for (const e of this.enemies) { e.x += e.vx * dt; e.y += e.vy * dt; e.t += dt; e.hurt -= dt; } }
 
@@ -4615,7 +4735,7 @@ export class Game {
    *  combos, tall travelling slashes, Cero volleys, a Cross Cero, and flash-steps behind the player. States:
    *  9 entrance, 0 deciding, 1 dashing, 2 sword combo, 3 travelling slash, 4 Cero volley, 5 Cross Cero, 6 running. */
   kyoru(e: Enemy, p: Target, dt: number, sm: number) {
-    const b = bossById("kyoru"), A = b?.atk ?? {}, cx = e.x + e.w / 2, dx = p.x + 6 - cx;
+    const b = bossById("kyoru"), A = this.atkOf(e, "kyoru"), cx = e.x + e.w / 2, dx = p.x + 6 - cx;
     const ground = (x: number) => (this.topAt(this.endless ? Math.floor(x / TS) : Math.max(0, Math.min(WW - 1, Math.floor(x / TS)))) ?? 0) * TS - e.h;
     e.st -= dt; e.cd = Math.max(0, e.cd - dt);
     if (e.state === 9) { if (e.st <= 0) { e.state = 0; e.st = 0.3; } return; } // the entrance: untouchable until it ends
@@ -4684,7 +4804,7 @@ export class Game {
    *  he switches between players. States: 9 transformation, 0 moving, 1 crouch, 2 charge, 3 calling Ceros, 4 sword,
    *  5 sword then Cero, 6 Cero shot, 8 mask cinematic. */
   fischer(e: Enemy, p: Target, dt: number, sm: number) {
-    const b = bossById("fischer"), A = b?.atk ?? {}, two = (e.ph ?? 1) >= 2, cx = e.x + e.w / 2;
+    const b = bossById("fischer"), A = this.atkOf(e, "fischer"), two = (e.ph ?? 1) >= 2, cx = e.x + e.w / 2;
     if (two && (e.tgtT = (e.tgtT ?? 0) - dt) <= 0) { const all = this.everyone(); e.tgt = Math.floor(this.r() * all.length); e.tgtT = 4 + this.r() * 3; } // phase 2 picks a new prey now and then
     if (two) { const all = this.everyone(); p = all[(e.tgt ?? 0) % Math.max(1, all.length)] ?? p; }
     const dx = p.x + 6 - cx, dy = p.y + 14 - (e.y + e.h / 2);
@@ -4757,7 +4877,7 @@ export class Game {
     // the Awakened form: a man-sized body, its own life
     const feet = e.y + e.h, mid = e.x + e.w / 2;
     e.w = 18; e.h = 58; e.x = mid - e.w / 2; e.y = feet - e.h;
-    e.ph = 2; e.hp = e.max = b.atk["hp2"] ?? 900; e.state = 0; e.st = 1; e.cd = 1; e.tick = 2.2;
+    e.ph = 2; e.hp = e.max = (b.atk["hp2"] ?? 900) * (e.ch ? chalHp(e.ch, this.party) : 1); e.state = 0; e.st = 1; e.cd = 1; e.tick = 2.2;
     this.say("The mask is gone. He has a sword.");
     this.flash = 0.8; this.shake = 16; this.hitstop = 0.3; this.sfx.play("big");
     this.burst(mid, e.y + 10, 60, "#c08cff", 360, 0.9, 4, 300); this.burst(mid, e.y + 10, 30, "#ffffff", 240, 0.6, 3, 0);
@@ -6263,7 +6383,7 @@ export class Game {
         return { style: st, name: MOVE_NAME[st], lvl, xp: this.prog.move[st] ?? 0, next: MOVE_XP[lvl + 1] ?? 0, left: (this.cds["move"] ?? 0) > 0.15 ? 0 : Math.max(0, chainLeft), chains: ms.chains, cd: Math.max(0, this.cds["move"] ?? 0), perk: MOVE_PERKS[st][lvl] ?? "", nextPerk: MOVE_PERKS[st][lvl + 1] ?? "" }; })(),
       counter: this.counterT > 0,
       trial: this.trialSnap(),
-      loadout: this.loadoutSnap(), abil: this.abilSnap(),
+      loadout: this.loadoutSnap(), abil: this.abilSnap(), knowledge: this.knowSnap(), challenge: this.challengeSnap(),
       combo: this.combo && this.combo.step > 0 ? { name: COMBOS[this.combo.race].name, step: this.combo.step, next: COMBOS[this.combo.race].steps[this.combo.step] ?? "", t: this.combo.t } : null,
       combos: this.char.races.map((r) => ({ name: COMBOS[r].name, steps: [...COMBOS[r].steps], done: this.prog.abil[`combo:${r}`] ?? 0 })),
       sense: { on: this.senseT > 0, cd: Math.max(0, this.cds["sense"] ?? 0), cost: Math.round(15 * this.costMod()) },

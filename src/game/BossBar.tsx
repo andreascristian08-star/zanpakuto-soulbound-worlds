@@ -77,6 +77,7 @@ export function BossBar({ boss, game }: { boss: Boss; game: Game | null }) {
           <div className="mt-0.5 truncate text-[11px] uppercase tracking-wider text-white/60 drop-shadow-[0_1px_0_#000]">
             {boss.ph > 1 ? <span className="font-bold text-[#ffb13c]">Phase {ROMAN[boss.ph] ?? boss.ph}</span> : boss.title}
           </div>
+          {boss.mods.length > 0 && <div className="mt-0.5 flex flex-wrap gap-1" data-testid="boss-mods">{boss.mods.map((m) => <span key={m} className="rounded-sm bg-[#ff5468]/25 px-1 text-[10px] font-bold uppercase text-[#ffb3bd]">{m}</span>)}</div>}
           {/* damage numbers, in the middle of the bar, newest on top */}
           <div className="relative h-0">
             {pops.map((p, i) => (

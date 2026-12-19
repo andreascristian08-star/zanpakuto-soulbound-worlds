@@ -1077,3 +1077,28 @@ describe("loadouts, mastery and combinations in a shared world", () => {
     expect(bea.g.prog.abil["combo:reaper"]).toBe(1);
   });
 });
+
+describe("boss challenges in a shared world", () => {
+  it("a guest asks for a challenge; the host runs it; everyone sees the modifiers and gets the challenge's own reward", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    for (const g of [w.host.g, bea.g]) g.story.bosses.push("menos");
+    // as the summon rules would allow it anywhere for the test: the guest's ask goes through the same path
+    (bea.g as unknown as { challengeBlock: () => null }).challengeBlock = () => null;
+    expect(bea.g.challenge("menos", ["reinforced", "enhanced"])).toBe(true);
+    w.run(400);
+    const e = w.host.g.enemies.find((q) => q.boss === "menos")!;
+    expect(e).toBeTruthy();
+    expect(e.max).toBe(Math.round(500 * 1.5 * 1.5)); // reinforced, and a party of two
+    w.run(300);
+    expect(bea.g.snapshot().boss?.mods).toEqual(["Reinforced", "Enhanced"]);
+    const mine = bea.g.enemies.find((q) => q.id === e.id)!;
+    for (let i = 0; i < 3; i++) { bea.g.hurtEnemy(mine, 50, 1, false); w.run(120); }
+    e.hp = 0; w.host.g.updateEnemies(1 / 60);
+    w.run(400);
+    expect(w.host.g.prog.challenges["menos"]!.wins).toBe(1);
+    expect(bea.g.prog.challenges["menos"]!.wins).toBe(1);
+    expect(bea.g.inv.frag_menos).toBe(0); // a rematch never hands out the story's fragment
+  });
+});

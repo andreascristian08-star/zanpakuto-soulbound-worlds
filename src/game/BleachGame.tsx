@@ -356,6 +356,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
   const [craftOpen, setCraftOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [loadOpen, setLoadOpen] = useState(false);
+  const [chalOpen, setChalOpen] = useState(false);
   const [craftQuery, setCraftQuery] = useState("");
   const refresh = () => { const gg = gameRef.current; if (gg) setSnap(gg.snapshot()); };
   const [saveMsg, setSaveMsg] = useState(userId ? "" : "Not signed in — this world won't be saved");
@@ -438,7 +439,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
     const first = setTimeout(() => { if (!mpPlan) void saveRef.current(); }, 3000);
     const kd = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if (k === "escape") { setMapOpen(false); setOpen(false); setCraftOpen(false); g.returnHand(); setBook(false); setJournal(false); setPlayers(false); setCharOpen(false); setLoadOpen(false); g.closeDialog(); return; }
+      if (k === "escape") { setMapOpen(false); setOpen(false); setCraftOpen(false); g.returnHand(); setBook(false); setJournal(false); setPlayers(false); setCharOpen(false); setLoadOpen(false); setChalOpen(false); g.closeDialog(); return; }
       if (k === "tab") { e.preventDefault(); if (!g.dialog) { setOpen((o) => !o); g.returnHand(); } return; } // TAB: the inventory, and nothing else
       if (e.target instanceof HTMLInputElement) return;
       if (g.dialog) return; // a conversation is open: the buttons on screen drive it
@@ -611,6 +612,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
             </div>
           )}
           {loadOpen && g && <LoadoutPanel snap={snap} game={g} onClose={() => setLoadOpen(false)} />}
+          {chalOpen && g && <ChallengePanel snap={snap} game={g} onClose={() => setChalOpen(false)} />}
           {/* pickups + log */}
           <div className="pointer-events-none absolute bottom-20 left-3 max-w-md space-y-0.5 text-sm">
             <div className="mb-2 space-y-1" data-testid="pickups">
@@ -821,7 +823,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
               </div>
             </div>
           )}
-          {journal && !snap.dialog && <Journal snap={snap} onClose={() => setJournal(false)} />}
+          {journal && !snap.dialog && <Journal snap={snap} onClose={() => setJournal(false)} onChallenges={() => { setJournal(false); setChalOpen(true); }} />}
           {g && snap.dialog?.kind !== "chest" && <DialogLayer snap={snap} game={g} />}
           {g && snap.chest && <ChestPanel key={snap.chest.key} snap={snap} game={g} refresh={refresh} color={swordCol} />}
           {g && charOpen && <CharacterPanel snap={snap} game={g} onClose={() => setCharOpen(false)} />}
@@ -888,6 +890,56 @@ function LoadoutPanel({ snap, game, onClose }: { snap: Snapshot; game: Game; onC
           <ol className="ml-4 list-decimal text-xs text-white/80">{c.steps.map((s) => <li key={s}>{s}</li>)}</ol>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Boss rematches: pick a beaten boss and challenge modifiers; see the party, the difficulty and what it pays. */
+function ChallengePanel({ snap, game, onClose }: { snap: Snapshot; game: Game; onClose: () => void }) {
+  const ch = snap.challenge, [pick, setPick] = useState<string>(ch.bosses.find((b) => b.beaten)?.id ?? ""), [mods, setMods] = useState<string[]>([]), [, redraw] = useState(0);
+  const boss = ch.bosses.find((b) => b.id === pick), n = mods.length;
+  const diff = game.challengeDifficulty(mods as never);
+  const pays = [`${4 + 3 * n} Breach Shards`, `${4 + 4 * n} Spirit Crystals`, ...(n >= 2 ? [`${1 + Math.floor(n / 3)} Mastery Ember`] : []), ...(n >= 3 ? [`${n - 2} Menos Core`] : []), ...(n >= 5 ? ["an Ancient Inscription"] : [])];
+  return (
+    <div className="absolute left-1/2 top-1/2 z-30 max-h-[86%] w-[42rem] max-w-[96%] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border border-[#ff5468]/40 bg-[#0b0508]/95 p-4 text-sm shadow-2xl" data-testid="challenge-panel"
+      onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+      <div className="mb-2 flex items-center justify-between"><h2 className="font-display text-xl text-[#ff8a98]">Boss Challenges</h2><button type="button" onClick={onClose} className="rounded-sm border border-white/20 px-2 hover:bg-white/10">Close</button></div>
+      <p className="mb-2 text-xs text-white/55">Call a boss you have beaten back, harder. The first fight is never changed; a challenge pays its own rewards every time.</p>
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        {ch.bosses.map((b) => (
+          <button type="button" key={b.id} disabled={!b.beaten} onClick={() => setPick(b.id)} data-testid={`chal-boss-${b.id}`}
+            className={`rounded-sm border px-2 py-1 text-left ${pick === b.id ? "border-[#ff5468] bg-[#ff5468]/15" : "border-white/20 hover:bg-white/10"} disabled:opacity-35`}>
+            <div>{b.beaten ? b.name : "???"}</div><div className="text-[10px] text-white/55">{b.beaten ? (b.wins ? `${b.wins} wins · best ${b.best} mods` : "not yet challenged") : "not beaten yet"}</div>
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        {ch.mods.map((m) => { const on = mods.includes(m.id); return (
+          <button type="button" key={m.id} onClick={() => setMods((o) => (on ? o.filter((q) => q !== m.id) : [...o, m.id]))} data-testid={`chal-mod-${m.id}`}
+            className={`rounded-sm border p-1.5 text-left ${on ? "border-[#ffd23c] bg-[#ffd23c]/10" : "border-white/15 hover:bg-white/5"}`}>
+            <div className={on ? "text-[#ffd23c]" : ""}>{on ? "◆" : "◇"} {m.name}</div><div className="text-xs text-white/55">{m.desc}</div>
+          </button>); })}
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2 rounded-sm border border-white/10 bg-black/40 p-2 text-center" data-testid="chal-summary">
+        <div><div className="text-[10px] uppercase text-white/50">Party</div><div className="text-lg">{ch.party}</div></div>
+        <div><div className="text-[10px] uppercase text-white/50">Difficulty</div><div className="text-lg text-[#ff8a98]">{diff}</div></div>
+        <div><div className="text-[10px] uppercase text-white/50">Modifiers</div><div className="text-lg">{n}</div></div>
+      </div>
+      <div className="mt-2 text-xs text-white/75"><span className="text-white/50">Rewards: </span>{pays.join(", ")}{boss?.trail && n >= 2 ? `, and the first time: the "${boss.trail}" movement trail` : ""}{n >= 4 ? `, the title "${boss?.name ?? ""} Conqueror"` : ""}.</div>
+      <div className="mt-3 flex items-center gap-2">
+        <button type="button" disabled={!boss?.beaten || !!boss.why || !ch.canStart} onClick={() => { if (boss && game.challenge(boss.id, mods as never)) onClose(); }} data-testid="chal-start"
+          className="rounded-sm border border-[#ff5468] bg-[#ff5468]/20 px-3 py-1 font-bold hover:bg-[#ff5468]/35 disabled:opacity-40">Start challenge</button>
+        {boss?.why && <span className="text-xs text-[#ffb3bd]">{boss.why}</span>}
+      </div>
+      {ch.trails.length > 0 && (
+        <div className="mt-4">
+          <h3 className="mb-1 font-display text-lg">Movement trail</h3>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" onClick={() => { game.setTrail(""); redraw((x) => x + 1); }} className={`rounded-sm border px-2 py-0.5 ${!ch.trail ? "border-primary" : "border-white/20"}`}>Your race's own</button>
+            {ch.trails.map((t) => <button type="button" key={t.id} onClick={() => { game.setTrail(t.id); redraw((x) => x + 1); }} className={`rounded-sm border px-2 py-0.5 ${ch.trail === t.id ? "border-primary" : "border-white/20"}`}><span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: t.color }} />{t.name}</button>)}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

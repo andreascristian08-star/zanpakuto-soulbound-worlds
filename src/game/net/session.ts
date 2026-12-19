@@ -460,7 +460,7 @@ export class MpSession {
         ...(e.n !== undefined ? { n: e.n } : {}), ...(e.tick !== undefined ? { tick: e.tick } : {}),
         ...(e.postMax ? { po: Math.max(0, Math.min(1, Math.round(((e.post ?? 0) / e.postMax) * 100) / 100)) } : {}), ...((e.brk ?? 0) > 0 ? { bk: true } : {}),
         ...((e.armMax ?? 0) > 0 ? { ar: (e.armOpen ?? 0) > 0 ? 2 as const : (e.arm ?? 0) > 0 ? 1 as const : 0 as const } : {}),
-        ...(e.el ? { el: e.el } : {}),
+        ...(e.el ? { el: e.el } : {}), ...(e.ch ? { ch: e.ch } : {}),
       };
     });
     const shots = g.worldProjs().filter((p) => !p.friendly).slice(0, 160).map((p) => ({
@@ -540,7 +540,7 @@ export class MpSession {
     if (e.boss) {
       const sp = this.bossSplit(e);
       this.hitters.delete(e.id);
-      if (sp.to.length) this.send({ k: "kill", v: PROTOCOL, from: this.sid, id: e.id, kind: e.kind, max: e.max, x: e.x, y: e.y, w: e.w, h: e.h, boss: e.boss, to: sp.to.slice(0, 8), shares: sp.shares });
+      if (sp.to.length) this.send({ k: "kill", v: PROTOCOL, from: this.sid, id: e.id, kind: e.kind, max: e.max, x: e.x, y: e.y, w: e.w, h: e.h, boss: e.boss, to: sp.to.slice(0, 8), shares: sp.shares, ...(e.ch ? { ch: e.ch } : {}) });
       return;
     }
     const who = this.hitters.get(e.id);
@@ -571,7 +571,7 @@ export class MpSession {
     else if (m.op === "put" && m.key && item && m.n) r = g.hostChestPut(m.key, item, m.n, m.cell);
     else if (m.op === "take" && m.key && item && m.n) r = g.hostChestTake(m.key, item, m.n, m.cell);
     else if (m.op === "name" && m.key && m.name !== undefined) { const c = g.hostChest(m.key); if (c) { c.name = m.name.trim().slice(0, 24) || "Chest"; g.onChest?.(m.key, c); } r = { ok: !!c }; }
-    else if (m.op === "summon" && m.boss) r = g.hostSummon(m.boss, who, m.at ?? null);
+    else if (m.op === "summon" && m.boss) r = g.hostSummon(m.boss, who, m.at ?? null, m.ch ?? 0);
     else r = { ok: false, why: "Not understood." };
     const ack: AckMsg = {
       k: "ack", v: PROTOCOL, from: this.sid, to: m.from, rid: m.rid, ok: r.ok, ...(r.why ? { why: r.why } : {}), ...(r.drops ? { drops: r.drops.filter(([, n]) => n > 0) } : {}),
@@ -609,6 +609,7 @@ export class MpSession {
       Object.assign(e, rest, { hurt });
       if (po !== undefined) { e.postMax = 1; e.post = po; } // posture, breaks and armour as the host sees them
       if (!f.el) delete e.el;
+      if (!f.ch) delete e.ch;
       e.brk = bk ? 1 : 0; e.armMax = ar ? 1 : 0; e.arm = ar === 1 ? 1 : 0; e.armOpen = ar === 2 ? 1 : 0;
       return e;
     });
@@ -624,7 +625,7 @@ export class MpSession {
     if (this.leading || !this.fromHost(m.from) || !m.to.includes(this.sid) || this.rewarded.has(m.id)) return;
     this.rewarded.add(m.id);
     if (this.rewarded.size > 2000) this.rewarded.delete(this.rewarded.values().next().value as number);
-    const e = { kind: m.kind, max: m.max, x: m.x, y: m.y, w: m.w, h: m.h, ...(m.boss ? { boss: m.boss } : {}), ...(m.el ? { el: m.el } : {}) };
+    const e = { kind: m.kind, max: m.max, x: m.x, y: m.y, w: m.w, h: m.h, ...(m.boss ? { boss: m.boss } : {}), ...(m.el ? { el: m.el } : {}), ...(m.ch ? { ch: m.ch } : {}) };
     if (m.boss) this.g.reward(e, m.shares?.[this.sid] ?? 0); else this.g.reward(e);
   }
 
@@ -654,7 +655,7 @@ export class MpSession {
       chestPut: (key, item, n, cell) => this.ask({ op: "put", key, item, n, ...(cell !== undefined ? { cell } : {}) }, (a) => { setChest(a); if (!a.ok) { g.give(item, n); no(a); } }),
       chestTake: (key, item, n, cell) => this.ask({ op: "take", key, item, n, ...(cell !== undefined ? { cell } : {}) }, (a) => { setChest(a); if (a.ok) g.give(item, n); else no(a); }),
       chestName: (key, name) => this.ask({ op: "name", key, name }, () => undefined),
-      summon: (boss, item, at) => this.ask({ op: "summon", boss, at }, (a) => {
+      summon: (boss, item, at, ch) => this.ask({ op: "summon", boss, at, ...(ch ? { ch } : {}) }, (a) => {
         if (!a.ok) return no(a);
         if (item && g.inv[item] > 0) g.inv[item]--;
         g.npcs = g.npcs.filter((n) => n.def.act?.boss !== boss);

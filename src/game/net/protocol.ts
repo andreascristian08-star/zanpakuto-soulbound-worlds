@@ -43,6 +43,7 @@ export const FoeSchema = z.object({
   /** Posture left (0..1), broken now, armour: 0 none, 1 plated, 2 broken open. */
   po: num(0, 1).optional(), bk: z.boolean().optional(), ar: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
   /** An elite variant. */ el: z.enum(ELITES).optional(),
+  /** A boss rematch's challenge modifiers (bit mask). */ ch: int.min(0).max(127).optional(),
 });
 export type Foe = z.infer<typeof FoeSchema>;
 export const ShotSchema = z.object({
@@ -131,7 +132,7 @@ export const HurtSchema = z.object({ k: z.literal("hurt"), v: z.literal(PROTOCOL
 /** A monster fell: everyone who hit it gets their own reward, once. */
 export const KillSchema = z.object({
   k: z.literal("kill"), v: z.literal(PROTOCOL), from: id, id: int.min(1), kind: z.enum(KINDS), max: num(1, 1e6), x: big, y: big, w: num(1, 600), h: num(1, 600),
-  boss: z.enum(BOSS_IDS).optional(), to: z.array(id).max(8), el: z.enum(ELITES).optional(),
+  boss: z.enum(BOSS_IDS).optional(), to: z.array(id).max(8), el: z.enum(ELITES).optional(), ch: int.min(0).max(127).optional(),
   /** Bosses: each rewarded player's share of the experience, by damage dealt (0 for none dealt). */
   shares: z.record(id, num(0, 1)).optional(),
 });
@@ -142,6 +143,8 @@ export const ReqSchema = z.object({
   key: z.string().max(32).optional(), name: z.string().max(24).optional(), boss: z.enum(BOSS_IDS).optional(), at: z.object({ x: big, y: big }).nullable().optional(),
   /** Chests: the slot the items go into or come from. */
   cell: int.min(0).max(99).optional(),
+  /** A boss rematch: its challenge modifiers (bit mask). */
+  ch: int.min(0).max(127).optional(),
 });
 export type ReqMsg = z.infer<typeof ReqSchema>;
 const ChestBody = z.object({ name: z.string().max(24), cells: z.array(z.object({ id: z.string().max(24), n: int.min(1).max(100) }).nullable()).max(100) });

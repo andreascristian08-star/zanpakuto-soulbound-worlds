@@ -16,9 +16,10 @@ export interface Prog {
   /** Elite foes defeated, by variant. */ elites: Record<string, number>;
   /** Boss challenge records: wins and the hardest set of modifiers beaten. */ challenges: Record<string, { wins: number; best: number }>;
   /** Titles earned. */ titles: string[];
+  /** Cosmetics won (movement trails, by boss id), and the trail worn ("" = the race's own). */ cosmetics: string[]; trail: string;
 }
 
-export const newProg = (): Prog => ({ move: {}, abil: {}, trials: {}, loadouts: [], active: 0, know: { tablets: [], collections: [], recipes: [], places: [], research: [] }, breaches: { cleared: 0, firsts: [], found: [] }, elites: {}, challenges: {}, titles: [] });
+export const newProg = (): Prog => ({ move: {}, abil: {}, trials: {}, loadouts: [], active: 0, know: { tablets: [], collections: [], recipes: [], places: [], research: [] }, breaches: { cleared: 0, firsts: [], found: [] }, elites: {}, challenges: {}, titles: [], cosmetics: [], trail: "" });
 
 const num = (v: unknown, max = 1e7) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(max, v)) : 0);
 const strs = (v: unknown, max = 500) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && s.length < 80).slice(0, max) : []);
@@ -44,5 +45,7 @@ export function progFrom(raw: unknown): Prog {
   p.elites = rec(r["elites"], (x) => num(x));
   p.challenges = rec(r["challenges"], (x) => { const c = (x ?? {}) as Record<string, unknown>; return { wins: num(c["wins"]), best: num(c["best"], 10) }; });
   p.titles = strs(r["titles"], 100);
+  p.cosmetics = strs(r["cosmetics"], 50);
+  p.trail = typeof r["trail"] === "string" && p.cosmetics.includes(r["trail"]) ? r["trail"] : "";
   return p;
 }

@@ -208,7 +208,7 @@ export function DialogLayer({ snap, game }: { snap: Snapshot; game: Game }) {
   );
 }
 
-const JTABS = ["Story", "Quests", "People", "Lore", "Bosses", "Realms"] as const;
+const JTABS = ["Story", "Quests", "People", "Lore", "Knowledge", "Bosses", "Realms"] as const;
 type JTab = (typeof JTABS)[number];
 
 function BossRows({ st }: { st: StoryState }) {
@@ -238,7 +238,7 @@ function BossRows({ st }: { st: StoryState }) {
   );
 }
 
-export function Journal({ snap, onClose }: { snap: Snapshot; onClose: () => void }) {
+export function Journal({ snap, onClose, onChallenges }: { snap: Snapshot; onClose: () => void; onChallenges?: () => void }) {
   const [tab, setTab] = useState<JTab>("Story");
   const st = snap.story, { index } = chapterOf(st);
   const done = QUESTS.filter((q) => st.quests[q.id]?.s === "done").map((q) => localQuest(q, st)), active = questsActive(st);
@@ -315,7 +315,33 @@ export function Journal({ snap, onClose }: { snap: Snapshot; onClose: () => void
             <ul className="space-y-2" data-testid="journal-tablets">{snap.tablets.map((t) => <li key={t.id} className="rounded-sm border-2 border-[#9fe8ff]/20 p-2"><div className="text-[10px] uppercase tracking-wide text-[#9fe8ff]">{t.cat} · No. {t.id}</div><div className="font-display text-lg leading-tight">{t.title}</div><div className="whitespace-pre-line text-xs text-white/75">{t.text}</div></li>)}</ul>
           </>
         )}
-        {tab === "Bosses" && <BossRows st={st} />}
+        {tab === "Knowledge" && (
+          <div data-testid="journal-knowledge">
+            <p className="mb-2 text-xs text-white/50">Ancient Knowledge: read carved tablets and breach inscriptions. Each collection, once complete, unlocks something.</p>
+            <ul className="space-y-2">
+              {snap.knowledge.collections.map((c) => (
+                <li key={c.id} className={`rounded-sm border-2 p-2 ${c.done ? "border-[#ffd23c]/60" : "border-white/10"}`}>
+                  <div className="flex justify-between gap-2"><span className="font-display text-lg leading-tight">{c.name}</span><span className="text-xs text-white/60">{c.done ? "✔ complete" : `${c.have}/${c.need}`}</span></div>
+                  <div className="mt-0.5 h-1 rounded-sm bg-white/10"><div className="h-full rounded-sm bg-[#ffd23c]" style={{ width: `${(c.have / c.need) * 100}%` }} /></div>
+                  <div className="mt-1 text-[10px] uppercase tracking-wide text-[#9fe8ff]/80">{c.cats.map((q) => `${q} (${snap.knowledge.cats[q] ?? 0})`).join(" · ")}</div>
+                  <div className={`text-xs ${c.done ? "text-[#ffd23c]" : "text-white/55"}`}>{c.done ? "Unlocked: " : "Unlocks: "}{c.unlock}</div>
+                </li>
+              ))}
+            </ul>
+            {snap.knowledge.inscriptions.length > 0 && (<>
+              <h3 className="mb-1 mt-4 text-xs uppercase tracking-wide text-white/50">Breach inscriptions · {snap.knowledge.inscriptions.length}</h3>
+              <ul className="space-y-1">{snap.knowledge.inscriptions.map((t) => <li key={t} className="text-xs italic text-white/75">“{t}”</li>)}</ul>
+            </>)}
+            {snap.knowledge.titles.length > 0 && (<>
+              <h3 className="mb-1 mt-4 text-xs uppercase tracking-wide text-white/50">Titles</h3>
+              <div className="flex flex-wrap gap-1">{snap.knowledge.titles.map((t) => <span key={t} className="rounded-sm bg-[#ffd23c]/15 px-1.5 text-xs text-[#ffd23c]">{t}</span>)}</div>
+            </>)}
+          </div>
+        )}
+        {tab === "Bosses" && (<>
+          {onChallenges && <button type="button" onClick={onChallenges} data-testid="challenge-button" className={`${BTN} mb-2 border-[#ff5468]/60 text-[#ffb3bd]`}>Boss challenges: call a beaten boss back, harder</button>}
+          <BossRows st={st} />
+        </>)}
         {tab === "Realms" && <RealmRows snap={snap} />}
       </div>
     </div>
