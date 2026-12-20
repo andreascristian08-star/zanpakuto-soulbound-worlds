@@ -555,7 +555,7 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "byakurai", cat: "kido", races: RACES, names: { hollow: "Bala", quincy: "Heizen" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Hado #4: Byakurai", desc: "[X] Piercing lightning beam", cost: { shard: 8, stone: 10 }, station: "shrine", ability: "byakurai" },
     { id: "shakkaho", cat: "kido", races: RACES, names: { hollow: "Cero Cornea", quincy: "Gint: Volcore" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Hado #31: Shakkaho", desc: "[Z] Exploding ball of red fire", cost: { shard: 14, mask: 5 }, station: "shrine", ability: "shakkaho" },
     { id: "kaido", cat: "kido", races: ["reaper", "hollow"], names: { hollow: "Instant Regeneration" }, cats: { reaper: "kido", hollow: "hollow_arts" }, name: "Kaido", desc: "[H] Heal 40 health", cost: { shard: 12, mask: 4 }, station: "shrine", ability: "kaido" },
-    { id: "shunpo", cat: "kido", races: RACES, names: { hollow: "Sonido", quincy: "Hirenkyaku" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Shunpo", desc: "[Shift] Training in your race's own movement: your first mastery level at once", cost: { shard: 15, mask: 6 }, station: "shrine", ability: "shunpo" },
+    { id: "shunpo", cat: "kido", races: RACES, names: { hollow: "Sonido", quincy: "Hirenkyaku" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Shunpo", desc: "[Tap Shift] Training in your race's own movement: your first mastery level at once", cost: { shard: 15, mask: 6 }, station: "shrine", ability: "shunpo" },
     { id: "rikujo", cat: "kido", races: ["reaper", "quincy"], names: { quincy: "Gritz" }, cats: { reaper: "kido", quincy: "quincy_gear" }, name: "Bakudo #61: Rikujokoro", desc: "[C] Six rods of light bind enemies near your cursor", cost: { crystal: 6, shard: 10 }, station: "shrine", ability: "rikujo" },
     { id: "edge1", cat: "zanpakuto", name: "Tempered Edge I", desc: "Passive: +15% damage", cost: { shard: 12, stone: 20 }, station: "shrine", requires: "shikai", ability: "edge1" },
     { id: "edge2", cat: "zanpakuto", name: "Tempered Edge II", desc: "Passive: another +15% damage", cost: { crystal: 8, mask: 8 }, station: "shrine", requires: "edge1", ability: "edge2" },
@@ -1651,7 +1651,7 @@ export class Game {
     const now = this.moveLevelOf(style);
     if (now > was) { this.banner(`${MOVE_NAME[style]} mastery ${now}`, MOVE_PERKS[style][now] ?? ""); this.sfx.play("quest"); }
   }
-  /** [Shift] Shunpo, Sonido or Hirenkyaku: each its own kind of burst, growing with mastery. */
+  /** [Tap Shift] (hold Shift to run) Shunpo, Sonido or Hirenkyaku: each its own kind of burst, growing with mastery. */
   raceMove() {
     const p = this.p, k = this.keys;
     if (this.paused || this.cine || this.deadT > 0 || this.dialog) return false;
@@ -6975,7 +6975,13 @@ export class Game {
       c.fillStyle = `rgba(200,225,255,${0.5 * open})`;
       for (let i = 0; i < n / 6; i++) { const tx = Math.floor((cx + R(i, 4) * vw) / TS), ty = this.topAt(tx); if (ty === undefined) continue; const ph = (now * 3 + R(i, 5)) % 1; if (ph < 0.3) { const sx = tx * TS + R(i, 6) * 14, sy = ty * TS; c.fillRect(sx - ph * 8, sy - 2 - ph * 4, 1, 1); c.fillRect(sx + ph * 8, sy - 2 - ph * 4, 1, 1); } }
     }
-    if (w.snow > 0.02) { c.fillStyle = `rgba(255,255,255,${0.85 * open})`; for (let i = 0; i < 160 * w.snow; i++) { const x = cx + ((R(i, 7) * vw + Math.sin(now + i) * 20 + now * wind * 30) % vw + vw) % vw, y = cy + (R(i, 8) * vh + now * (40 + R(i, 9) * 40)) % vh; c.fillRect(x, y, R(i, 10) < 0.3 ? 2 : 1, R(i, 10) < 0.3 ? 2 : 1); } }
+    if (w.snow > 0.02) { // snowflakes drift down slowly, swaying; bigger (nearer) ones fall a little faster
+      for (let i = 0; i < 170 * w.snow; i++) {
+        const big = R(i, 10) < 0.3, fall = (big ? 20 : 11) + R(i, 9) * 9, sway = Math.sin(now * (0.6 + R(i, 11) * 0.5) + i) * (big ? 9 : 6);
+        const x = cx + ((R(i, 7) * vw + sway + now * wind * (big ? 10 : 6) - cx * (big ? 0 : 0.15)) % vw + vw) % vw, y = cy + ((R(i, 8) * vh + now * fall - cy * (big ? 0 : 0.15)) % vh + vh) % vh;
+        c.fillStyle = big ? `rgba(255,255,255,${0.9 * open})` : `rgba(235,242,250,${0.7 * open})`; c.fillRect(Math.round(x), Math.round(y), big ? 2 : 1, big ? 2 : 1);
+      }
+    }
     if (w.sand > 0.02) { c.fillStyle = `rgba(220,190,140,${0.35 * w.sand * open})`; c.fillRect(cx, cy, vw, vh); c.fillStyle = `rgba(240,215,170,${0.6 * open})`; for (let i = 0; i < 120 * w.sand; i++) { const x = cx + ((R(i, 11) * vw + now * 600 * Math.sign(wind || 1)) % vw + vw) % vw, y = cy + R(i, 12) * vh; c.fillRect(x, y, 6, 1); } }
     if (w.spirit > 0.02) { for (let i = 0; i < 70 * w.spirit; i++) { const x = cx + R(i, 13) * vw + Math.sin(now * 0.7 + i) * 10, y = cy + vh - ((R(i, 14) * vh + now * 30) % vh); c.fillStyle = i % 3 ? "rgba(164,60,255,0.6)" : "rgba(232,184,255,0.7)"; c.fillRect(x, y, 2, 2); } }
     if (w.fog > 0.02) this.drawFog(cx, cy, vw, vh, now, dn, w.fog * open);

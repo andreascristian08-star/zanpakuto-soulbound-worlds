@@ -52,6 +52,8 @@ const BTN = "rounded-md border border-white/20 bg-black/55 px-3 py-1 text-sm bac
 /** The panels: dark glass with a violet edge, each opening with a quick rise. */
 // no backdrop blur: blurring the live game behind a big panel every frame made the game stutter
 const GLASS = "rounded-xl border border-white/12 bg-[#08060f]/[0.92] shadow-[0_12px_32px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(164,92,255,0.35)] animate-[panelIn_0.16s_ease-out]";
+/** A Shift press shorter than this is a dash (Shunpo and the like); held longer, Shift is for running. */
+const SHIFT_TAP_MS = 200;
 const SECTION = "rounded-lg border border-white/10 bg-white/[0.03] p-2";
 const SECTION_TITLE = "mb-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-white/55";
 
@@ -461,6 +463,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
     // shared worlds save on their own schedule (useMultiplayer)
     const auto = setInterval(() => { if (!mpPlan) void saveRef.current(); }, 45000);
     const first = setTimeout(() => { if (!mpPlan) void saveRef.current(); }, 3000);
+    let shiftAt = 0;
     const kd = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
       if (k === "escape") { setMapOpen(false); setOpen(false); setCraftOpen(false); g.returnHand(); setBook(false); setJournal(false); setPlayers(false); setCharOpen(false); setLoadOpen(false); setChalOpen(false); g.closeDialog(); return; }
@@ -482,13 +485,19 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
       if (slot >= 0) { g.useSlot(slot); return; } // the ability on that key, from the loadout in use
       if (k === "n") { g.sfx.muted = !g.sfx.muted; return; }
       if (k.length === 1 && k >= "0" && k <= "9") g.sel = k === "0" ? 9 : Number(k) - 1;
-      if (k === "shift") g.raceMove(); // Shunpo, Sonido or Hirenkyaku: the race of the weapon in hand
+      if (k === "shift" && !e.repeat) shiftAt = performance.now(); // hold Shift to run; a quick tap is the race's own dash (on release)
       if (k === "r") g.transform();
       if (k === "control" && !e.repeat) g.dodge();
       if (k === "g") g.cycleArrow();
       g.keys.add(k);
     };
-    const ku = (e: KeyboardEvent) => g.keys.delete(e.key.toLowerCase());
+    const ku = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      // a tap of Shift (let go within a fifth of a second): Shunpo, Sonido or Hirenkyaku, the race of the weapon in hand
+      if (k === "shift" && shiftAt > 0 && performance.now() - shiftAt < SHIFT_TAP_MS && !g.dialog) g.raceMove();
+      if (k === "shift") shiftAt = 0;
+      g.keys.delete(k);
+    };
     const mm = (e: MouseEvent) => { g.mouse.x = e.clientX; g.mouse.y = e.clientY; };
     // left button attacks and uses; right button aims a bow, or opens the chest under the cursor
     // a very quick tap (trackpads) can go down and up between two frames: keep it down for at least two frames
@@ -581,7 +590,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
             <div className="h-1.5 w-full rounded-sm bg-black/60" title={`Stamina ${Math.floor(snap.stam)}/${snap.maxStam}`} data-testid="stamina"><div className="h-full rounded-sm bg-[#f0c04a]" style={{ width: `${(snap.stam / Math.max(1, snap.maxStam)) * 100}%` }} /></div>
             <div className="flex items-center justify-end gap-1.5 text-xs" data-testid="move-chip" title={`${snap.move.name} mastery ${snap.move.lvl}: ${snap.move.perk}${snap.move.nextPerk ? `\nNext: ${snap.move.nextPerk}` : ""}`}>
               {snap.counter && <span className="animate-pulse rounded-sm bg-[#9fe8ff]/20 px-1 font-bold text-[#9fe8ff]" data-testid="counter-ready">COUNTER</span>}
-              <span className="text-white/60">[Shift]</span><span>{snap.move.name}</span>
+              <span className="text-white/60" title="Tap Shift for this; hold Shift to run">[Tap Shift]</span><span>{snap.move.name}</span>
               <span className="flex gap-0.5">{Array.from({ length: snap.move.chains }, (_, i) => <i key={i} className={`inline-block h-2 w-2 rounded-full ${i < snap.move.left ? "bg-[#9fe8ff]" : "bg-white/15"}`} />)}</span>
               <span className="rounded-sm bg-black/50 px-1 text-[10px] text-white/70">M{snap.move.lvl}{snap.move.next ? ` ${snap.move.xp}/${snap.move.next}` : ""}</span>
             </div>
