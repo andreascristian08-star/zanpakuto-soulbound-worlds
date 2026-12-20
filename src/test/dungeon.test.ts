@@ -170,7 +170,7 @@ describe("inside a breach", () => {
     expect(g.p.x).toBe(wx);
     expect(g.p.hp).toBe(Math.round(g.hpMax * 0.5));
   });
-  it("reiki interference makes spiritual abilities cost more", () => {
+  it("reiatsu interference makes spiritual abilities cost more", () => {
     const g = make(); g.enterBreach(someBreach(g));
     g.dungeon!.mods = ["interference"];
     expect(g.costMod()).toBe(1.5);
@@ -179,7 +179,7 @@ describe("inside a breach", () => {
 });
 
 describe("spiritual sensing", () => {
-  it("costs reiki, lasts a while, then waits for its cooldown", () => {
+  it("costs reiatsu, lasts a while, then waits for its cooldown", () => {
     const g = make(); g.p.rei = 100;
     expect(g.sense()).toBe(true);
     expect(g.p.rei).toBe(85);

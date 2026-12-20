@@ -126,7 +126,7 @@ describe("multiplayer: two independent clients", () => {
     expect(Math.abs(h.x - seen[seen.length - 1]!)).toBeLessThan(80);
   });
 
-  it("synchronises appearance, held item, transformation, swings and the Mukuro mask", () => {
+  it("synchronises appearance, held item, transformation, swings and the Hollow mask", () => {
     const w = world();
     const bea = w.guest(1, "Bea");
     w.run(500);
@@ -600,7 +600,7 @@ describe("multiplayer: shared combat and world changes", () => {
     expect(boss).toBeTruthy();
     expect(boss!.max).toBe(500); // the named bosses keep the owner's numbers whatever the party size
     expect(bea.g.inv.bait).toBe(0);
-    expect(bea.g.snapshot().boss?.name).toBe("Coloso");
+    expect(bea.g.snapshot().boss?.name).toBe("Menos Grande");
   });
 
   it("a boss rewards everyone within 200 studs: fragments and drops for all, experience by damage dealt, once", () => {
@@ -878,7 +878,7 @@ describe("posture, parries and race movement are shared", () => {
     expect(e.post!).toBeLessThan(before);
     expect(bea.g.counterT).toBeGreaterThan(0);
   });
-  it("other players see a Zumbido or Shunsoku trail", () => {
+  it("other players see a Sonido or Shunpo trail", () => {
     const w = world();
     const bea = w.guest(1, "Bea");
     w.run(800);
@@ -922,7 +922,7 @@ describe("awakening trials in a shared world", () => {
   });
 });
 
-describe("the Seiyumi bow is seen by everyone", () => {
+describe("the Quincy bow is seen by everyone", () => {
   it("a guest sees the host drawing a bow, how far, and where it points", () => {
     const w = world();
     const bea = w.guest(1, "Bea");
@@ -973,7 +973,7 @@ describe("boss cinematics are shared", () => {
     w.host.g.spawnBoss(bossById("kyoru")!);
     w.run(300);
     expect(bea.g.cine?.kind).toBe("kyoru");
-    expect(bea.g.cine?.title).toBe("KYORU – ROTOS");
+    expect(bea.g.cine?.title).toBe("KYORU – ARRANCAR");
     expect(bea.g.enemies.some((e) => e.kind === "kyoru" && e.state === 9)).toBe(true);
     w.host.g.cine!.t = 0; w.host.g.update(1 / 60);
     w.run(400);
@@ -1035,7 +1035,7 @@ describe("breaches, sensing and elites in a shared world", () => {
     w.run(300);
     expect(bea.g.prog.elites["armoured"]).toBe(1);
   });
-  it("a guest's sensing marks foes through walls from its own copies, and costs only its own reiki", () => {
+  it("a guest's sensing marks foes through walls from its own copies, and costs only its own reiatsu", () => {
     const w = world();
     const bea = w.guest(1, "Bea");
     w.run(800);
@@ -1056,10 +1056,10 @@ describe("loadouts, mastery and combinations in a shared world", () => {
     const bea = w.guest(1, "Bea");
     w.run(800);
     bea.g.unlocked.add("byakurai");
-    bea.g.newLoadout("Bea's jushiki"); bea.g.setSlot(0, "byakurai"); bea.g.prog.abil["byakurai"] = 70;
+    bea.g.newLoadout("Bea's kido"); bea.g.setSlot(0, "byakurai"); bea.g.prog.abil["byakurai"] = 70;
     const saved = charOf(bea.g), again = new Game(fakeCanvas(), zGuest, SEED, mergeSave(worldOf(w.host.g, w.host.s.seqOfTiles).save, saved));
-    expect(again.loadout.name).toBe("Bea's jushiki"); expect(again.loadout.slots[0]).toBe("byakurai"); expect(again.abilLevelOf("byakurai")).toBe(2);
-    expect(w.host.g.prog.loadouts.every((l) => l.name !== "Bea's jushiki")).toBe(true);
+    expect(again.loadout.name).toBe("Bea's kido"); expect(again.loadout.slots[0]).toBe("byakurai"); expect(again.abilLevelOf("byakurai")).toBe(2);
+    expect(w.host.g.prog.loadouts.every((l) => l.name !== "Bea's kido")).toBe(true);
   });
   it("a guest's mastered ability and combination finish hurt the host's monster, judged by the host", () => {
     const w = world();

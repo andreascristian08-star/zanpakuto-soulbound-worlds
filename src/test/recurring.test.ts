@@ -92,7 +92,7 @@ describe("their questlines", () => {
 });
 
 describe("chapters, discoveries and events", () => {
-  it("a new chapter between El Pescador and the gateway; worlds already past it skip it", () => {
+  it("a new chapter between Grand Fischer and the gateway; worlds already past it skip it", () => {
     expect(CHAPTERS.map((c) => c.id)).toContain("c3d");
     const g = make(); g.story.met.push("urahara"); g.story.quests["rift"] = { s: "done", n: 0 }; g.story.bosses.push("menos", "kyoru", "fischer");
     expect(chapterOf(g.story).chapter?.id).toBe("c3d");

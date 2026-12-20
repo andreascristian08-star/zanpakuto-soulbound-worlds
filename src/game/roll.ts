@@ -3,7 +3,7 @@
 // or 1 in 800 outcome. Signed-out players cannot save anyway, so their dice are rolled in the browser.
 import { supabase } from "@/integrations/supabase/client";
 import { localDice, powerById, asZanpakuto, legacyCharacter, type Character, type Dice } from "./races";
-import { ZANPAKUTO, bladeOf, type Zanpakuto } from "./zanpakuto";
+import { ZANPAKUTO, type Zanpakuto } from "./zanpakuto";
 
 type Rpc = (fn: string) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
 const rpc: Rpc = (fn) => (supabase as unknown as { rpc: Rpc }).rpc(fn);
@@ -33,5 +33,5 @@ export function primaryOf(c: Character): Zanpakuto {
 /** The same, for a saved world: newer saves carry their character, older ones only a wielder name. */
 export function primaryOfSave(s: { wielder: string; char?: Character }): Zanpakuto | undefined {
   if (s.char) return primaryOf(s.char);
-  return bladeOf(s.wielder) ?? primaryOf(legacyCharacter(s.wielder));
+  return ZANPAKUTO.find((q) => q.wielder === s.wielder) ?? primaryOf(legacyCharacter(s.wielder));
 }

@@ -54,7 +54,7 @@ describe("what each biome holds", () => {
     for (const t of want) expect(found.has(t)).toBe(true);
     expect(g.lbiome(x)).toBe(b);
   };
-  it("Hoshimiya Town: roads, houses with lit windows, street lamps", () => expectHas("town", [K.ASPHALT, K.WINDOW, K.STREETLAMP, K.POLE]));
+  it("Karakura Town: roads, houses with lit windows, street lamps", () => expectHas("town", [K.ASPHALT, K.WINDOW, K.STREETLAMP, K.POLE]));
   it("the dense forest: forest turf, ferns and undergrowth", () => expectHas("forest", [K.FOREST_GRASS, K.FERN]));
   it("the bamboo forest: tall bamboo and mossy ground", () => expectHas("bamboo", [K.BAMBOO, K.BAMBOO_LEAF, K.MOSS_GRASS]));
   it("the mountains: slate and snowy heights", () => expectHas("mountain", [K.SLATE]));

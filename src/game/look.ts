@@ -59,7 +59,7 @@ export interface BodyOpts { armor?: boolean; haori?: boolean; bankai?: boolean; 
 export const ARM_STEPS = 24;
 
 /** Outfits: the clothing layer over the base body. */
-export const OUTFITS = ["Kuroshozoku", "Captain's haori", "Rotos whites", "Open jacket", "Seiyumi coat", "Mukuro form", "Dress"];
+export const OUTFITS = ["Shihakusho", "Captain's haori", "Arrancar whites", "Open jacket", "Quincy coat", "Hollow form", "Dress"];
 /** Accessories, any number of them. */
 export const ACCESSORIES: [string, string][] = [
   ["headband", "Headband"], ["scarf", "Scarf"], ["glasses", "Glasses"], ["hairpieces", "Hair pieces"], ["swordback", "Sword on back"],

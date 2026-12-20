@@ -12,15 +12,15 @@ const T = { STONE: 3, SANDSTONE: 13, QUARTZ: 18, DARK: 20, BRICK: 23, SANDBRICK:
 export const BREACH: Record<BreachKind, BreachInfo> = {
   lab: { name: "Abandoned Research Facility", realm: "living", wall: T.IRONBLOCK, gate: T.SHARDBLOCK, back: ["#0a1014", "#1a2a30"], light: 0.6, tint: [0, 10, 14], mote: "#7fe6ff", foes: ["caster", "hollow", "flyer"], boss: "brute", loot: "core" },
   shrine: { name: "Corrupted Shrine", realm: "living", wall: T.CLAYBRICK, gate: T.SHARDBLOCK, back: ["#140808", "#2a1414"], light: 0.55, tint: [20, 4, 6], mote: "#ff6a5a", foes: ["hollow", "leaper", "swordsman"], boss: "fishbone", loot: "sigil" },
-  outpost: { name: "Forgotten Tamamori Outpost", realm: "living", wall: T.PLANK_DARK, gate: T.IRONBLOCK, back: ["#0e0c10", "#22202a"], light: 0.6, tint: [6, 6, 12], mote: "#e8e8ee", foes: ["swordsman", "hollow", "caster"], boss: "brute", loot: "thread" },
+  outpost: { name: "Forgotten Soul Reaper Outpost", realm: "living", wall: T.PLANK_DARK, gate: T.IRONBLOCK, back: ["#0e0c10", "#22202a"], light: 0.6, tint: [6, 6, 12], mote: "#e8e8ee", foes: ["swordsman", "hollow", "caster"], boss: "brute", loot: "thread" },
   chamber: { name: "Ancient Underground Chamber", realm: "living", wall: T.DEEPBRICK, gate: T.QUARTZBLOCK, back: ["#08080a", "#1a1814"], light: 0.45, tint: [10, 8, 4], mote: "#d9b44a", foes: ["leaper", "hollow", "brute"], boss: "fishbone", loot: "relic" },
-  temple: { name: "Ancient Mukuro Temple", realm: "hueco", wall: T.SANDBRICK, gate: T.QUARTZBLOCK, back: ["#06040a", "#1a1424"], light: 0.5, tint: [14, 4, 24], mote: "#e8e4dc", foes: ["adjuchas", "hollow", "flyer"], boss: "adjuchas", loot: "essence" },
+  temple: { name: "Ancient Hollow Temple", realm: "hueco", wall: T.SANDBRICK, gate: T.QUARTZBLOCK, back: ["#06040a", "#1a1424"], light: 0.5, tint: [14, 4, 24], mote: "#e8e4dc", foes: ["adjuchas", "hollow", "flyer"], boss: "adjuchas", loot: "essence" },
   bones: { name: "Bone Cavern", realm: "hueco", wall: T.QUARTZBLOCK, gate: T.SANDSTONE, back: ["#0a0808", "#22201a"], light: 0.45, tint: [12, 10, 6], mote: "#f1ead8", foes: ["leaper", "fishbone", "hollow"], boss: "fishbone", loot: "fang" },
-  settlement: { name: "Abandoned Rotos Settlement", realm: "hueco", wall: T.WHITEWALL, gate: T.QUARTZBLOCK, back: ["#0a0a10", "#2a2a34"], light: 0.65, tint: [6, 6, 14], mote: "#cfd6ff", foes: ["swordsman", "adjuchas", "caster"], boss: "adjuchas", loot: "moon" },
-  menosruin: { name: "Ruins of the Coloso Forest", realm: "hueco", wall: T.DARK, gate: T.QUARTZ, back: ["#020104", "#14081e"], light: 0.4, tint: [18, 4, 30], mote: "#a45cff", foes: ["hollow", "flyer", "leaper"], boss: "brute", loot: "gillian" },
+  settlement: { name: "Abandoned Arrancar Settlement", realm: "hueco", wall: T.WHITEWALL, gate: T.QUARTZBLOCK, back: ["#0a0a10", "#2a2a34"], light: 0.65, tint: [6, 6, 14], mote: "#cfd6ff", foes: ["swordsman", "adjuchas", "caster"], boss: "adjuchas", loot: "moon" },
+  menosruin: { name: "Ruins of the Menos Forest", realm: "hueco", wall: T.DARK, gate: T.QUARTZ, back: ["#020104", "#14081e"], light: 0.4, tint: [18, 4, 30], mote: "#a45cff", foes: ["hollow", "flyer", "leaper"], boss: "brute", loot: "gillian" },
   archive: { name: "Sealed Archives", realm: "soul", wall: T.BRICK, gate: T.SHARDBLOCK, back: ["#100c08", "#2a2014"], light: 0.6, tint: [16, 10, 4], mote: "#ffe680", foes: ["swordsman", "caster", "flyer"], boss: "swordsman", loot: "respec" },
   grounds: { name: "Restricted Training Grounds", realm: "soul", wall: T.STONE, gate: T.IRONBLOCK, back: ["#0a0c10", "#202a34"], light: 0.7, tint: [4, 8, 16], mote: "#9fe8ff", foes: ["swordsman", "hollow", "leaper"], boss: "brute", loot: "elixir" },
-  sanctum: { name: "Ancient Shrine of the Seiten Court", realm: "soul", wall: T.QUARTZBLOCK, gate: T.SHARDBLOCK, back: ["#0c0a12", "#24203a"], light: 0.6, tint: [10, 6, 20], mote: "#c69bff", foes: ["caster", "swordsman", "flyer"], boss: "fishbone", loot: "seal" },
+  sanctum: { name: "Ancient Shrine of the Seireitei", realm: "soul", wall: T.QUARTZBLOCK, gate: T.SHARDBLOCK, back: ["#0c0a12", "#24203a"], light: 0.6, tint: [10, 6, 20], mote: "#c69bff", foes: ["caster", "swordsman", "flyer"], boss: "fishbone", loot: "seal" },
   district: { name: "Abandoned Underground District", realm: "soul", wall: T.CLAYBRICK, gate: T.IRONBLOCK, back: ["#0a0806", "#201a14"], light: 0.5, tint: [10, 8, 4], mote: "#ffb02b", foes: ["hollow", "swordsman", "leaper"], boss: "brute", loot: "butterfly" },
 };
 /** Breach kinds scattered by the seed in each realm. The Living World's Corrupted Shrines are not among them: there are
@@ -110,7 +110,7 @@ export const MODS: Record<ModId, { name: string; desc: string }> = {
   swift: { name: "Increased enemy speed", desc: "Every foe here moves faster" },
   reinforced: { name: "Reinforced enemies", desc: "Foes wear armour plates" },
   dark: { name: "Reduced visibility", desc: "The breach is darker" },
-  interference: { name: "Reiki interference", desc: "Spiritual abilities cost half again as much" },
+  interference: { name: "Reiatsu interference", desc: "Spiritual abilities cost half again as much" },
   guarded: { name: "Ancient protection", desc: "An ancient guardian waits by the treasure" },
   corrupted: { name: "Corrupted environment", desc: "The air itself strikes at you" },
   unstable: { name: "Spiritual instability", desc: "Foes burst when they fall" },
@@ -196,12 +196,12 @@ export function chestLoot(b: Breach, where: RoomKind, r: () => number): [Item, n
 
 /** Words cut into breach walls, copied onto Ancient Inscriptions. */
 export const INSCRIPTIONS = [
-  "Before the Sky Sovereign, the worlds were one, and souls flowed without end.",
-  "The first Mukuro were not monsters. They were the hungry, who forgot their names.",
-  "A Reiken is not forged. It is found, in the one who carries it.",
-  "The Seiyumi gather what the world gives. The Tamamori return what the world loses.",
+  "Before the Soul King, the worlds were one, and souls flowed without end.",
+  "The first Hollows were not monsters. They were the hungry, who forgot their names.",
+  "A Zanpakuto is not forged. It is found, in the one who carries it.",
+  "The Quincy gather what the world gives. The Shinigami return what the world loses.",
   "Every breach is a wound that did not heal. Something on the other side keeps it open.",
   "Masks crack from the inside first.",
-  "The Coloso Forest was once a sea of sand. The sand remembered being alive.",
+  "The Menos Forest was once a sea of sand. The sand remembered being alive.",
   "Who hides their pressure hides their heart. Look with the spirit, not the eyes.",
 ];

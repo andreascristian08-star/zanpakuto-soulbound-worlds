@@ -160,8 +160,8 @@ function RealmRows({ snap, game }: { snap: Snapshot; game?: Game }) {
             </div>
             <div className="text-xs text-white/70">{been || open ? d.blurb : "You do not know the way yet."}</div>
             {!been && r !== "living" && <div className="mt-1 text-xs text-[#ffd23c]">{r === "hueco"
-              ? (open ? "Fuse a fragment from each great Mukuro of the Living World into a Grieta Key at a Rift Altar, then use the key." : `To unlock: ${condText(d.needs)}, then fuse their fragments into a Grieta Key.`)
-              : (open ? "Find one of Takamahara's gates, a Kamimon, and step through." : `To unlock: ${condText(d.needs)}. Then any Kamimon gate opens for you.`)}</div>}
+              ? (open ? "Fuse a fragment from each great Hollow of the Living World into a Garganta Key at a Rift Altar, then use the key." : `To unlock: ${condText(d.needs)}, then fuse their fragments into a Garganta Key.`)
+              : (open ? "Find one of Soul Society's gates, a Senkaimon, and step through." : `To unlock: ${condText(d.needs)}. Then any Senkaimon gate opens for you.`)}</div>}
             {game && snap.travel && !here && (block
               ? <div className="mt-1 text-xs text-white/50">{block}</div>
               : <button type="button" className={`${BTN} mt-2 border-primary`} onClick={() => game.travel(r)}>Travel to {d.name}</button>)}
@@ -202,7 +202,7 @@ export function DialogLayer({ snap, game }: { snap: Snapshot; game: Game }) {
   }
   return (
     <div className={`absolute left-1/2 top-1/2 w-[min(36rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 p-4 ${PANEL}`} role="dialog" aria-label="Realm travel" data-testid="dialog">
-      <div className="mb-2 flex items-center justify-between"><h2 className="font-display text-2xl">{d.id === "hueco" ? "Grieta" : "Kamimon"}</h2><button type="button" className={BTN} onClick={() => game.closeDialog()}>Step back</button></div>
+      <div className="mb-2 flex items-center justify-between"><h2 className="font-display text-2xl">{d.id === "hueco" ? "Garganta" : "Senkaimon"}</h2><button type="button" className={BTN} onClick={() => game.closeDialog()}>Step back</button></div>
       <RealmRows snap={snap} game={game} />
     </div>
   );

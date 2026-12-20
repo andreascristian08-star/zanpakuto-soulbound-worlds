@@ -19,7 +19,7 @@ const step = (g: Game, s: number) => { for (let t = 0; t < s; t += 1 / 60) g.upd
 const ground = (g: Game) => { const x = Math.floor((g.p.x + 6) / 16); g.p.y = (g.topAt(x)! - 2) * 16 + 4; g.p.vy = 0; step(g, 0.3); };
 
 describe("race movement", () => {
-  it("each race moves its own way: Shunsoku jumps ahead, Zumbido bursts, Kosoku glides", () => {
+  it("each race moves its own way: Shunpo jumps ahead, Sonido bursts, Hirenkyaku glides", () => {
     for (const race of ["reaper", "hollow", "quincy"] as const) {
       const g = make(race); ground(g);
       expect(g.moveStyle()).toBe(race === "reaper" ? "shunpo" : race === "hollow" ? "sonido" : "hirenkyaku");
@@ -29,7 +29,7 @@ describe("race movement", () => {
       expect(g.prog.move[g.moveStyle()]).toBe(1);
     }
   });
-  it("has a cooldown, costs reiki, and is not in the air until mastery 1", () => {
+  it("has a cooldown, costs reiatsu, and is not in the air until mastery 1", () => {
     const g = make("reaper"); ground(g);
     const rei = g.p.rei;
     expect(g.raceMove()).toBe(true);
@@ -40,7 +40,7 @@ describe("race movement", () => {
     g.prog.move.shunpo = MOVE_XP[1]!;
     expect(g.raceMove()).toBe(true);
   });
-  it("mastery unlocks chains: two steps in a row at Shunsoku mastery 2", () => {
+  it("mastery unlocks chains: two steps in a row at Shunpo mastery 2", () => {
     const g = make("reaper"); ground(g);
     g.prog.move.shunpo = MOVE_XP[2]!;
     expect(moveStats("shunpo", 2).chains).toBe(2);
@@ -48,7 +48,7 @@ describe("race movement", () => {
     expect(g.raceMove()).toBe(true); step(g, 0.15);
     expect(g.raceMove()).toBe(false);
   });
-  it("Shunsoku never passes through rock", () => {
+  it("Shunpo never passes through rock", () => {
     const g = make("reaper"); ground(g);
     const tx = Math.floor((g.p.x + 6) / 16);
     for (let y = -40; y < 40; y++) g.set(tx + 3, Math.floor(g.p.y / 16) + y, 3); // a stone wall three blocks ahead
@@ -64,7 +64,7 @@ describe("race movement", () => {
     ground(g); expect(g.raceMove()).toBe(true);
     expect(g.prog.move.sonido).toBe(1); expect(g.prog.move.shunpo ?? 0).toBe(0); // each style keeps its own mastery
   });
-  it("Kosoku carries the player through the air without falling", () => {
+  it("Hirenkyaku carries the player through the air without falling", () => {
     const g = make("quincy"); ground(g);
     g.p.y -= 200; g.p.ground = false; g.p.vy = 0;
     const y0 = g.p.y; g.keys.add("d"); g.raceMove(); step(g, 0.15); g.keys.delete("d");

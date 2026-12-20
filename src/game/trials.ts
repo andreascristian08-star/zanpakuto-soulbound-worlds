@@ -89,7 +89,7 @@ export const TRIALS: Record<FormId, TrialDef> = {
 export const STEP = { called: 0, echoes: 1, duel: 2 } as const;
 
 /** What the spirit is called before it gives its name. */
-export function spiritTitle(race: Race) { return race === "reaper" ? "Your reiken's spirit" : race === "hollow" ? "Your instinct" : "The light in your blood"; }
+export function spiritTitle(race: Race) { return race === "reaper" ? "Your zanpakuto's spirit" : race === "hollow" ? "Your instinct" : "The light in your blood"; }
 export const HAZARD_NAME: Record<Hazard, string> = { embers: "falling embers", frost: "freezing ground", lightning: "lightning strikes", gust: "howling gusts", tide: "a rising tide", dark: "a smothering dark", mirror: "mirrored echoes", poison: "pools of rot", rocks: "falling stones", drain: "a thirst that drinks your life" };
 
 // ---------- words ----------
@@ -103,7 +103,7 @@ const W: Record<Persona, Partial<Record<Moment, string[]>>> = {
   stern: { call: ["Can you hear me?", "Answer.", "You are not listening."], enter: ["Stand up straight.", "This place is your discipline."], wave: ["Again. Without hesitation.", "Your form is sloppy."], duel: ["Defend yourself.", "Show me control."], half: ["Adequate. Continue."], win: ["Acceptable. You may use my name."], lose: ["Insufficient. Train."], retry: ["You return. Begin."] },
 };
 const HOLLOW_W: Partial<Record<Moment, string[]>> = { call: ["...hungry...", "Can you hear me? I'm so hungry.", "Let me out. Let me EAT."], enter: ["Here we are. Just us.", "Smell that? Fear. Yours."], wave: ["Devour them!", "More... more..."], duel: ["Now I eat YOU.", "Only one of us gets to be the real one."], half: ["You bite back. Good."], win: ["Fine... we hunt together now."], lose: ["Tasty. Come back fatter."], retry: ["You came back to feed me."] };
-const QUINCY_W: Partial<Record<Moment, string[]>> = { call: ["Can you hear me? The light in your blood...", "Your ancestors are watching.", "Gather it. All of it."], enter: ["This is the light you carry.", "Every Seiyumi who came before stood here."], wave: ["Strike them down. Waste nothing.", "Gather the seirei of the fallen."], duel: ["Show me your bow.", "Hold nothing back."], half: ["Your aim steadies."], win: ["The light accepts you."], lose: ["Your light wavers. Return."], retry: ["Again. The light is patient."] };
+const QUINCY_W: Partial<Record<Moment, string[]>> = { call: ["Can you hear me? The light in your blood...", "Your ancestors are watching.", "Gather it. All of it."], enter: ["This is the light you carry.", "Every Quincy who came before stood here."], wave: ["Strike them down. Waste nothing.", "Gather the reishi of the fallen."], duel: ["Show me your bow.", "Hold nothing back."], half: ["Your aim steadies."], win: ["The light accepts you."], lose: ["Your light wavers. Return."], retry: ["Again. The light is patient."] };
 /** The spirit's lines for a moment: its temperament's own, a Hollow's or a Quincy's, with its element in them, and
  *  more as the trials go on (a later trial knows the earlier ones). Hybrids hear the other blood stir too. */
 export function linesFor(race: Race, power: Power, moment: Moment, tier: number, tries: number, hybrid: boolean): string[] {
@@ -113,7 +113,7 @@ export function linesFor(race: Race, power: Power, moment: Moment, tier: number,
   const el = power.element;
   if (moment === "enter") lines.push(EL_LINE[el]);
   if (moment === "win") lines.push(race === "reaper" ? `My name is ${power.name}!` : race === "hollow" ? `Call our name: ${power.name}!` : `Your power: ${power.name}${power.second ? ` — "${power.second}"` : ""}!`);
-  if (tier >= 2 && moment === "duel") lines.unshift(race === "reaper" ? "You think Kaiho is enough? Bring me to my knees, then." : race === "hollow" ? "You wore my shape. Now become something more." : "Your wings are not your letter. Read it.");
+  if (tier >= 2 && moment === "duel") lines.unshift(race === "reaper" ? "You think Shikai is enough? Bring me to my knees, then." : race === "hollow" ? "You wore my shape. Now become something more." : "Your wings are not your letter. Read it.");
   if (tier >= 3 && moment === "enter") lines.unshift("So. You have come to see what I truly am.");
   if (moment === "retry" && tries >= 3) lines.push("How many times will you fall? ...As many as it takes, I suppose.");
   if (hybrid && moment === "enter") lines.push(race === "hollow" ? "Something else lives in you. I can smell it." : race === "reaper" ? "There is another power beside me. It does not frighten me." : "Your blood is mixed. The light still answers.");

@@ -127,8 +127,3 @@ use the editor.
 - Fog: drawFog (cached soft noise textures per light level, three parallax layers anchored to the ground).
 - Scattered breaches move on when cleared too: `breachGens` ("realm:stretch" → times, world state, host `bg`, req op "bfall"); breachesIn takes the generation per stretch.
 - HUD vitals (Vitals.tsx) redraw at most every STEP_MS from pre-drawn sprites and banded fills; keep per-pixel loops out of them.
-
-## Names (the game is sold)
-- Everything a player can read uses this game's own names: Tamamori / Mukuro / Seiyumi, Reiken, Kaiho / Shinkai / Zenkai, Reiki, Takamahara, Páramo Blanco and so on. Never write names, terms or catchphrases from other works into display text.
-- Code ids stay as they were ("reaper", "hollow", "quincy", item and NPC ids) so saves keep working. Old saved power ids and wielder names are mapped by fingerprint (`nameKey` in zanpakuto.ts, `RENAMED` in races.ts, `bladeOf`).
-- The boss art sheets in public/bosses were drawn from outside reference sheets and should be redrawn before release.

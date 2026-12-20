@@ -24,7 +24,7 @@ export const rarityName = (s: Slot) => RARITY_NAME[rarityOf(s)];
 /** Lines of numbers for a tooltip: damage, attack speed and reach for weapons; power and tier for tools. */
 export function statLines(s: Slot): string[] {
   const w = WEAPONS[s], t = TOOLS[s as Item];
-  if (w) return [`${w.dmg} damage`, `${w.speed.toFixed(1)} attacks a second`, `${w.range} reach`, ...(w.perk ? [`Perk: ${w.perk}`] : []), ...(w.rei ? [`${w.rei} reiki a shot`] : [])];
+  if (w) return [`${w.dmg} damage`, `${w.speed.toFixed(1)} attacks a second`, `${w.range} reach`, ...(w.perk ? [`Perk: ${w.perk}`] : []), ...(w.rei ? [`${w.rei} reiatsu a shot`] : [])];
   if (t) return [`${t.kind === "pick" ? "Pickaxe" : t.kind === "axe" ? "Axe" : "Shovel"} · tier ${t.tier}`, `Mining power ${t.power}`];
   if (s === "hammer") return ["Places and removes background walls"];
   return [];

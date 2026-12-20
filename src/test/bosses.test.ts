@@ -15,7 +15,7 @@ const bossOf = (g: Game) => g.enemies.find((e) => e.kind === "kyoru" || e.kind =
 const run = (g: Game, s: number) => { for (let t = 0; t < s; t += 1 / 60) g.update(1 / 60); };
 
 describe("boss numbers (the owner's)", () => {
-  it("Coloso 500, Kyoru 350, El Pescador 700 then 900, and the listed damage", () => {
+  it("Menos Grande 500, Kyoru 350, Grand Fischer 700 then 900, and the listed damage", () => {
     const m = bossById("menos")!, k = bossById("kyoru")!, f = bossById("fischer")!;
     expect([m.hp, m.dmg, m.atk["stompDmg"], m.atk["ceroDmg"], m.atk["ceroTick"]]).toEqual([500, 8, 15, 8, 0.5]);
     expect([k.hp, k.atk["swordDmg"], k.atk["slashDmg"], k.atk["slashLen"], k.atk["slashHigh"]]).toEqual([350, 20, 20, 20, 7]);
@@ -47,7 +47,7 @@ describe("Kyoru", () => {
     const g = summon(), k = bossOf(g);
     expect(k.max).toBe(350);
     expect(g.cine?.kind).toBe("kyoru");
-    expect(g.cine?.title).toBe("KYORU – ROTOS");
+    expect(g.cine?.title).toBe("KYORU – ARRANCAR");
     g.hurtEnemy(k, 50, 1, false);
     expect(k.hp).toBe(350);
     run(g, 4);
@@ -65,7 +65,7 @@ describe("Kyoru", () => {
     expect(Math.round(Math.abs(s.vx) * s.life)).toBe(20 * 16);
     expect(s.tall! * 2).toBe(7 * 16);
   });
-  it("never stands still: over a fight he dashes, cuts, throws slashes and fires Rayo volleys and the Cross Rayo", () => {
+  it("never stands still: over a fight he dashes, cuts, throws slashes and fires Cero volleys and the Cross Cero", () => {
     const g = summon(), k = bossOf(g), seen = new Set<number>();
     run(g, 4);
     for (let i = 0; i < 60 * 40; i++) { g.p.hp = 9999; g.update(1 / 60); seen.add(k.state); }
@@ -73,7 +73,7 @@ describe("Kyoru", () => {
   });
 });
 
-describe("El Pescador", () => {
+describe("Grand Fischer", () => {
   const meet = () => {
     const g = fresh();
     g.story.bosses.push("menos", "kyoru");
@@ -86,12 +86,12 @@ describe("El Pescador", () => {
     expect(girl.choice?.answers[0]!.reply).not.toEqual(girl.choice?.answers[1]!.reply);
     expect(girl.choice?.open.slice(0, 3)).toEqual(["Oh... you're here...", "I'm so glad...", "I was so alone..."]);
   });
-  it("transforms from the girl in a cinematic, then fights as the Mukuro at 700", () => {
+  it("transforms from the girl in a cinematic, then fights as the Hollow at 700", () => {
     const g = meet(), b = bossById("fischer")!;
     g.spawnBoss(b, { x: g.p.x + 100, y: g.p.y });
     const f = bossOf(g);
     expect(g.cine?.kind).toBe("girl");
-    expect(g.cine?.title).toBe("EL PESCADOR – THE TRUE FORM REVEALED");
+    expect(g.cine?.title).toBe("GRAND FISCHER – THE TRUE FORM REVEALED");
     g.hurtEnemy(f, 100, 1, false);
     expect(f.hp).toBe(700);
     run(g, 5.2);
@@ -106,7 +106,7 @@ describe("El Pescador", () => {
     f.hp = 0;
     g.updateEnemies(1 / 60);
     expect(g.cine?.kind).toBe("mask");
-    expect(g.cine?.title).toBe("EL PESCADOR – AWAKENED FORM");
+    expect(g.cine?.title).toBe("GRAND FISCHER – AWAKENED FORM");
     expect(g.story.bosses).not.toContain("fischer");
     expect(g.enemies).toContain(f);
     expect(g.projs.filter((q) => !q.friendly)).toHaveLength(0);
@@ -114,7 +114,7 @@ describe("El Pescador", () => {
     expect(g.cine).toBeNull();
     expect(f.ph).toBe(2);
     expect(f.max).toBe(900);
-    expect(g.snapshot().boss?.name).toBe("Awakened El Pescador");
+    expect(g.snapshot().boss?.name).toBe("Awakened Grand Fischer");
     expect(f.h).toBeLessThan(64); // a man-sized body now
     f.hp = 0;
     g.updateEnemies(1 / 60);

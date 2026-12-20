@@ -91,11 +91,11 @@ function Attributes({ snap, game }: { snap: Snapshot; game: Game }) {
         {!confirm
           ? <button type="button" className={`${BTN} ml-auto`} disabled={planned === 0} onClick={() => setConfirm(true)} data-testid="spend">Spend {planned} point{planned === 1 ? "" : "s"}</button>
           : <>
-              <span className="ml-auto text-sm text-[#ffd23c]">Spend for good? Only a Kioku Charm can take them back.</span>
+              <span className="ml-auto text-sm text-[#ffd23c]">Spend for good? Only a Kikanshinki can take them back.</span>
               <button type="button" className={BTN} onClick={() => setConfirm(false)}>Cancel</button>
               <button type="button" className={`${BTN} border-primary`} onClick={apply} data-testid="confirm-spend">Confirm</button>
             </>}
-        {snap.inv.respec > 0 && <button type="button" className={BTN} onClick={() => { if (window.confirm("Use a Kioku Charm to take back every attribute point?")) game.useRespec(); }}>Reset with Kikanshinki ({snap.inv.respec})</button>}
+        {snap.inv.respec > 0 && <button type="button" className={BTN} onClick={() => { if (window.confirm("Use a Kikanshinki to take back every attribute point?")) game.useRespec(); }}>Reset with Kikanshinki ({snap.inv.respec})</button>}
       </div>
     </div>
   );
@@ -146,7 +146,7 @@ function Powers({ snap }: { snap: Snapshot }) {
           {snap.revealed ? (
             <>
               <div className="font-display text-xl" style={{ color: ELEMENT_COLOR[p.element] }}>{p.name}</div>
-              <div className="text-sm text-white/70">{p.wielder !== "???" && `Of ${p.wielder}. `}Signature: {p.technique}. {ELEMENT_EFFECT[p.element]}.{p.second ? ` Sigil: “${p.second}”.` : ""}</div>
+              <div className="text-sm text-white/70">{p.wielder !== "???" && `Of ${p.wielder}. `}Signature: {p.technique}. {ELEMENT_EFFECT[p.element]}.{p.second ? ` Schrift: “${p.second}”.` : ""}</div>
             </>
           ) : (
             <>

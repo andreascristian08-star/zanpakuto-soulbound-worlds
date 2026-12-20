@@ -18,7 +18,7 @@ describe("game engine", () => {
     g.mouse = { x: 700, y: 300, down: true };
     g.update(1 / 60);
     expect(g.enemies.some((e) => e.kind === "grande")).toBe(true);
-    expect(g.snapshot().boss?.name).toBe("Coloso");
+    expect(g.snapshot().boss?.name).toBe("Menos Grande");
     g.sel = 0;
     const ids = ["wave", "byakurai", "shakkaho", "rikujo", "shunpo", "kaido", "bankai", "hollow", "final"] as const;
     for (let i = 0; i < 6000; i++) {
@@ -111,7 +111,7 @@ describe("game engine", () => {
     expect(framesToDig("pick_stone", 3)).toBeLessThan(framesToDig("pick", 3));
   });
 
-  it("Fuseki only breaks with a Seirei Pickaxe or better", () => {
+  it("Sekkiseki only breaks with a Reishi Pickaxe or better", () => {
     expect(framesToDig("pick", 8)).toBe(600);
     expect(framesToDig("pick_stone", 8)).toBe(600);
     expect(framesToDig("pick_reishi", 8)).toBeLessThan(600);
@@ -232,7 +232,7 @@ describe("game engine", () => {
     expect(rs.find((r) => r.id === "edge4")!.cost.seal).toBe(1);
   });
 
-  it("a Grieta Key, fused from every Living World boss fragment, carries you to Páramo Blanco and back", () => {
+  it("a Garganta Key, fused from every Living World boss fragment, carries you to Hueco Mundo and back", () => {
     const g = new Game(fakeCanvas(), z, 24);
     const tx = Math.floor(g.p.x / 16), ty = Math.floor(g.p.y / 16);
     const keyR = recipes(z).find((r) => r.id === "gkey")!, altarR = recipes(z).find((r) => r.id === "altar")!;
@@ -242,7 +242,7 @@ describe("game engine", () => {
     for (const b of BOSSES) for (const [item] of b.drops) expect(item.startsWith("frag_")).toBe(false);
     expect(g.travel("hueco", true)).toBe(false); // no key
     g.set(tx + 1, ty, 48); // an old Garganta someone placed: sealed without a key
-    expect(g.travelBlock("hueco")).toMatch(/Grieta Key/);
+    expect(g.travelBlock("hueco")).toMatch(/Garganta Key/);
     g.set(tx + 1, ty, 0);
     // beat every boss: each leaves its fragment
     for (const b of KEY_BOSSES) g.reward({ kind: "boss", max: b.hp, x: g.p.x, y: g.p.y, w: 10, h: 10, boss: b.id });
@@ -265,10 +265,10 @@ describe("game engine", () => {
     expect(h.useKey()).toBe(true);
     expect(h.realm).toBe("living");
     expect([h.p.x, h.p.y]).toEqual(home);
-    expect(h.travelBlock("soul", true)).toMatch(/No key opens Takamahara/);
+    expect(h.travelBlock("soul", true)).toMatch(/No key opens Soul Society/);
   });
 
-  it("Takamahara opens only through its own gates, and only after the desert's king", () => {
+  it("Soul Society opens only through its own gates, and only after the desert's king", () => {
     for (const seed of [24, 25, 26]) {
       const g = new Game(fakeCanvas(), z, seed);
       const gates = g.sites.living!.filter((s) => s.kind === "senkaimon");
@@ -278,14 +278,14 @@ describe("game engine", () => {
       expect(g.get(s0.x + 1, s0.y - 1)).toBe(47); // with a stone explaining it
       g.p.x = (s0.x + 4) * 16; g.p.y = (s0.y - 1) * 16 - 14;
       expect(g.gateNear()).toBe(true);
-      expect(g.travelBlock("soul")).toMatch(/Rey Vacío/); // sealed until then
+      expect(g.travelBlock("soul")).toMatch(/Vasto Lorde/); // sealed until then
       g.story.bosses.push("menos", "kyoru", "fischer", "vasto");
       g.give("gkey", 1);
       expect(g.travelBlock("soul", true)).not.toBeNull(); // the key cannot get round the gates
       // a Senkaimon the player builds is not one of Soul Society's: it never opens
       const fx = Math.floor(g.p.x / 16) + 30, fy = g.top[fx]! - 1;
       g.set(fx, fy, 49); g.p.x = fx * 16; g.p.y = fy * 16 - 14;
-      expect(g.travelBlock("soul")).toMatch(/not raised by Takamahara/);
+      expect(g.travelBlock("soul")).toMatch(/not raised by Soul Society/);
       g.p.x = (s0.x + 4) * 16; g.p.y = (s0.y - 1) * 16 - 14;
       expect(g.travel("soul")).toBe(true);
       expect(g.realm).toBe("soul");
@@ -293,7 +293,7 @@ describe("game engine", () => {
       expect(g.sites.soul!.some((s) => s.kind === "senkaimon")).toBe(true);
       expect(g.travel("living")).toBe(true);
       g.give("butterfly", 1);
-      expect(g.nearestGate()).toMatch(/Kamimon|gate in front/);
+      expect(g.nearestGate()).toMatch(/Senkaimon|gate in front/);
     }
   });
 

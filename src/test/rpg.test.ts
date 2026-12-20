@@ -151,7 +151,7 @@ describe("attributes and skills", () => {
 });
 
 describe("combat controls", () => {
-  it("a Seiyumi bow aims with right click and spends reiki on every shot", () => {
+  it("a Quincy bow aims with right click and spends reiatsu on every shot", () => {
     const g = make("quincy");
     g.sel = g.hotbar.indexOf("kojaku");
     const rei = g.p.rei;
