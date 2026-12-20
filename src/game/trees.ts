@@ -102,6 +102,36 @@ const BARK: Record<string, string[]> = { // [outline, dark, mid, light]
   corrupt: ["#0a0410", "#1e1028", "#2a1a34", "#4a2a5a"],
 };
 
+// ---------- the seasons ----------
+export type TreeSeason = "spring" | "summer" | "autumn" | "winter";
+/** Spring: fresh, light greens. Autumn: each kind turns its own colour. Summer is the usual palette. */
+const SEASON_LEAF: Record<"spring" | "autumn", Record<string, string[]>> = {
+  spring: {
+    oak: ["#0c2a16", "#2a6a2a", "#3f8f3c", "#5fb24e", "#9ade78"], birch: ["#0e3018", "#2f7a34", "#4ca448", "#72c860", "#b4ec8c"],
+    bushy: ["#0a2614", "#226026", "#348238", "#4aa448", "#86d06a"], willow: ["#123a14", "#3a7a2a", "#5a9a38", "#80bc4e", "#c0e888"],
+    ancient: ["#071c10", "#1a4e26", "#2a6c32", "#3e8a3e", "#b8dc70"],
+  },
+  autumn: {
+    oak: ["#2a1206", "#8a3416", "#c45a22", "#e08a30", "#f4c050"], birch: ["#2a2008", "#a8801e", "#d8b030", "#f0d050", "#fff0a0"],
+    bushy: ["#2a0a06", "#7a1a12", "#b0301c", "#d85a2a", "#f09a48"], willow: ["#2a2a08", "#7a7a20", "#a8a030", "#c8c048", "#e8e080"],
+    ancient: ["#1e1206", "#6a4a14", "#9a7020", "#c09a38", "#e8d070"], cherry: ["#3a1008", "#a03a1e", "#c85a2a", "#e08040", "#f8b070"],
+  },
+};
+/** Trees that drop their leaves for winter (the rest keep them, under snow). */
+const WINTER_BARE = new Set<TreeKind>(["oak", "birch", "bushy", "willow", "autumn", "cherry"]);
+/** The colours of leaves falling from a tree in a season (none from a bare winter tree). */
+export function leafColors(kind: TreeKind, season: TreeSeason): string[] {
+  if (season === "winter" && WINTER_BARE.has(kind)) return [];
+  if (season === "autumn" || season === "spring") { const pal = SEASON_LEAF[season][kind]; if (pal) return season === "spring" && (kind === "oak" || kind === "bushy") ? [...pal.slice(2), "#ffd0e4", "#ffffff"] : pal.slice(1); }
+  return TREE[kind].leaves;
+}
+/** Snow lying on every upper edge of a picture: the first pixel under open sky white, often the one below too. */
+function snowCap(p: Pix) {
+  const tops: [number, number][] = [];
+  for (let x = 0; x < p.w; x++) for (let y = 1; y < p.h; y++) if (filled(p, x, y) && !filled(p, x, y - 1)) tops.push([x, y]);
+  for (const [x, y] of tops) { put(p, x, y - 1, "#ffffff"); put(p, x, y, hash(x, y, 9) < 0.5 ? "#ffffff" : "#dfe9f2"); }
+}
+
 /** The trunk: `h` blocks tall, with bark texture and a flared foot. */
 export function paintTrunk(kind: TreeKind, h: number, variant: number): Pix {
   const tall = h * 16, wide = kind === "palm" ? 7 : kind === "ancient" ? 14 : kind === "birch" || kind === "pine" || kind === "snowpine" ? 8 : kind === "hueco" ? 6 : kind === "dead" ? 9 : 10;
@@ -131,8 +161,13 @@ export function paintTrunk(kind: TreeKind, h: number, variant: number): Pix {
 }
 
 /** The crown (leaves or branches), positioned so its (ox, oy) is the top of the trunk. */
-export function paintCrown(kind: TreeKind, h: number, variant: number): Pix {
+export function paintCrown(kind: TreeKind, h: number, variant: number, season: TreeSeason = "summer"): Pix {
   const r = rng(variant * 7919 + h * 31 + kind.length);
+  if (season === "winter") { // bare branches or evergreen leaves, under snow
+    if (kind === "pine") return pine("snowpine", h, r);
+    if (WINTER_BARE.has(kind)) { const p = bare(kind, h, r); snowCap(p); return p; }
+    if (kind !== "snowpine" && kind !== "dead" && kind !== "hueco" && kind !== "corrupt") { const p = paintCrown(kind, h, variant, "summer"); snowCap(p); return p; }
+  }
   if (kind === "pine" || kind === "snowpine") return pine(kind, h, r);
   if (kind === "dead" || kind === "hueco" || kind === "corrupt") return bare(kind, h, r);
   if (kind === "palm") return palm(h, variant, r);
@@ -151,7 +186,7 @@ export function paintCrown(kind: TreeKind, h: number, variant: number): Pix {
   }
   for (let i = 0; i < 3; i++) clumps.push([cx + (i - 1) * rx * 0.3, cy + (i - 1) * ry * 0.25, Math.min(rx, ry) * 0.7]);
   clumps.sort((a, b) => b[1] - a[1]); // lower clumps first, upper ones overlap them
-  const pal = LEAF[kind] ?? LEAF["oak"]!;
+  const pal = (season === "spring" || season === "autumn" ? SEASON_LEAF[season][kind] : undefined) ?? LEAF[kind] ?? LEAF["oak"]!;
   for (const [x0, y0, rr] of clumps) {
     for (let y = Math.floor(y0 - rr - 2); y <= y0 + rr + 2; y++) for (let x = Math.floor(x0 - rr - 2); x <= x0 + rr + 2; x++) {
       const dx = x - x0, dy = y - y0, d = Math.hypot(dx, dy) / rr;
@@ -167,6 +202,9 @@ export function paintCrown(kind: TreeKind, h: number, variant: number): Pix {
     if (!filled(p, x, y) || !filled(p, x + 1, y)) continue;
     const up = y < cy;
     put(p, x, y, up ? pal[4]! : pal[1]!); put(p, x + 1, y, up ? pal[3]! : pal[1]!);
+  }
+  if (season === "spring" && (kind === "oak" || kind === "bushy" || kind === "ancient" || kind === "birch")) for (let i = 0; i < 26; i++) { // blossom
+    const x = Math.floor(r() * W), y = Math.floor(r() * H); if (filled(p, x, y)) { put(p, x, y, i % 3 ? "#ffd0e4" : "#ffffff"); if (i % 4 === 0) put(p, x + 1, y, "#f3a6c8"); }
   }
   if (kind === "spirit") for (let i = 0; i < 14; i++) { const x = Math.floor(r() * W), y = Math.floor(r() * H); if (filled(p, x, y)) put(p, x, y, "#ffffff"); }
   if (kind === "willow") for (let x = 2; x < W - 2; x += 2) { // long hanging strands, the willow's own shape

@@ -109,3 +109,7 @@ use the editor.
 - No breach mouth within a few blocks of original water (origWet), and spawnEnemy skips spots with water (wetNear).
 - Boat: `boat` item, boardBoat/leaveBoat/sail; netState `bt` lets others draw it. Breath: BREATH_PER_BUBBLE seconds per bubble, 6 (9 with a tide_charm), updateBreath in update, drawBreath in render.
 - Deep sea: coast basins, oysters (OYSTER drops pearl) and wrecks (WRECK_WOOD, sunken chests use seaLoot) only in chunks outside `seaFront` (saved; old worlds keep explored coasts as they were).
+
+## Seasons and the shared sky (weather.ts, trees.ts)
+- The Living World has one sky: spellKind draws from SEASON_SKY by season, then localKind shows it per biome (snow biome and winter: rain→snow, heavy/storm→heavysnow; desert: wind→sand, heavy/storm→rain; corruption: storm→spirit). Hueco and Soul Society keep REALM_SKY.
+- Season = seasonOf(real UTC date) (Game.season(), pin with seasonPin in tests). Trees repaint per season (paintCrown season arg, cache key includes it), leafColors for falling leaves, drawSeasonTop paints snow / fallen leaves / flowers over open ground (render only). The snow biome is unchanged all year.

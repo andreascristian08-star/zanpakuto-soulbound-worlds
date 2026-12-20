@@ -22,9 +22,9 @@ import { CW, chunkIndex, chunkStart, makeChunk, outerBiome, type Chunk } from ".
 import { makeLivingChunk } from "./livingchunk";
 import { EVENT_TEXT, REMNANT_TEXT, type WorldEvent } from "./recurring";
 import { REGION, regionBiome, regionStart } from "./biomes";
-import { WEATHER_NAME, lightningAt, weatherAt, type Climate, type WeatherNow } from "./weather";
+import { SEASON_NAME, WEATHER_NAME, lightningAt, seasonOf, weatherAt, type Climate, type Season, type WeatherNow } from "./weather";
 import { LBIOME_NAME, OLD_KIND, biomeAt, type LBiome } from "./biomes";
-import { TREE, bareKind, paintCrown, paintTrunk, type Pix, type TreeKind } from "./trees";
+import { TREE, bareKind, leafColors, paintCrown, paintTrunk, type Pix, type TreeKind } from "./trees";
 import { makeTablets, type Tablet, type TabletSlot } from "./tablets";
 import { BOSSES, BOSS_ORDER, KEY_BOSSES, NPCS, REALMS, REALM_ORDER, TABLETS, bossBlockers, bossById, chapterOf, condText, holds, loreById, newStory, npcById, questById, questReady, questsDue, questsActive, questsOffered, reportTo,
   type BossDef, type BossId, type Cond, type NpcDef, type Realm, type SiteKind, type StoryState } from "./story";
@@ -802,6 +802,7 @@ export interface Snapshot {
   /** The ability loadout in use and the saved ones; mastery of each ability; a race combination under way. */
   loadout: LoadoutSnap; abil: AbilSnap[]; knowledge: KnowSnap; challenge: ChallengeSnap; combo: { name: string; step: number; next: string; t: number } | null; combos: { name: string; steps: string[]; done: number }[];
   /** The weather here now. */ weather: { kind: string; name: string };
+  /** The real season in the Living World ("" elsewhere). */ season: string;
   /** A rare world event touching this place today. */ event: { name: string; text: string } | null;
   /** What the land's remnants have told this player. */ discoveries: string[];
   /** Spiritual sensing: on now, cooldown left, its cost. */ sense: { on: boolean; cd: number; cost: number };
@@ -5879,7 +5880,8 @@ export class Game {
     this.treeShake.set(tx, { t: 0.35, dir });
     this.sfxChop(tr.kind, 1);
     for (let i = 0; i < 5; i++) this.parts.push({ x: tx * TS + 8 - dir * 5, y: ty * TS + 6 + i * 2, vx: -dir * (40 + Math.random() * 90), vy: -60 - Math.random() * 90, life: 0.45, color: info.bark, s: 2, g: 500 });
-    if (tr.crown && info.leaves.length) for (let i = 0; i < 4; i++) this.addLeaf(tx * TS + 8 + (Math.random() - 0.5) * 40, (tr.top - 1) * TS + Math.random() * 30, info.leaves);
+    const lc = leafColors(tr.kind, this.landSeason());
+    if (tr.crown && lc.length) for (let i = 0; i < 4; i++) this.addLeaf(tx * TS + 8 + (Math.random() - 0.5) * 40, (tr.top - 1) * TS + Math.random() * 30, lc);
   }
   sfxChop(k: TreeKind, v: number) {
     if (this.sfx.muted) return;
@@ -5904,8 +5906,8 @@ export class Game {
       f.t += dt;
       if (f.t > 1.05 && f.t - dt <= 1.05) { // it lands: a thud and a burst of leaves
         this.shake = Math.min(10, this.shake + 3); this.sfxChop(f.kind, 1.4);
-        const info = TREE[f.kind], len = f.h * TS;
-        for (let i = 0; i < 18 && info.leaves.length && f.crown; i++) this.addLeaf(f.x * TS + 8 + f.dir * (len * 0.6 + Math.random() * len * 0.6), f.y * TS - 10 - Math.random() * 20, info.leaves);
+        const info = TREE[f.kind], len = f.h * TS, lc = leafColors(f.kind, this.landSeason());
+        for (let i = 0; i < 18 && lc.length && f.crown; i++) this.addLeaf(f.x * TS + 8 + f.dir * (len * 0.6 + Math.random() * len * 0.6), f.y * TS - 10 - Math.random() * 20, lc);
         for (let i = 0; i < 10; i++) this.parts.push({ x: f.x * TS + 8 + f.dir * Math.random() * len, y: f.y * TS - 4, vx: (Math.random() - 0.5) * 120, vy: -Math.random() * 140, life: 0.6, color: info.bark, s: 2, g: 500 });
       }
     }
@@ -5913,11 +5915,11 @@ export class Game {
     // falling leaves from trees on screen
     if (this.vw > 0) {
       const x0 = Math.floor(this.cam.x / TS) - 2, x1 = Math.ceil((this.cam.x + this.vw) / TS) + 2, ytop = this.cam.y / TS - 12, ybot = (this.cam.y + this.vh) / TS + 14;
-      const shedMul = 1 + Math.abs(this.wind) * 2.5;
+      const sea = this.landSeason(), shedMul = (1 + Math.abs(this.wind) * 2.5) * (sea === "autumn" ? 4 : sea === "spring" ? 1.5 : 1); // autumn: leaves come down all the time
       for (let x = x0; x <= x1; x++) for (const tr of this.treesIn(x)) {
         if (!tr.crown || tr.base < ytop || tr.top > ybot) continue;
-        const info = TREE[tr.kind];
-        if (info.leaves.length && Math.random() < info.shed * shedMul * dt) this.addLeaf(x * TS + 8 + (Math.random() - 0.5) * 50, (tr.top + 1) * TS + Math.random() * tr.h * 6, info.leaves);
+        const info = TREE[tr.kind], lc = leafColors(tr.kind, sea);
+        if (lc.length && Math.random() < Math.max(info.shed, sea === "autumn" ? 0.05 : 0) * shedMul * dt) this.addLeaf(x * TS + 8 + (Math.random() - 0.5) * 50, (tr.top + 1) * TS + Math.random() * tr.h * 6, lc);
       }
     }
     for (const l of this.leaves) {
@@ -5929,9 +5931,34 @@ export class Game {
     }
     this.leaves = this.leaves.filter((l) => l.life > 0);
   }
+  /** The season on open ground: snow lying in winter (never on the dunes), fallen leaves in autumn, little flowers in
+   *  spring. Drawn over the block only; the land itself never changes. The snow biome is snowy all year anyway. */
+  private drawSeasonTop(t: number, x: number, px: number, py: number, h: number) {
+    const sea = this.season();
+    if (sea === "summer" || t === SNOW || !SOLID.has(t)) return;
+    const c = this.ctx, grassy = t === GRASS || TURFS.has(t);
+    if (sea === "winter") {
+      if (this.biome(x) === "desert") return;
+      c.fillStyle = "#f4f8fc"; c.fillRect(px, py - 2, TS + 0.5, 4);
+      c.fillStyle = "#ffffff"; c.fillRect(px, py - 2, TS + 0.5, 1);
+      c.fillStyle = "#dfe9f2"; c.fillRect(px + (h % 7), py + 2, 4 + (h >> 3) % 4, 1); c.fillRect(px + 9 + ((h >> 5) % 5), py + 2, 2, 1); // a ragged lower edge
+      c.fillStyle = "#ffffff"; for (let i = 0; i < 3; i++) c.fillRect(px + ((h >> (i * 4)) % 15), py - 3, 2, 1); // little drifts
+      return;
+    }
+    if (!grassy) return;
+    if (sea === "autumn") { // fallen leaves in the grass
+      const cols = ["#c45a22", "#e08a30", "#b0301c", "#f0c050"];
+      for (let i = 0; i < 4; i++) { c.fillStyle = cols[(h >> (i * 2)) % 4] ?? "#c45a22"; c.fillRect(px + ((h >> (i * 4 + 1)) % 14), py - 1 + ((h >> (i + 9)) % 2), 2, 1); }
+      return;
+    }
+    if ((h >> 6) % 3 === 0) { // spring: a few small flowers on stems
+      const cols = ["#ffd0e4", "#ffffff", "#ffe066", "#c69bff"];
+      for (let i = 0; i < 2; i++) { const fx = px + 2 + ((h >> (i * 5 + 2)) % 12); c.fillStyle = "#3f9335"; c.fillRect(fx, py - 3, 1, 3); c.fillStyle = cols[(h >> (i * 3 + 11)) % 4] ?? "#ffffff"; c.fillRect(fx - 1, py - 4, 3, 1); c.fillRect(fx, py - 5, 1, 3); c.fillStyle = "#ffd23c"; c.fillRect(fx, py - 4, 1, 1); }
+    }
+  }
   /** A tree's pixel art as images (made once per kind, height and variant). */
   private treeImg(kind: TreeKind, h: number, v: number) {
-    const key = `${kind}:${h}:${v}`;
+    const season = this.landSeason(), key = `${kind}:${h}:${v}:${season}`;
     let im = this.treeImgs.get(key);
     if (im) return im;
     const toCanvas = (p: Pix) => {
@@ -5939,7 +5966,7 @@ export class Game {
       const g = cv.getContext("2d"); if (g) g.putImageData(new ImageData(p.data, p.w, p.h), 0, 0);
       return cv;
     };
-    const tp = paintTrunk(kind, h, v), cp = paintCrown(kind, h, v);
+    const tp = paintTrunk(kind, h, v), cp = paintCrown(kind, h, v, season);
     im = { trunk: toCanvas(tp), tp, crown: toCanvas(cp), cp };
     this.treeImgs.set(key, im);
     return im;
@@ -6111,6 +6138,7 @@ export class Game {
       else if (t === SAND) { c.fillStyle = "#f7f5ee"; c.fillRect(px, py, TS + 0.5, 2); }
       else { c.fillStyle = "rgba(255,255,255,0.13)"; c.fillRect(px, py, TS + 0.5, 2); }
     } else if (t === GRASS) { c.fillStyle = "#3f9335"; c.fillRect(px, py, TS + 0.5, 2); }
+    if (!up && this.realm === "living" && !this.pocket && this.topAt(x) === y && this.get(x, y - 1) !== WATER) this.drawSeasonTop(t, x, px, py, h);
     c.fillStyle = "rgba(0,0,0,0.28)";
     if (!this.solid(x, y + 1)) c.fillRect(px, py + 14, TS + 0.5, 2);
     if (!this.solid(x - 1, y)) c.fillRect(px, py, 1, TS);
@@ -6644,8 +6672,18 @@ export class Game {
   // ---------- weather (weather.ts) ----------
   weather: WeatherNow = weatherAt(0, "living", 1, 0.3);
   /** The climate here: a pocket has none (clear), the Living World's biomes have their own. */
-  climate(): Climate | null { if (this.pocket) return null; if (this.realm !== "living") return this.realm; return this.lbiome(Math.floor((this.p.x + 6) / TS)) ?? "living"; }
-  updateWeather() { const cl = this.climate(); this.weather = cl ? weatherAt(this.seed, cl, this.day, this.time) : { kind: "clear", rain: 0, snow: 0, fog: 0, wind: 0, storm: 0, spirit: 0, sand: 0, dim: 1 }; }
+  climate(): Climate | null {
+    if (this.pocket) return null; if (this.realm !== "living") return this.realm;
+    const tx = Math.floor((this.p.x + 6) / TS), lb = this.lbiome(tx);
+    if (lb) return lb;
+    const old = this.biome(tx); return old === "forest" ? "living" : old; // the original land's snowfields and desert count too
+  }
+  /** The real season (from today's date, the same for every player). Tests and tools may pin it. */
+  seasonPin: Season | null = null;
+  season(): Season { return this.seasonPin ?? seasonOf(new Date()); }
+  /** The season as the Living World shows it (the other realms have none). */
+  private landSeason(): Season { return this.realm === "living" && !this.pocket ? this.season() : "summer"; }
+  updateWeather() { const cl = this.climate(); this.weather = cl ? weatherAt(this.seed, cl, this.day, this.time, this.season()) : { kind: "clear", rain: 0, snow: 0, fog: 0, wind: 0, storm: 0, spirit: 0, sand: 0, dim: 1 }; }
   private boltAt = -1; private boltX = 0; private flashW = 0;
   /** Water: translucent, its surface rippling, a little lighter at the top. */
   private drawWater(x: number, y: number, px: number, py: number, now: number) {
@@ -6951,7 +6989,7 @@ export class Game {
       loadout: this.loadoutSnap(), abil: this.abilSnap(), knowledge: this.knowSnap(), challenge: this.challengeSnap(),
       combo: this.combo && this.combo.step > 0 ? { name: COMBOS[this.combo.race].name, step: this.combo.step, next: COMBOS[this.combo.race].steps[this.combo.step] ?? "", t: this.combo.t } : null,
       combos: this.char.races.map((r) => ({ name: COMBOS[r].name, steps: [...COMBOS[r].steps], done: this.prog.abil[`combo:${r}`] ?? 0 })),
-      weather: { kind: this.weather.kind, name: WEATHER_NAME[this.weather.kind] },
+      weather: { kind: this.weather.kind, name: WEATHER_NAME[this.weather.kind] }, season: this.realm === "living" ? SEASON_NAME[this.season()] : "",
       event: (() => { const ev = this.worldEvent(); return ev ? { name: EVENT_TEXT[ev][0], text: EVENT_TEXT[ev][1] } : null; })(),
       discoveries: this.story.found.filter((q) => q.startsWith("rem:")).map((q) => this.remnantText(q)),
       sense: { on: this.senseT > 0, cd: Math.max(0, this.cds["sense"] ?? 0), cost: Math.round(15 * this.costMod()) },

@@ -570,7 +570,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
               <span>Level {snap.level}</span>{snap.points > 0 && <span className="ml-2 rounded-sm bg-primary px-1.5 text-xs text-primary-foreground">+{snap.points} points · K</span>}
               <span className="mt-0.5 block h-1.5 w-full rounded-sm bg-black/60"><span className="block h-full rounded-sm bg-[#9fe8ff]" style={{ width: `${snap.xpNeed ? (snap.xp / snap.xpNeed) * 100 : 100}%` }} /></span>
             </button>
-            <div className="pt-1 text-white/70">Day {snap.day} · {snap.time} {snap.invasion ? "☠ Hollow Invasion" : snap.night ? "☾ Night" : "☀ Day"}{snap.weather.kind !== "clear" ? ` · ${snap.weather.name}` : ""}</div>
+            <div className="pt-1 text-white/70">Day {snap.day} · {snap.time} {snap.invasion ? "☠ Hollow Invasion" : snap.night ? "☾ Night" : "☀ Day"}{snap.season ? ` · ${snap.season}` : ""}{snap.weather.kind !== "clear" ? ` · ${snap.weather.name}` : ""}</div>
             {snap.event && <div className="text-[#c9a7ff]" title={snap.event.text} data-testid="world-event">✦ {snap.event.name}</div>}
             <div className="text-white/70">{snap.place}{snap.depth > 0 ? ` · depth ${snap.depth}` : ""}</div>
             <div className="font-display text-lg" style={{ color: col }}>{snap.revealed ? z.blade : snap.char.races.map((r) => RACE_NAME[r]).join(" + ")}{snap.bankai ? ` · ${(snap.forms.find((f) => f.id === snap.form)?.name ?? "Released").toUpperCase()}` : ""}{snap.hollow > 0 ? ` · MASK ${Math.ceil(snap.hollow)}s` : ""}</div>
