@@ -1178,3 +1178,21 @@ describe("the sea in a shared world", () => {
     expect(bea.g.seaFront).toEqual(w.host.g.seaFront);
   });
 });
+
+describe("corrupted shrines in a shared world", () => {
+  it("everyone has the same fifteen; a guest clears one and it falls and moves on for everyone", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    expect(bea.g.shrines().map((s) => s.id)).toEqual(w.host.g.shrines().map((s) => s.id));
+    const sh = bea.g.shrines()[4]!;
+    bea.g.net!.shrine(sh.slot!, 0);
+    w.run(1200);
+    expect(w.host.g.shrineGens[4]).toBe(1);
+    expect(bea.g.shrineGens[4]).toBe(1);
+    expect(bea.g.vanishing.length).toBe(1);
+    expect(bea.g.shrineAt(4)!.id).toBe(w.host.g.shrineAt(4)!.id);
+    bea.g.net!.shrine(4, 0); w.run(800); // asked twice (a stale fall): nothing more happens
+    expect(w.host.g.shrineGens[4]).toBe(1);
+  });
+});

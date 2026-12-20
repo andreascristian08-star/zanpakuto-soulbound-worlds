@@ -247,7 +247,7 @@ export class MpSession {
       realm: s.realm, x: s.x, y: s.y, vx: s.vx, vy: s.vy, face: s.face, ground: s.ground, moving: s.moving, swing: s.swing,
       held: s.held, form: s.form, mask: s.mask, hp: s.hp, maxHp: s.maxHp, level: s.level, race: s.race, look: s.look, ping: Math.round(this.ping),
       ...(s.bc !== undefined ? { bc: s.bc, aa: s.aa } : {}), ...(s.tr ? { tr: true } : {}), ...(s.bt ? { bt: true } : {}),
-      ...(this.leading ? { clock: { time: this.g.time, day: this.g.day }, tseq: this.tileSeq } : {}),
+      ...(this.leading ? { clock: { time: this.g.time, day: this.g.day }, tseq: this.tileSeq, sh: [...this.g.shrineGens] } : {}),
       ...(this.standIn ? { lead: true } : {}),
       ...(fx.length ? { fx: fx.splice(0, 60) } : {}),
       ...(ex ? { ex } : {}),
@@ -435,6 +435,7 @@ export class MpSession {
     if (!this.leading && this.fromHost(m.from) && this.sharing && m.bh) for (const [d, c] of m.bh) this.g.noteBossHit(d, c);
     if (!this.leading && this.fromHost(m.from)) {
       if (m.clock && (Math.abs(this.g.time - m.clock.time) > 0.004 || this.g.day !== m.clock.day)) { this.g.time = m.clock.time; this.g.day = m.clock.day; }
+      if (m.sh) this.g.syncShrines(m.sh);
       // the host has block changes we never got (the last batch was lost): ask for them
       if (m.tseq !== undefined) this.hostSeq = Math.max(this.hostSeq, m.tseq);
     }
@@ -561,7 +562,8 @@ export class MpSession {
     const who = { x: p.last.x, y: p.last.y, face: p.last.face, realm: p.last.realm };
     const item = m.item && (ITEMS as readonly string[]).includes(m.item) ? (m.item as Item) : null;
     let r: HostResult;
-    if (who.realm !== g.realm) r = { ok: false, why: "The host is in another realm." };
+    if (m.op === "shrine") r = { ok: m.sl !== undefined && m.gen !== undefined && g.applyShrineFall(m.sl, m.gen) }; // shrines are the world's, wherever the host is
+    else if (who.realm !== g.realm) r = { ok: false, why: "The host is in another realm." };
     else if ((m.op === "dig" || m.op === "place" || m.op === "wall" || m.op === "unwall") && !this.allow(m.from, "edits", EDITS_PER_S)) r = { ok: false, why: "Too fast." };
     else if (m.op === "wall" && m.x !== undefined && m.y !== undefined && item) r = g.hostWall(m.x, m.y, item, who);
     else if (m.op === "unwall" && m.x !== undefined && m.y !== undefined) r = g.hostUnwall(m.x, m.y, who);
@@ -655,6 +657,7 @@ export class MpSession {
       chestPut: (key, item, n, cell) => this.ask({ op: "put", key, item, n, ...(cell !== undefined ? { cell } : {}) }, (a) => { setChest(a); if (!a.ok) { g.give(item, n); no(a); } }),
       chestTake: (key, item, n, cell) => this.ask({ op: "take", key, item, n, ...(cell !== undefined ? { cell } : {}) }, (a) => { setChest(a); if (a.ok) g.give(item, n); else no(a); }),
       chestName: (key, name) => this.ask({ op: "name", key, name }, () => undefined),
+      shrine: (sl, gen) => this.ask({ op: "shrine", sl, gen }, () => undefined), // the fall comes back with the host's shrines
       summon: (boss, item, at, ch) => this.ask({ op: "summon", boss, at, ...(ch ? { ch } : {}) }, (a) => {
         if (!a.ok) return no(a);
         if (item && g.inv[item] > 0) g.inv[item]--;

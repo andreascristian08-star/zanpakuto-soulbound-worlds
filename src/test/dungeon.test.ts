@@ -38,7 +38,7 @@ describe("breach placement", () => {
     expect(la.length).toBeGreaterThan(3);
     expect(la.map((q) => q.id)).toEqual(lb.map((q) => q.id));
     expect(la.some((q) => q.hidden)).toBe(true);
-    expect(la.every((q) => KINDS_OF.living.includes(q.kind))).toBe(true);
+    expect(la.every((q) => KINDS_OF.living.includes(q.kind) || (q.kind === "shrine" && !!q.name))).toBe(true);
     // digging a breach's ground away does not move it
     const q = la[0]!;
     (a as unknown as { breachCache: Map<string, unknown> }).breachCache = new Map();
@@ -212,7 +212,8 @@ describe("spiritual sensing", () => {
   it("senses a hidden chamber in a breach and opens its false ceiling", () => {
     const g = make();
     let i = -1;
-    for (let k = 0; k < 30 && i < 0; k++) { if (g.dungeon) g.exitBreach(); g.enterBreach(someBreach(g)); i = g.dungeon!.rooms.findIndex((r) => !!r.secret); }
+    const all = g.breachesNear(Math.floor(g.p.x / TS), 6000); // each breach keeps its layout, so try different ones
+    for (let k = 0; k < all.length && i < 0; k++) { if (g.dungeon) g.exitBreach(); g.enterBreach(all[k]!); i = g.dungeon!.rooms.findIndex((r) => !!r.secret); }
     expect(i).toBeGreaterThan(0);
     clearRoom(g, i);
     const sc = g.dungeon!.rooms[i]!.secret!;
@@ -274,6 +275,6 @@ describe("breach finds and old saves", () => {
   });
   it("a save from before breaches loads with an empty record", () => {
     const p = progFrom({ breaches: { cleared: 2, firsts: ["a"] } });
-    expect(p.breaches).toEqual({ cleared: 2, firsts: ["a"], found: [] });
+    expect(p.breaches).toEqual({ cleared: 2, firsts: ["a"], found: [], runs: {}, inside: {} });
   });
 });

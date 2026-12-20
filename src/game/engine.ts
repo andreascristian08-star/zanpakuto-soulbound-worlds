@@ -14,7 +14,7 @@ import { ABIL_NAME, ABIL_PERKS, ABIL_XP, COMBOS, DEFAULT_SLOTS, MASTERED, MAX_LO
 import { CHAL_NAME, CHAL_DESC, CHALLENGES, TRAILS, chalAtk, chalHp, chalRewards, chalTitles, difficulty, has as chalHas, REMATCH, maskOf, modsOf, type ChalId } from "./challenges";
 import { COLLECTIONS, INSCRIPTION_CAT } from "./knowledge";
 import { BLOCK, BLOCKS, BLOCK_COLOR, BLOCK_DESC, BLOCK_ITEM_KEYS, BLOCK_NAME, DECO, TURFS, WATER, WINDOW, STREETLAMP, REMNANT, MOSS_GRASS as MOSS_GRASS_T, BAMBOO as BAMBOO_T, ASPHALT as ASPHALT_T, PAVING as PAVING_T, blockPixels, turfPixels, type Grid } from "./blocks";
-import { BREACH, DOOR_H, DOOR_W, INSCRIPTIONS, MODS, ROOM_NAME, breachesIn, chestLoot, layoutBreach, type Breach, type BreachInfo, type ModId, type Room } from "./dungeons";
+import { BREACH, DIFFICULTY_NAME, DOOR_H, DOOR_W, INSCRIPTIONS, MODS, ROOM_NAME, SHRINE_COUNT, breachPower, breachesIn, chestLoot, layoutBreach, layoutSeed, shrineSpot, type Breach, type BreachInfo, type ModId, type Room } from "./dungeons";
 import { newProg, progFrom, type Prog } from "./progress";
 import { HAZARD_NAME, STEP, TRIALS, hashOf, linesFor, personaOf, spiritLook, spiritTitle, themeFor, voiceOf, type Moment, type Theme, type TrialDef } from "./trials";
 import { MASK_PANELS, art, drawSheet, maskPanel, preloadSheets, sheetFrame, sheetScale, type SheetName } from "./sheets";
@@ -338,6 +338,8 @@ export interface SaveData {
   biomeFront?: Partial<Record<Realm, [number, number]>>;
   /** Chunks inside this range were explored before the deep sea: their coast keeps its old, shallow water. */
   seaFront?: [number, number];
+  /** The Corrupted Shrines: how many times each of the SHRINE_COUNT has been cleared and moved on (world state). */
+  shrines?: number[];
   /** The block held in this player's Builder's Hammer slot. */
   hammer?: [Slot, number] | null;
   /** The character's progress in mastery, trials, loadouts, knowledge and challenges (progress.ts). */
@@ -682,6 +684,8 @@ export interface NetHooks {
   chestPut(key: string, item: Item, n: number, cell?: number): void;
   chestTake(key: string, item: Item, n: number, cell?: number): void;
   chestName(key: string, name: string): void;
+  /** A Corrupted Shrine this player cleared: ask the host to move it on. */
+  shrine(slot: number, gen: number): void;
   summon(boss: BossId, item: Item | null, at: { x: number; y: number } | null, ch?: number): void;
 }
 /** What the host answers about a change a guest asked for. */
@@ -720,6 +724,7 @@ interface Enemy extends Body { kind: Kind; hp: number; max: number; cd: number; 
   trial?: boolean;
   /** An elite variant, and its own clock (shots, auras). */ el?: EliteId; elT?: number;
   /** In a Spiritual Breach: the room it guards (its fall opens the way on). */ room?: number;
+  /** How much harder it hits than its kind usually does (breach foes keep pace with the player). */ pw?: number;
   /** A Quincy's mark on it (seconds left). */ mark?: number;
   /** A boss rematch: the challenge modifiers (bit mask, challenges.ts), its clock. */ ch?: number; chT?: number }
 interface Proj { ab?: string; charged?: boolean; ghost?: boolean; struck?: Set<string>; x: number; y: number; vx: number; vy: number; life: number; dmg: number; friendly: boolean; color: string; r: number; pierce: boolean; hit: Set<Enemy>; explode: number; home: boolean; shape: "wave" | "orb" | "beam" | "slash" | "arrow"; elemental: boolean; bomb: boolean; tall?: number; thru?: boolean; wt?: WType; grav?: number }
@@ -797,7 +802,7 @@ export interface ChallengeSnap { party: number; bosses: { id: BossId; name: stri
 export interface SlotSnap { key: string; id: string; name: string; real: string; open: boolean; level: number }
 export interface LoadoutSnap { name: string; active: number; names: string[]; slots: SlotSnap[]; choices: { id: string; name: string; has: boolean }[] }
 export interface AbilSnap { id: string; name: string; lvl: number; xp: number; next: number; perk: string; nextPerk: string; has: boolean }
-export interface BreachSnap { name: string; room: number; rooms: number; here: string; mods: string[]; foes: number; puzzle: number; done: boolean; secret: boolean }
+export interface BreachSnap { /** Stars (1 Medium, 2 Hard, 3 Nightmare), 0 for an unnamed breach. */ stars: number; diff: string; name: string; room: number; rooms: number; here: string; mods: string[]; foes: number; puzzle: number; done: boolean; secret: boolean }
 export interface Snapshot {
   /** The ability loadout in use and the saved ones; mastery of each ability; a race combination under way. */
   loadout: LoadoutSnap; abil: AbilSnap[]; knowledge: KnowSnap; challenge: ChallengeSnap; combo: { name: string; step: number; next: string; t: number } | null; combos: { name: string; steps: string[]; done: number }[];
@@ -2275,6 +2280,7 @@ export class Game {
     this.updateWeather();
     this.updateEvents(dt);
     this.updateBreath(dt);
+    this.vanishing = this.vanishing.filter((v) => (v.t += dt) < 2.4);
     if (!this.guest || this.pocket) this.updateEnemies(dt); else this.guestEnemies(dt); // a trial's foes are this player's alone
     this.updateHazards(dt);
 
@@ -3567,7 +3573,7 @@ export class Game {
     if (this.dungeon) return this.dungeonTarget();
     for (let y = py - 2; y <= py + 1; y++) for (let x = px - 2; x <= px + 2; x++) if (this.get(x, y) === REMNANT) return { kind: "remnant", id: `${x},${y}`, label: this.story.found.some((q) => q.startsWith(`rem:${x},${y}:`)) ? "Look again" : "Look closely" };
     const br = this.breachNear();
-    if (br) return { kind: "breach", id: br.id, label: `Enter the breach: ${BREACH[br.kind].name}` };
+    if (br) return { kind: "breach", id: br.id, label: br.name ? `Enter ${br.name} ${"★".repeat(br.stars ?? 1)} (${DIFFICULTY_NAME[br.stars ?? 1]})${this.prog.breaches.inside[br.id] ? " · as you left it" : ""}` : `Enter the breach: ${BREACH[br.kind].name}` };
     const via = this.portalNear();
     if (via) return { kind: "portal", id: via === GARGANTA ? "hueco" : "soul", label: via === GARGANTA ? "Step up to the Garganta" : "Step up to the Senkaimon" };
     return null;
@@ -4326,7 +4332,51 @@ export class Game {
       }
       out.push(...list);
     }
+    if (this.realm === "living") for (let i = 0; i < SHRINE_COUNT; i++) { const sp = shrineSpot(this.seed, i, this.shrineGens[i] ?? 0); if (Math.abs(sp.x - x) <= range + 400) { const b = this.shrineAt(i); if (b && Math.abs(b.x - x) <= range) out.push(b); } }
     return out;
+  }
+  // ---------- the Corrupted Shrines: always SHRINE_COUNT of them, each with its own name ----------
+  shrineGens: number[] = Array.from({ length: SHRINE_COUNT }, () => 0);
+  private shrineCache = new Map<string, Breach | null>();
+  /** Shrine `slot` as it stands now: on dry, open ground near its spot (the same for every player). */
+  shrineAt(slot: number): Breach | null {
+    const gen = this.shrineGens[slot] ?? 0, key = `${slot}:${gen}`;
+    if (this.shrineCache.has(key)) return this.shrineCache.get(key) ?? null;
+    const sp = shrineSpot(this.seed, slot, gen);
+    let found: Breach | null = null;
+    for (let k = 0; k < 40 && !found; k++) {
+      const x = sp.x + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 13;
+      if (!this.endless && (x < 4 || x >= WW - 4)) continue;
+      if (this.safe && x > this.safe[0] - 12 && x < this.safe[1] + 12) continue;
+      const y = this.origTop(x) - 2;
+      if (y < 6 || y > WH - 8 || this.origWet(x, y)) continue;
+      found = { id: `shrine:${slot}:${gen}`, realm: "living", x, y, kind: "shrine", hidden: false, tier: sp.stars, name: sp.name, stars: sp.stars, slot };
+    }
+    this.shrineCache.set(key, found);
+    return found;
+  }
+  /** Every shrine standing now (finding their ground on the way). */
+  shrines(): Breach[] { const out: Breach[] = []; for (let i = 0; i < SHRINE_COUNT; i++) { const b = this.shrineAt(i); if (b) out.push(b); } return out; }
+  /** Shrines collapsing where they stood, after being cleared (drawn for a moment). */
+  vanishing: { x: number; y: number; t: number; col: string }[] = [];
+  /** A cleared shrine falls and another of its name rises somewhere else. Only if it is still the one that was cleared. */
+  applyShrineFall(slot: number, gen: number): boolean {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= SHRINE_COUNT || this.shrineGens[slot] !== gen) return false;
+    const old = this.shrineAt(slot);
+    this.shrineGens[slot] = gen + 1;
+    this.shrineFell(old);
+    return true;
+  }
+  private shrineFell(old: Breach | null) {
+    if (!old) return;
+    this.vanishing.push({ x: old.x, y: old.y, t: 0, col: BREACH.shrine.mote });
+    this.burst(old.x * TS + 8, old.y * TS + 14, 40, BREACH.shrine.mote, 260, 0.9, 3, 0); this.shake = Math.min(10, this.shake + 4); this.sfx.play("big");
+    const now = this.shrineAt(old.slot ?? 0);
+    this.banner(`${old.name ?? "The shrine"} collapses`, now ? `It rises again far to the ${now.x > old.x ? "east" : "west"}` : "It will rise again somewhere else");
+  }
+  /** The host's shrines: any that moved on fall here too. */
+  syncShrines(list: number[]) {
+    for (let i = 0; i < SHRINE_COUNT; i++) { const v = list[i]; if (!Number.isInteger(v) || (v as number) <= (this.shrineGens[i] ?? 0)) continue; const old = this.shrineAt(i); this.shrineGens[i] = v as number; this.shrineFell(old); }
   }
   /** A breach mouth never opens in the sea, a lake or a river: water within a few blocks of it, or above it. */
   private origWet(x: number, y: number) { for (let dx = -3; dx <= 3; dx++) for (let dy = -14; dy <= 1; dy++) if (this.origTile(x + dx, y + dy) === WATER) return true; return false; }
@@ -4342,18 +4392,22 @@ export class Game {
   enterBreach(b: Breach): boolean {
     if (this.pocket) return false;
     if (this.enemies.some(isBoss) || this.cine || this.deadT > 0 || this.dialog) { this.say("Not now: the fight here is not over."); return false; }
-    const info = BREACH[b.kind], lay = layoutBreach(b, Math.floor(this.r() * 1e9), WH), p = this.p;
-    this.dungeon = { w: lay.w, tiles: lay.tiles, top: lay.top, light: info.light * (lay.mods.includes("dark") ? 0.5 : 1), tint: info.tint, label: info.name, mote: info.mote,
+    const info = BREACH[b.kind], lay = layoutBreach(b, layoutSeed(b, this.prog.breaches.runs[b.id] ?? 0), WH), p = this.p, title = b.name ?? info.name;
+    const kept = this.prog.breaches.inside[b.id]; // left part-way: the rooms already won stay won, their doors open
+    if (kept) for (const ri of kept.rooms) { const rm = lay.rooms[ri]; if (!rm) continue; rm.done = rm.entered = true; if (rm.gate) for (let x = rm.gate.x; x < rm.gate.x + DOOR_W; x++) for (let y = rm.gate.y0; y < rm.gate.y1; y++) if (lay.tiles[y * lay.w + x] === info.gate) lay.tiles[y * lay.w + x] = AIR; }
+    if (kept) for (const ri of kept.chests) { const ch = lay.rooms[ri]?.chest; if (ch) ch.open = true; }
+    if (kept) for (let x = 0; x < lay.w; x++) { let y = 0; while (y < WH && lay.tiles[y * lay.w + x] !== AIR) y++; while (y < WH && lay.tiles[y * lay.w + x] === AIR) y++; lay.top[x] = y; }
+    this.dungeon = { w: lay.w, tiles: lay.tiles, top: lay.top, light: info.light * (lay.mods.includes("dark") ? 0.5 : 1), tint: info.tint, label: title, mote: info.mote,
       b, info, rooms: lay.rooms, mods: lay.mods, t: 0, puzzleT: 0, trapT: 2, corrT: 4, done: false, startX: lay.startX,
       stash: { x: p.x, y: p.y, enemies: this.enemies, projs: this.projs, drops: this.drops, hazards: this.hazards, npcs: this.npcs } };
     this.enemies = []; this.projs = []; this.drops = []; this.hazards = []; this.npcs = [];
     p.x = lay.startX * TS; p.y = lay.startY * TS; p.vx = p.vy = 0; p.inv = 1.5; this.bankai = false;
     this.cam = { x: -1, y: -1 }; this.flash = 0.6; this.sfx.play("portal");
-    this.banner(info.name, lay.mods.map((m) => MODS[m].name).join(" · "));
-    this.say(`You step into the ${info.name}. ${lay.mods.map((m) => MODS[m].desc).join(". ")}.`);
+    this.banner(title, [...(b.stars ? [`${"★".repeat(b.stars)} ${DIFFICULTY_NAME[b.stars]}`] : []), ...lay.mods.map((m) => MODS[m].name)].join(" · "));
+    this.say(`You step into ${b.name ?? `the ${info.name}`}. ${lay.mods.map((m) => MODS[m].desc).join(". ")}.`);
     if (!this.prog.breaches.firsts.includes(b.id)) { // the first to find this one: a reward, once
       this.prog.breaches.firsts.push(b.id); this.give("breachshard", 3 + b.tier * 2); this.addXp(30 * b.tier);
-      this.banner("First discovery", `${info.name}: +${3 + b.tier * 2} Breach Shards`);
+      this.banner("First discovery", `${title}: +${3 + b.tier * 2} Breach Shards`);
     }
     return true;
   }
@@ -4362,11 +4416,16 @@ export class Game {
     const d = this.dungeon;
     if (!d) return;
     for (const q of this.drops) this.give(q.item, q.n);
-    const p = this.p, s = d.stash;
+    const p = this.p, s = d.stash, bp = this.prog.breaches;
+    if (cleared) { delete bp.inside[d.b.id]; bp.runs[d.b.id] = (bp.runs[d.b.id] ?? 0) + 1; } // next time: a new layout
+    else bp.inside[d.b.id] = { rooms: d.rooms.map((r, i) => (r.done && r.kind !== "hidden" && r.kind !== "entry" ? i : -1)).filter((i) => i >= 0), chests: d.rooms.map((r, i) => (r.chest?.open ? i : -1)).filter((i) => i >= 0) };
     this.dungeon = null;
     this.enemies = s.enemies; this.projs = s.projs; this.drops = s.drops; this.hazards = s.hazards; this.npcs = s.npcs;
     p.x = s.x; p.y = s.y; p.vx = p.vy = 0; p.inv = 1.5; this.cam = { x: -1, y: -1 }; this.bankai = false; this.flash = 0.5; this.sfx.play("portal");
-    this.say(cleared ? `The ${d.info.name} falls quiet behind you.` : "You step back out of the breach. Next time it will be laid out differently.");
+    this.say(cleared ? `${d.b.name ?? `The ${d.info.name}`} falls quiet behind you.` : "You step back out. The breach will wait for you just as you left it.");
+    if (cleared && d.b.slot !== undefined) { // a Corrupted Shrine, defeated: it falls, and rises again elsewhere
+      if (this.net) this.net.shrine(d.b.slot, (this.shrineGens[d.b.slot] ?? 0)); else this.applyShrineFall(d.b.slot, this.shrineGens[d.b.slot] ?? 0);
+    }
   }
   private roomAt(tx: number) { const d = this.dungeon; return d ? d.rooms.findIndex((rm) => rm.kind !== "hidden" && tx >= rm.x0 && tx < rm.x1) : -1; }
   /** The breach's own clock: rooms waking as you enter, gates opening as they are cleared, traps, the lantern timer. */
@@ -4388,16 +4447,16 @@ export class Game {
   /** A room wakes when you walk in: its foes, its guardian, its trap. */
   private roomEnter(i: number) {
     const d = this.dungeon!, rm = d.rooms[i]!, b = d.b, info = d.info;
-    const scale = (1 + b.tier * 0.45 + this.rpg.level * 0.03) * (b.realm === "hueco" ? 1.4 : b.realm === "soul" ? 1.6 : 1);
+    const pw = breachPower(b, this.rpg.level), scale = pw.hp; // as strong as the player is, whatever their level, and more for each star
     const spawn = (kind: Kind, el?: EliteId, hpMul = 1) => {
-      const x = rm.x0 + 4 + Math.floor(this.r() * Math.max(1, rm.x1 - rm.x0 - 8)), e = this.mkEnemy(kind, x * TS, rm.floor * TS - KIND[kind].h - 1, true);
-      e.room = i; e.lost = 1e9; e.hp = e.max = Math.round(KIND[e.kind].hp * scale * hpMul);
+      const x = rm.x0 + 4 + Math.floor(this.r() * Math.max(1, rm.x1 - rm.x0 - 8)), gy = Math.min(rm.floor, this.topAt(x) ?? rm.floor), e = this.mkEnemy(kind, x * TS, gy * TS - KIND[kind].h - 1, true);
+      e.room = i; e.lost = 1e9; e.hp = e.max = Math.round(KIND[e.kind].hp * scale * hpMul); e.pw = pw.dmg;
       if (el) this.makeElite(e, el); else if (d.mods.includes("reinforced")) { this.initFoe(e); e.arm = e.armMax = Math.max(e.armMax ?? 0, 6); }
       return e;
     };
     const foe = () => info.foes[Math.floor(this.r() * info.foes.length)] ?? "hollow";
     const variant = (): EliteId | undefined => (this.r() < 0.2 ? (["swift", "armoured", "corrupted", "hunter", "elite"] as const)[Math.floor(this.r() * 5)] : undefined);
-    if (rm.kind === "foes") { const n = 2 + b.tier + Math.floor(this.r() * 2); for (let k = 0; k < n; k++) spawn(foe(), variant()); }
+    if (rm.kind === "foes") { const n = 2 + (b.stars ?? b.tier) + Math.floor(this.r() * 2); for (let k = 0; k < n; k++) spawn(foe(), variant()); }
     else if (rm.kind === "guardian") { spawn(info.boss, "ancient", 1.2); spawn(foe(), variant()); this.banner(ROOM_NAME.guardian, "An ancient presence hides here: sense it"); }
     else if (rm.kind === "heart") { const h = spawn(info.boss, "elite", 3); h.w = Math.round(h.w * 1.2); spawn(foe()); spawn(foe(), variant()); this.banner(ROOM_NAME.heart, "Defeat what keeps the breach open"); this.sfx.play("big"); }
     else if (rm.kind === "treasure" && d.mods.includes("guarded")) { rm.done = false; spawn(info.boss, "ancient"); this.say("Something ancient guards the treasure."); }
@@ -4460,8 +4519,37 @@ export class Game {
     const d = this.dungeon;
     if (!d) return null;
     const main = d.rooms.filter((r) => r.kind !== "hidden"), ri = this.roomAt(Math.floor((this.p.x + 6) / TS)), rm = d.rooms[ri];
-    return { name: d.info.name, room: Math.max(1, ri + 1), rooms: main.length, here: rm ? ROOM_NAME[rm.kind] : "", mods: d.mods.map((m) => MODS[m].name), foes: this.enemies.filter((e) => e.room === ri && e.hp > 0).length,
+    return { stars: d.b.stars ?? 0, diff: d.b.stars ? DIFFICULTY_NAME[d.b.stars] : "", name: d.b.name ?? d.info.name, room: Math.max(1, ri + 1), rooms: main.length, here: rm ? ROOM_NAME[rm.kind] : "", mods: d.mods.map((m) => MODS[m].name), foes: this.enemies.filter((e) => e.room === ri && e.hp > 0).length,
       puzzle: d.puzzleT, done: d.done, secret: d.rooms.some((r) => r.secret?.open) };
+  }
+  /** Over a Corrupted Shrine: its difficulty in stars (one Medium, two Hard, three Nightmare), and its name up close. */
+  private drawShrineMark(b: Breach, now: number, near: boolean) {
+    const c = this.ctx, n = b.stars ?? 1, cx = b.x * TS + 8, cy = b.y * TS - 14 + Math.sin(now * 2) * 1.5;
+    const col = n === 3 ? "#ff4a5a" : n === 2 ? "#ffb02b" : "#ffe680";
+    const star = (x: number, y: number) => { // a five-point pixel star
+      c.fillStyle = "#2a0a10"; c.fillRect(x - 4, y - 1, 9, 3); c.fillRect(x - 1, y - 4, 3, 9);
+      c.fillStyle = col; c.fillRect(x, y - 3, 1, 7); c.fillRect(x - 3, y, 7, 1); c.fillRect(x - 1, y - 1, 3, 3); c.fillRect(x - 2, y + 2, 1, 1); c.fillRect(x + 2, y + 2, 1, 1);
+      c.fillStyle = "#ffffff"; c.fillRect(x, y - 1, 1, 1);
+    };
+    for (let i = 0; i < n; i++) star(Math.round(cx + (i - (n - 1) / 2) * 11), Math.round(cy));
+    if (near) {
+      c.font = "bold 8px ui-monospace, monospace"; c.textAlign = "center"; c.textBaseline = "bottom";
+      const label = `${b.name ?? ""} · ${DIFFICULTY_NAME[n]}`;
+      c.fillStyle = "rgba(0,0,0,0.6)"; const w = c.measureText(label).width; c.fillRect(Math.round(cx - w / 2 - 3), Math.round(cy - 17), Math.round(w + 6), 11);
+      c.fillStyle = col; c.fillText(label, Math.round(cx), Math.round(cy - 7));
+    }
+  }
+  /** A cleared shrine collapsing: its wound pulls shut into a point, a column of light, then nothing. */
+  private drawVanish(v: { x: number; y: number; t: number; col: string }, now: number) {
+    const c = this.ctx, k = v.t / 2.4, cx = v.x * TS + 8, cy = v.y * TS + 14;
+    const shut = Math.max(0, 1 - k * 1.6);
+    if (shut > 0) { c.save(); c.translate(cx, cy); c.scale(shut, shut * (1 + k)); c.translate(-cx, -cy); this.drawBreach(v.x, v.y, v.col, Math.min(1, shut + 0.2), now); c.restore(); }
+    const beam = k < 0.6 ? k / 0.6 : Math.max(0, 1 - (k - 0.6) / 0.4);
+    c.globalCompositeOperation = "lighter";
+    c.fillStyle = v.col; c.globalAlpha = 0.35 * beam; c.fillRect(Math.round(cx - 6 * beam), cy - 240, Math.round(12 * beam) + 1, 260);
+    c.fillStyle = "#ffffff"; c.globalAlpha = 0.6 * beam; c.fillRect(Math.round(cx - 2 * beam), cy - 240, Math.round(4 * beam) + 1, 260);
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + now, r = 6 + k * 60; c.globalAlpha = 0.7 * (1 - k); c.fillStyle = i % 2 ? v.col : "#ffffff"; c.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r * 0.6), 2, 2); }
+    c.globalAlpha = 1; c.globalCompositeOperation = "source-over";
   }
   /** A breach mouth: a ring of light around a dark wound, swirling. */
   private drawBreach(tx: number, ty: number, col: string, a: number, now: number) {
@@ -4531,6 +4619,11 @@ export class Game {
     if (this.hollow <= 0 && this.p.rei < cost) { this.say("Not enough reiatsu to sense."); return false; }
     if (this.hollow <= 0) this.p.rei -= cost;
     this.senseT = 3 + Math.min(4, Math.max(0, (this.st.spirit - 1) * 6)); this.cds["sense"] = 10;
+    if (this.realm === "living" && !this.pocket) { // the nearest Corrupted Shrine, felt from afar
+      const px = (this.p.x + 6) / TS; let best: { x: number; name: string; stars: number } | null = null;
+      for (let i = 0; i < SHRINE_COUNT; i++) { const sp = shrineSpot(this.seed, i, this.shrineGens[i] ?? 0); if (!best || Math.abs(sp.x - px) < Math.abs(best.x - px)) best = sp; }
+      if (best && Math.abs(best.x - px) > 30) this.say(`You feel a corrupted shrine ${Math.abs(best.x - px) > 1500 ? "far" : Math.abs(best.x - px) > 400 ? "some way" : "not far"} to the ${best.x > px ? "east" : "west"} (${"★".repeat(best.stars)}).`);
+    }
     const p = this.p, range = this.senseRange();
     this.burst(p.x + 6, p.y + 14, 30, this.char.races.includes("hollow") ? "#ff3a5a" : this.char.races.includes("quincy") ? "#8fd8ff" : "#e8f0ff", 360, 0.5, 2, 0);
     this.sfx.play("discover");
@@ -5041,7 +5134,7 @@ export class Game {
   }
   /** Called on the host when an enemy hurts another player: that player's game takes the damage. */
   onStrike: ((id: string, dmg: number, fromX: number, tick: boolean, src?: { e?: number | undefined; heavy: boolean }) => void) | null = null;
-  strike(t: Target, dmg: number, fromX: number, tick = false, src?: HitSrc) { const el = (src?.e as Enemy | undefined)?.el; if (el) dmg *= ELITE_DMG[el]; if (chalHas((src?.e as Enemy | undefined)?.ch, "enhanced")) dmg *= 1.35; if (t === this.p) this.hurtPlayer(dmg, fromX, tick, src); else if ("id" in t) this.onStrike?.(t.id, dmg, fromX, tick, src ? { e: (src.e as Enemy | undefined)?.id, heavy: !!src.heavy || !!src.noParry } : undefined); }
+  strike(t: Target, dmg: number, fromX: number, tick = false, src?: HitSrc) { const el = (src?.e as Enemy | undefined)?.el, pw = (src?.e as Enemy | undefined)?.pw; if (el) dmg *= ELITE_DMG[el]; if (pw) dmg *= pw; if (chalHas((src?.e as Enemy | undefined)?.ch, "enhanced")) dmg *= 1.35; if (t === this.p) this.hurtPlayer(dmg, fromX, tick, src); else if ("id" in t) this.onStrike?.(t.id, dmg, fromX, tick, src ? { e: (src.e as Enemy | undefined)?.id, heavy: !!src.heavy || !!src.noParry } : undefined); }
   /** A guest only carries the host's enemies forward between updates. */
   guestEnemies(dt: number) { for (const e of this.enemies) { e.x += e.vx * dt; e.y += e.vy * dt; e.t += dt; e.hurt -= dt; } }
 
@@ -5262,7 +5355,7 @@ export class Game {
       realm: this.realm, realms, beds, at: { ...this.at, [this.realm]: [Math.round(this.p.x), Math.round(this.p.y)] },
       story: JSON.parse(JSON.stringify(this.story)) as StoryState,
       tablets: this.tablets, chests: JSON.parse(JSON.stringify(this.chests)) as Record<string, Chest>, rpg: JSON.parse(JSON.stringify(this.rpg)) as Rpg, char: this.char,
-      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(), biomeFront: JSON.parse(JSON.stringify(this.biomeFront)) as typeof this.biomeFront, seaFront: [this.seaFront[0], this.seaFront[1]], pwalls: JSON.parse(JSON.stringify(this.pwalls)) as typeof this.pwalls, explored: this.exploredSave(),
+      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(), biomeFront: JSON.parse(JSON.stringify(this.biomeFront)) as typeof this.biomeFront, seaFront: [this.seaFront[0], this.seaFront[1]], shrines: [...this.shrineGens], pwalls: JSON.parse(JSON.stringify(this.pwalls)) as typeof this.pwalls, explored: this.exploredSave(),
       hammer: this.hammerCell ? [this.hammerCell.id, this.hammerCell.n] : null,
       prog: JSON.parse(JSON.stringify(this.prog)) as unknown,
     };
@@ -5276,6 +5369,7 @@ export class Game {
     if (this.legacy && !s.deco) { this.endless = false; this.stamp("living", true, true); this.endless = true; } // an older world: add the new buildings around what the player built
     this.biomeFront = s.biomeFront ? JSON.parse(JSON.stringify(s.biomeFront)) as typeof this.biomeFront : { living: this.frontOf(s) }; // decided once, then saved: explored land never changes
     this.seaFront = s.seaFront ? [s.seaFront[0], s.seaFront[1]] : this.frontOf(s); // the same for the deep sea
+    this.shrineGens = Array.from({ length: SHRINE_COUNT }, (_, i) => { const v = s.shrines?.[i]; return Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0; });
     this.chunks.clear(); this.hot = [null, null]; this.chunkDiffs = JSON.parse(JSON.stringify(s.chunks ?? {})) as typeof this.chunkDiffs; // the land past the edges, as the player left it
     this.pwalls = JSON.parse(JSON.stringify(s.pwalls ?? {})) as typeof this.pwalls; this.placeWalls("living");
     this.explored = {}; for (const [realm, a] of Object.entries(s.explored ?? {}) as [Realm, number[]][]) if (Array.isArray(a) && (realm === "living" || realm === "hueco" || realm === "soul")) this.addExplored(realm, a.slice(0, 200000));
@@ -5396,7 +5490,11 @@ export class Game {
     const vw = this.vw, vh = this.vh;
     const ptx = (p.x + 6) / TS, pty = (p.y + 14) / TS;
     const outer = this.endless && (ptx < 0 || ptx >= WW) ? this.biome(Math.floor(ptx)) : null;
-    const wd = this.realm === "hueco" ? 1 : this.realm === "soul" ? 0 : outer ? (outer === "desert" ? 1 : 0) : clamp01((WW * 0.27 - ptx) / 16 + 0.5), ws = this.realm !== "living" ? 0 : outer ? (outer === "snow" ? 1 : 0) : clamp01((ptx - WW * 0.73) / 16 + 0.5);
+    const tgtWd = this.realm === "hueco" ? 1 : this.realm === "soul" ? 0 : outer ? (outer === "desert" ? 1 : 0) : clamp01((WW * 0.27 - ptx) / 16 + 0.5), tgtWs = this.realm !== "living" ? 0 : outer ? (outer === "snow" ? 1 : 0) : clamp01((ptx - WW * 0.73) / 16 + 0.5);
+    // the sky eases from one land's colours to the next over a few seconds (at once when changing realm)
+    const rdt = Math.min(0.1, Math.max(0, now - this.skyNow)), inPocket = !!this.pocket, snapSky = this.skyRealm !== this.realm || this.skyWasPocket; this.skyNow = now; this.skyRealm = this.realm; this.skyWasPocket = inPocket;
+    if (!inPocket) { this.skyWd = snapSky ? tgtWd : this.skyWd + (tgtWd - this.skyWd) * Math.min(1, rdt * 0.6); this.skyWs = snapSky ? tgtWs : this.skyWs + (tgtWs - this.skyWs) * Math.min(1, rdt * 0.6); }
+    const wd = inPocket ? tgtWd : this.skyWd, ws = inPocket ? tgtWs : this.skyWs; // a breach or an Inner World has its own sky
     const dr = this.daylight(), wx = this.weather, day = (dr * (1 - wd) + 0.42 * wd) * wx.dim, dn = clamp01((dr - 0.12) / 0.88);
     this.dayL = day;
     // sky
@@ -5550,7 +5648,12 @@ export class Game {
     for (const e of this.enemies) { const hid = this.concealed(e); if (hid) c.globalAlpha = 0.1; this.drawEnemy(e, now); c.globalAlpha = 1; }
     this.drawDeaths(now);
     this.drawHazards(now);
-    if (!this.pocket) for (const b of this.breachesNear(Math.floor((cx + vw / 2) / TS), Math.ceil(vw / TS / 2) + 20)) { const shown = this.breachShown(b); if (!shown && this.senseT <= 0) continue; this.drawBreach(b.x, b.y, BREACH[b.kind].mote, shown ? 1 : 0.45, now); if (shown) lights.push([b.x + 0.5, b.y + 1, 6, 0.85]); }
+    if (!this.pocket) for (const b of this.breachesNear(Math.floor((cx + vw / 2) / TS), Math.ceil(vw / TS / 2) + 20)) {
+      const shown = this.breachShown(b); if (!shown && this.senseT <= 0) continue;
+      this.drawBreach(b.x, b.y, BREACH[b.kind].mote, shown ? 1 : 0.45, now); if (shown) lights.push([b.x + 0.5, b.y + 1, 6, 0.85]);
+      if (b.stars && shown) this.drawShrineMark(b, now, Math.abs(b.x - ptx) < 16 && Math.abs(b.y - pty) < 12);
+    }
+    if (!this.pocket) for (const v of this.vanishing) this.drawVanish(v, now);
     if (this.dungeon) this.drawDungeonBits(now, lights);
     for (const n of this.npcs) {
       if (n.x < cx - 40 || n.x > cx + vw + 40) continue;
@@ -6517,11 +6620,25 @@ export class Game {
       for (let b = 0; b < 3; b++) { c.fillStyle = ["#a45cff", "#6a3aff", "#ff5ad8"][b] ?? "#a45cff"; c.globalAlpha = 0.17; for (let x = 0; x < vw; x += 8) { const yy = vh * (0.1 + b * 0.08) + Math.sin(x * 0.01 + now * 0.4 + b) * 26; c.fillRect(x, yy, 8, 40 + Math.sin(x * 0.03 + now) * 12); } }
       c.globalAlpha = 1; c.globalCompositeOperation = "source-over";
     }
-    const lb = this.lbiome(Math.floor((this.p.x + 6) / TS));
-    if (!lb) return;
+    const f = this.biomeFadeStep(now), e = f.mix * f.mix * (3 - 2 * f.mix);
+    if (f.prev && e < 1) this.drawBiomeLayer(f.prev, 1 - e, vw, vh, now, cx, cy, day, dn, botC);
+    if (f.cur) this.drawBiomeLayer(f.cur, e, vw, vh, now, cx, cy, day, dn, botC);
+  }
+  /** Which land's scenery is behind the player, and how far the change from the last one has gone (0..1, over ~2.5 s). */
+  private bgCur: LBiome | null = null; private bgPrev: LBiome | null = null; private bgMix = 1; private bgNow = 0;
+  private skyWd = 0; private skyWs = 0; private skyNow = 0; private skyRealm: Realm | "" = ""; private skyWasPocket = false;
+  private biomeFadeStep(now: number) {
+    const lb = this.lbiome(Math.floor((this.p.x + 6) / TS)), dt = Math.min(0.1, Math.max(0, now - this.bgNow)); this.bgNow = now;
+    if (lb !== this.bgCur) { this.bgPrev = this.bgMix > 0.5 ? this.bgCur : this.bgPrev; this.bgCur = lb; this.bgMix = this.bgPrev === null && lb === null ? 1 : 0; }
+    this.bgMix = Math.min(1, this.bgMix + dt / 2.5);
+    return { cur: this.bgCur, prev: this.bgPrev, mix: this.bgMix };
+  }
+  private drawBiomeLayer(lb: LBiome, alpha: number, vw: number, vh: number, now: number, cx: number, cy: number, day: number, dn: number, botC: number[]) {
+    if (alpha <= 0.01) return;
+    const c = this.ctx;
     const par = cx * 0.22, base = vh * 0.86 - (cy - (66 * TS - vh * 0.55)) * 0.14;
     const sil = (col: number[], haze: number) => rgb(lerpC(col.map((v) => v * (0.2 + 0.8 * day)), botC, haze));
-    c.globalAlpha = 0.95;
+    c.globalAlpha = 0.95 * alpha;
     if (lb === "town") {
       for (let i = Math.floor(par / 46) - 1; i * 46 - par < vw + 50; i++) {
         const h = 40 + Math.floor(this.h01(i, 41) * 90), w = 30 + Math.floor(this.h01(i, 42) * 14), x = i * 46 - par;
@@ -6548,7 +6665,7 @@ export class Game {
       c.fillStyle = sil([40, 96, 150], 0.25); c.fillRect(0, sy, vw, vh);
       c.fillStyle = "rgba(255,255,255,0.25)"; for (let i = 0; i < 20; i++) c.fillRect(((i * 97 + now * 6) % (vw + 40)) - 20, sy + 6 + (i * 13) % 50, 12, 1);
     } else if (lb === "corruption") {
-      for (let i = 0; i < 16; i++) { const x = ((i * 131 - par * 0.3 + now * 4) % (vw + 40) + vw + 40) % (vw + 40) - 20, y = base - 80 - (i * 37) % 140 + Math.sin(now + i) * 6; c.fillStyle = i % 3 ? "#5a1a7a" : "#a43cff"; c.globalAlpha = 0.5; c.fillRect(x, y, 4, 6); c.fillRect(x + 1, y - 2, 2, 2); }
+      for (let i = 0; i < 16; i++) { const x = ((i * 131 - par * 0.3 + now * 4) % (vw + 40) + vw + 40) % (vw + 40) - 20, y = base - 80 - (i * 37) % 140 + Math.sin(now + i) * 6; c.fillStyle = i % 3 ? "#5a1a7a" : "#a43cff"; c.globalAlpha = 0.5 * alpha; c.fillRect(x, y, 4, 6); c.fillRect(x + 1, y - 2, 2, 2); }
     }
     c.globalAlpha = 1;
   }
@@ -6567,8 +6684,10 @@ export class Game {
       c.globalAlpha = open;
       if (sunset > 0.1) { c.fillStyle = `rgba(255,140,60,${0.1 * sunset})`; c.fillRect(cx, cy, vw, vh); }
       if (dn < 0.6) { c.fillStyle = `rgba(30,40,110,${0.14 * (1 - dn / 0.6)})`; c.fillRect(cx, cy, vw, vh); }
-      const tint = lb === "bamboo" ? "rgba(60,140,60,0.07)" : lb === "mountain" ? "rgba(120,150,200,0.06)" : lb === "corruption" ? "rgba(120,40,160,0.12)" : lb === "cemetery" ? "rgba(40,44,60,0.12)" : lb === "forest" ? "rgba(40,110,50,0.05)" : "";
-      if (tint) { c.fillStyle = tint; c.fillRect(cx, cy, vw, vh); }
+      const tintOf = (b: LBiome | null) => b === "bamboo" ? "rgba(60,140,60,0.07)" : b === "mountain" ? "rgba(120,150,200,0.06)" : b === "corruption" ? "rgba(120,40,160,0.12)" : b === "cemetery" ? "rgba(40,44,60,0.12)" : b === "forest" ? "rgba(40,110,50,0.05)" : "";
+      const em = this.bgMix * this.bgMix * (3 - 2 * this.bgMix); // the land's own light changes as smoothly as its scenery
+      for (const [b, a] of [[this.bgPrev, 1 - em], [this.bgCur, em]] as const) { const t2 = tintOf(b); if (t2 && a > 0.01) { c.globalAlpha = open * a; c.fillStyle = t2; c.fillRect(cx, cy, vw, vh); } }
+      c.globalAlpha = open;
       if (lb === "forest" && dn > 0.6 && w.rain < 0.3) { // sun through the canopy: shafts that move with the leaves
         c.globalCompositeOperation = "lighter"; c.fillStyle = "rgba(255,240,180,0.05)";
         for (let i = 0; i < 6; i++) { const x = cx + ((i * 173 + Math.sin(now * 0.3 + i) * 20 + wind * 10) % vw); c.beginPath(); c.moveTo(x, cy); c.lineTo(x + 30, cy); c.lineTo(x + 110, cy + vh); c.lineTo(x + 60, cy + vh); c.fill(); }
@@ -6906,6 +7025,14 @@ export class Game {
       m.beginPath(); m.moveTo(X, Y - 7); m.lineTo(X + 5, Y); m.lineTo(X, Y + 7); m.lineTo(X - 5, Y); m.closePath(); m.fill();
       m.strokeStyle = "#000"; m.lineWidth = 1.5; m.stroke();
       if (s >= 1.5) { const label = st.name ?? MAP_SITE_NAME[st.kind]; m.lineWidth = 3; m.strokeText(label, X, Y - 9); m.fillText(label, X, Y - 9); }
+    }
+    if (this.realm === "living") for (let i = 0; i < SHRINE_COUNT; i++) { // the Corrupted Shrines the team has seen
+      const b = this.shrineCache.get(`${i}:${this.shrineGens[i] ?? 0}`);
+      if (!b || !this.isExplored(b.x, b.y)) continue;
+      const X = sx(b.x), Y = sy(b.y), col = b.stars === 3 ? "#ff4a5a" : b.stars === 2 ? "#ffb02b" : "#ffe680";
+      m.fillStyle = "#a43cff"; m.beginPath(); m.arc(X, Y, 6, 0, Math.PI * 2); m.fill(); m.strokeStyle = "#000"; m.lineWidth = 1.5; m.stroke();
+      m.fillStyle = col; m.fillText("★".repeat(b.stars ?? 1), X, Y - 8);
+      if (s >= 1.5) { m.lineWidth = 3; m.strokeText(b.name ?? "", X, Y - 20); m.fillStyle = "#e3c8ff"; m.fillText(b.name ?? "", X, Y - 20); }
     }
     for (const n of this.npcs) { const tx = n.x / TS, ty = n.y / TS; if (!this.isExplored(tx, ty)) continue; m.fillStyle = "#7dffa0"; m.fillRect(sx(tx) - 2, sy(ty) - 3, 4, 5); }
     for (const e of this.enemies) if (isBoss(e)) {

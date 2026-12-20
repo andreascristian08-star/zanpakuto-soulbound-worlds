@@ -23,10 +23,39 @@ export const BREACH: Record<BreachKind, BreachInfo> = {
   sanctum: { name: "Ancient Shrine of the Seireitei", realm: "soul", wall: T.QUARTZBLOCK, gate: T.SHARDBLOCK, back: ["#0c0a12", "#24203a"], light: 0.6, tint: [10, 6, 20], mote: "#c69bff", foes: ["caster", "swordsman", "flyer"], boss: "fishbone", loot: "seal" },
   district: { name: "Abandoned Underground District", realm: "soul", wall: T.CLAYBRICK, gate: T.IRONBLOCK, back: ["#0a0806", "#201a14"], light: 0.5, tint: [10, 8, 4], mote: "#ffb02b", foes: ["hollow", "swordsman", "leaper"], boss: "brute", loot: "butterfly" },
 };
-export const KINDS_OF: Record<Realm, BreachKind[]> = { living: ["lab", "shrine", "outpost", "chamber"], hueco: ["temple", "bones", "settlement", "menosruin"], soul: ["archive", "grounds", "sanctum", "district"] };
+/** Breach kinds scattered by the seed in each realm. The Living World's Corrupted Shrines are not among them: there are
+ *  always exactly SHRINE_COUNT of those, each with its own name (see shrineSpot). */
+export const KINDS_OF: Record<Realm, BreachKind[]> = { living: ["lab", "outpost", "chamber"], hueco: ["temple", "bones", "settlement", "menosruin"], soul: ["archive", "grounds", "sanctum", "district"] };
 
 /** A breach in the world: where its mouth is, what kind, whether it hides until sensed, how hard it is. */
-export interface Breach { id: string; realm: Realm; x: number; y: number; kind: BreachKind; hidden: boolean; tier: number }
+export interface Breach { id: string; realm: Realm; x: number; y: number; kind: BreachKind; hidden: boolean; tier: number;
+  /** A named Corrupted Shrine: its name, its difficulty (1 Medium, 2 Hard, 3 Nightmare), and which of the shrines it is. */
+  name?: string; stars?: 1 | 2 | 3; slot?: number }
+
+// ---------- the Corrupted Shrines ----------
+/** How many Corrupted Shrines stand in a Living World at once: one of each name. */
+export const SHRINE_COUNT = 15;
+export const SHRINE_NAMES = [
+  "Shrine of Weeping Lanterns", "Hollowed Fox Sanctuary", "Shrine of the Severed Bell", "Crimson Torii of Ashes", "Shrine of the Drowned Moon",
+  "Sanctuary of Broken Masks", "Shrine of Whispering Bones", "The Ninefold Gate", "Shrine of the Last Petal", "Ember-Crowned Shrine",
+  "Shrine of the Silent Crow", "Rotting Lotus Sanctum", "Shrine of Endless Rain", "The Hungering Altar", "Shrine of the Forgotten Blade",
+] as const;
+export const DIFFICULTY_NAME: Record<1 | 2 | 3, string> = { 1: "Medium", 2: "Hard", 3: "Nightmare" };
+/** Roughly where shrine `slot` stands in its `gen`-th life (it moves on each time it is cleared), and how hard it is.
+ *  Spread over 9000 columns around the original map; the engine nudges it onto dry, open ground. */
+export function shrineSpot(seed: number, slot: number, gen: number): { x: number; stars: 1 | 2 | 3; name: string } {
+  const u = hash(seed + 801, slot * 7919 + gen * 104729, 1), d = hash(seed + 802, slot, gen);
+  const x = Math.round((u * 2 - 1) * 4500);
+  return { x, stars: (1 + Math.floor(d * 3)) as 1 | 2 | 3, name: SHRINE_NAMES[slot] ?? SHRINE_NAMES[0] };
+}
+/** The layout seed of a breach: fixed for one breach until it is cleared (`clears` counts how often it was). */
+export function layoutSeed(b: Breach, clears: number) { let h = 0; for (let i = 0; i < b.id.length; i++) h = Math.imul(h ^ b.id.charCodeAt(i), 16777619) >>> 0; return Math.floor(hash(h, clears, 5) * 1e9); }
+/** How strong a breach's foes are for a player: they keep pace with the player's level, and more with each star. */
+export function breachPower(b: Breach, level: number): { hp: number; dmg: number } {
+  const st = b.stars ?? Math.min(3, b.tier) as 1 | 2 | 3, lv = Math.max(1, level);
+  const realm = b.realm === "hueco" ? 1.4 : b.realm === "soul" ? 1.6 : 1;
+  return { hp: (1 + (lv - 1) * 0.11) * ({ 1: 1.35, 2: 1.9, 3: 2.7 }[st]) * realm, dmg: (1 + (lv - 1) * 0.06) * ({ 1: 1.1, 2: 1.4, 3: 1.85 }[st]) };
+}
 
 function hash(seed: number, a: number, b = 0) {
   let h = Math.imul(seed ^ 0x51ed27, 0x9e3779b1) ^ Math.imul(a + 0x632be5, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35);
@@ -93,7 +122,7 @@ export interface Layout { w: number; tiles: Uint8Array; top: Int16Array; rooms: 
 export function layoutBreach(b: Breach, run: number, wh: number): Layout {
   const info = BREACH[b.kind], r = rngOf(Math.floor(hash(run, b.x, b.y) * 4294967296));
   const middle: RoomKind[] = [];
-  const n = 2 + b.tier + Math.floor(r() * 2);
+  const n = 2 + (b.stars ?? b.tier) + Math.floor(r() * 2);
   const pool: RoomKind[] = ["foes", "trap", "puzzle", "foes", "treasure", "foes"];
   for (let i = 0; i < n; i++) middle.push(pool[Math.floor(r() * pool.length)] ?? "foes");
   if (!middle.includes("treasure")) middle[Math.floor(r() * middle.length)] = "treasure";
@@ -105,13 +134,20 @@ export function layoutBreach(b: Breach, run: number, wh: number): Layout {
   const floors: number[] = [];
   for (let i = 0, f = 200; i < kinds.length; i++) { if (i > 0) f = Math.max(185, Math.min(215, f + Math.floor((r() - 0.5) * 6))); floors.push(f); }
   for (let i = 0; i < kinds.length; i++) {
-    const kind = kinds[i]!, rw = widths[i]!, hgt = kind === "heart" ? 18 : kind === "puzzle" ? 20 : 13, floor = floors[i]!;
+    const kind = kinds[i]!, rw = widths[i]!, hgt = kind === "heart" ? 18 : kind === "puzzle" ? 20 : 11 + Math.floor(r() * 7), floor = floors[i]!;
     const ceil = floor - hgt;
     for (let xx = x; xx < x + rw; xx++) for (let y = ceil; y < floor; y++) tiles[y * w + xx] = 0;
     const room: Room = { kind, x0: x, x1: x + rw, floor, ceil, gate: null, done: kind === "entry" || kind === "trap" || kind === "treasure", entered: false, lanterns: [], chest: null, secret: null };
     if (kind === "puzzle") for (let k = 0; k < 3; k++) { const lx = x + 4 + Math.floor((rw - 8) * (k / 2)), ly = floor - 2 - (k === 1 ? 10 : Math.floor(r() * 4)); room.lanterns.push({ x: lx, y: ly, lit: false }); if (ly < floor - 4) for (let px = lx - 2; px <= lx + 2; px++) tiles[(ly + 1) * w + px] = info.wall; }
     if (kind === "puzzle") for (let k = 0; k < 2; k++) { const px = x + 10 + k * 14; for (let xx = px; xx < px + 5; xx++) tiles[(floor - 5) * w + xx] = info.wall; } // ledges to climb
+    if (kind === "foes" || kind === "trap" || kind === "guardian") { // each hall its own shape: ledges, low pillars or a raised middle
+      const style = Math.floor(r() * 4), mid = x + Math.floor(rw / 2);
+      if (style === 1) for (let k = 0; k < 1 + Math.floor(r() * 3); k++) { const lx = x + 5 + Math.floor(r() * Math.max(1, rw - 15)), ly = floor - 4 - Math.floor(r() * 2), lw = 4 + Math.floor(r() * 3); for (let xx = lx; xx < lx + lw && xx < x + rw - 5; xx++) tiles[ly * w + xx] = info.wall; }
+      else if (style === 2) for (let px = x + 6 + Math.floor(r() * 4); px < x + rw - 7; px += 6 + Math.floor(r() * 5)) { const ph = 1 + Math.floor(r() * 2); for (let y = floor - ph; y < floor; y++) for (let xx = px; xx < px + 2; xx++) tiles[y * w + xx] = info.wall; }
+      else if (style === 3 && rw > 20) { for (let xx = mid - 4; xx < mid + 4; xx++) tiles[(floor - 1) * w + xx] = info.wall; for (let xx = mid - 2; xx < mid + 2; xx++) tiles[(floor - 2) * w + xx] = info.wall; }
+    }
     if (kind === "treasure" || kind === "heart") room.chest = { x: x + Math.floor(rw / 2), y: floor - 1, open: false };
+    if (kind === "treasure" && r() < 0.5) { const cx = x + Math.floor(rw / 2); for (let xx = cx - 2; xx <= cx + 2; xx++) tiles[(floor - 1) * w + xx] = info.wall; room.chest!.y = floor - 2; } // a raised dais
     rooms.push(room);
     // the doorway to the next room: DOOR_W wide, open DOOR_H above the higher floor, steps up when the next is higher
     if (i < kinds.length - 1) {

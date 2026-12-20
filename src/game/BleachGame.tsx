@@ -724,6 +724,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
             <div className="absolute left-3 top-24 w-72 rounded-lg border border-white/15 bg-[#06080c]/75 p-2 text-sm backdrop-blur-sm" data-testid="breach-panel">
               <div className="text-xs uppercase tracking-[0.2em] text-[#9fe8ff]">Spiritual Breach</div>
               <div className="font-display text-lg">{snap.breach.name}</div>
+              {snap.breach.stars > 0 && <div className={`text-xs ${snap.breach.stars === 3 ? "text-[#ff4a5a]" : snap.breach.stars === 2 ? "text-[#ffb02b]" : "text-[#ffe680]"}`} data-testid="breach-stars">{"★".repeat(snap.breach.stars)} {snap.breach.diff}</div>}
               <div className="text-xs text-white/80">{snap.breach.done ? "Cleared: open the heart's chest and leave [T]" : `Room ${snap.breach.room}/${snap.breach.rooms} · ${snap.breach.here}${snap.breach.foes ? ` · ${snap.breach.foes} foes` : ""}`}</div>
               {snap.breach.puzzle > 0 && <div className="text-xs text-[#ffb02b]" data-testid="breach-puzzle">Lanterns fade in {snap.breach.puzzle.toFixed(1)}s</div>}
               {snap.breach.mods.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{snap.breach.mods.map((m) => <span key={m} className="rounded-sm bg-[#a43cff]/25 px-1.5 text-[10px] text-[#e3c8ff]">{m}</span>)}</div>}

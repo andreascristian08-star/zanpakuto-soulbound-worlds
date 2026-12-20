@@ -113,3 +113,9 @@ use the editor.
 ## Seasons and the shared sky (weather.ts, trees.ts)
 - The Living World has one sky: spellKind draws from SEASON_SKY by season, then localKind shows it per biome (snow biome and winter: rain→snow, heavy/storm→heavysnow; desert: wind→sand, heavy/storm→rain; corruption: storm→spirit). Hueco and Soul Society keep REALM_SKY.
 - Season = seasonOf(real UTC date) (Game.season(), pin with seasonPin in tests). Trees repaint per season (paintCrown season arg, cache key includes it), leafColors for falling leaves, drawSeasonTop paints snow / fallen leaves / flowers over open ground (render only). The snow biome is unchanged all year.
+
+## Corrupted Shrines (dungeons.ts + engine)
+- The Living World always has SHRINE_COUNT (15) named shrines: slot i in its gen-th life stands near shrineSpot(seed, i, gen), nudged onto dry ground by Game.shrineAt. `shrineGens` is world state (saved as `shrines`, sent by the host as `sh`; a guest asks with req op "shrine"). applyShrineFall only moves the life that was cleared.
+- Every breach's layout is layoutSeed(b, prog.breaches.runs[id]): fixed until cleared. prog.breaches.inside keeps rooms/chests done when a player leaves part-way.
+- Foe strength: breachPower(b, level) (hp and damage, by stars 1 Medium / 2 Hard / 3 Nightmare), damage applied through Enemy.pw in strike().
+- Background changes between biomes cross-fade (biomeFadeStep / drawBiomeLayer); the old-land sky blend (skyWd/skyWs) eases instead of jumping.

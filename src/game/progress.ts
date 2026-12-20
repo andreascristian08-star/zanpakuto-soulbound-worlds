@@ -12,14 +12,16 @@ export interface Prog {
   /** Saved ability loadouts and the one in use. */ loadouts: Loadout[]; active: number;
   /** Ancient knowledge: tablets read (by id), collections completed, recipes and places revealed, boss research. */
   know: { tablets: string[]; collections: string[]; recipes: string[]; places: string[]; research: string[] };
-  /** Spiritual Breaches cleared, first-discovery rewards already taken, and hidden breaches sensed (by breach id). */ breaches: { cleared: number; firsts: string[]; found: string[] };
+  /** Spiritual Breaches cleared, first-discovery rewards already taken, and hidden breaches sensed (by breach id). */ breaches: { cleared: number; firsts: string[]; found: string[];
+    /** How often each breach was cleared (its layout changes only then), and the rooms and chests already done in one
+     *  the player left part-way (it waits as they left it). */ runs: Record<string, number>; inside: Record<string, { rooms: number[]; chests: number[] }> };
   /** Elite foes defeated, by variant. */ elites: Record<string, number>;
   /** Boss challenge records: wins and the hardest set of modifiers beaten. */ challenges: Record<string, { wins: number; best: number }>;
   /** Titles earned. */ titles: string[];
   /** Cosmetics won (movement trails, by boss id), and the trail worn ("" = the race's own). */ cosmetics: string[]; trail: string;
 }
 
-export const newProg = (): Prog => ({ move: {}, abil: {}, trials: {}, loadouts: [], active: 0, know: { tablets: [], collections: [], recipes: [], places: [], research: [] }, breaches: { cleared: 0, firsts: [], found: [] }, elites: {}, challenges: {}, titles: [], cosmetics: [], trail: "" });
+export const newProg = (): Prog => ({ move: {}, abil: {}, trials: {}, loadouts: [], active: 0, know: { tablets: [], collections: [], recipes: [], places: [], research: [] }, breaches: { cleared: 0, firsts: [], found: [], runs: {}, inside: {} }, elites: {}, challenges: {}, titles: [], cosmetics: [], trail: "" });
 
 const num = (v: unknown, max = 1e7) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(max, v)) : 0);
 const strs = (v: unknown, max = 500) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && s.length < 80).slice(0, max) : []);
@@ -41,7 +43,9 @@ export function progFrom(raw: unknown): Prog {
   const k = (r["know"] ?? {}) as Record<string, unknown>;
   p.know = { tablets: strs(k["tablets"], 2000), collections: strs(k["collections"]), recipes: strs(k["recipes"]), places: strs(k["places"]), research: strs(k["research"]) };
   const b = (r["breaches"] ?? {}) as Record<string, unknown>;
-  p.breaches = { cleared: num(b["cleared"]), firsts: strs(b["firsts"], 2000), found: strs(b["found"], 2000) };
+  const ints = (x: unknown) => (Array.isArray(x) ? (x as unknown[]).filter((v): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 64).slice(0, 64) : []);
+  p.breaches = { cleared: num(b["cleared"]), firsts: strs(b["firsts"], 2000), found: strs(b["found"], 2000), runs: rec(b["runs"], (x) => num(x)),
+    inside: rec(b["inside"], (x) => { const o = (x ?? {}) as Record<string, unknown>; return { rooms: ints(o["rooms"]), chests: ints(o["chests"]) }; }) };
   p.elites = rec(r["elites"], (x) => num(x));
   p.challenges = rec(r["challenges"], (x) => { const c = (x ?? {}) as Record<string, unknown>; return { wins: num(c["wins"]), best: num(c["best"], 10) }; });
   p.titles = strs(r["titles"], 100);
