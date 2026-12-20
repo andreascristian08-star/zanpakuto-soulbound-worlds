@@ -98,3 +98,21 @@ describe("difficulty that keeps pace", () => {
     expect(high.enemies.find((e) => e.room !== undefined)!.pw!).toBeGreaterThan(low.enemies.find((e) => e.room !== undefined)!.pw! * 2);
   });
 });
+
+describe("scattered breaches move on too", () => {
+  it("a cleared breach closes with the collapse and another opens elsewhere in its stretch, with a new layout", () => {
+    const g = make(), b = g.breachesNear(Math.floor(g.p.x / TS), 3000).find((q) => q.slot === undefined && !q.hidden)!;
+    g.p.x = b.x * TS; g.p.y = (b.y - 1) * TS; g.enterBreach(b);
+    const first = shape(g);
+    const main = g.dungeon!.rooms.filter((r) => r.kind !== "hidden");
+    for (let i = 1; i < main.length; i++) win(g, g.dungeon!.rooms.indexOf(main[i]!));
+    g.exitBreach(true);
+    const key = `${b.realm}:${Math.floor(b.x / 140)}`;
+    expect(g.breachGens[key]).toBe(1); expect(g.vanishing.length).toBe(1);
+    const now = g.breachesNear(b.x, 200).filter((q) => q.slot === undefined && Math.floor(q.x / 140) === Math.floor(b.x / 140));
+    expect(now.length).toBe(1); expect(now[0]!.id).not.toBe(b.id);
+    g.enterBreach(now[0]!); expect(shape(g)).not.toBe(first);
+    const again = make(JSON.parse(JSON.stringify(g.serialize())) as SaveData);
+    expect(again.breachGens[key]).toBe(1);
+  });
+});

@@ -1247,3 +1247,17 @@ describe("shrines, crates and sleep together", () => {
     expect(bea.g.sleeping).toBeNull();
   });
 });
+
+describe("scattered breaches in a shared world", () => {
+  it("a guest clears one: it closes for everyone and another opens", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const b = bea.g.breachesNear(Math.floor(bea.g.p.x / 16), 3000).find((q) => q.slot === undefined)!;
+    const key = `${b.realm}:${Math.floor(b.x / 140)}`;
+    bea.g.net!.breachFall(key, 0); w.run(1200);
+    expect(w.host.g.breachGens[key]).toBe(1); expect(bea.g.breachGens[key]).toBe(1);
+    bea.g.net!.breachFall(key, 0); w.run(800);
+    expect(w.host.g.breachGens[key]).toBe(1);
+  });
+});

@@ -70,10 +70,11 @@ const REALM_SALT: Record<Realm, number> = { living: 11, hueco: 23, soul: 37 };
  * below it (hidden until sensed). `top` gives the surface, `air` whether a block is open. Pure: every player gets the
  * same breaches in the same places.
  */
-export function breachesIn(seed: number, realm: Realm, x0: number, x1: number, top: (x: number) => number | undefined, air: (x: number, y: number) => boolean): Breach[] {
-  const out: Breach[] = [], step = 140, s = seed + REALM_SALT[realm] * 1013;
+export function breachesIn(seed: number, realm: Realm, x0: number, x1: number, top: (x: number) => number | undefined, air: (x: number, y: number) => boolean, genOf: (cell: number) => number = () => 0): Breach[] {
+  const out: Breach[] = [], step = 140, base = seed + REALM_SALT[realm] * 1013;
   for (let cell = Math.floor(x0 / step); cell * step < x1; cell++) {
-    if (hash(s, cell) > 0.55) continue;
+    const g = genOf(cell), s = base + g * 7919; // each time a breach here is cleared it closes, and another opens elsewhere in its stretch
+    if (g === 0 && hash(s, cell) > 0.55) continue;
     const x = cell * step + 20 + Math.floor(hash(s, cell, 1) * (step - 40));
     if (x < x0 || x >= x1) continue;
     const t = top(x);
@@ -87,7 +88,7 @@ export function breachesIn(seed: number, realm: Realm, x0: number, x1: number, t
       y = found;
     }
     const tier = 1 + Math.min(2, Math.floor(Math.abs(cell) / 6)) + (realm === "living" ? 0 : 1);
-    out.push({ id: `${realm}:${x}:${y}`, realm, x, y, kind, hidden, tier: Math.min(3, tier) });
+    out.push({ id: g ? `${realm}:${x}:${y}:g${g}` : `${realm}:${x}:${y}`, realm, x, y, kind, hidden, tier: Math.min(3, tier) });
   }
   return out;
 }
@@ -114,6 +115,8 @@ export const MODS: Record<ModId, { name: string; desc: string }> = {
   corrupted: { name: "Corrupted environment", desc: "The air itself strikes at you" },
   unstable: { name: "Spiritual instability", desc: "Foes burst when they fall" },
 };
+/** The stretch of land (in blocks) each scattered breach belongs to. */
+export const BREACH_STEP = 140;
 /** Every doorway is at least this many blocks wide and high above its floor, so anyone fits through. */
 export const DOOR_W = 3, DOOR_H = 4;
 export interface Layout { w: number; tiles: Uint8Array; top: Int16Array; rooms: Room[]; mods: ModId[]; startX: number; startY: number }

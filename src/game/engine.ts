@@ -344,6 +344,8 @@ export interface SaveData {
   shrines?: number[];
   /** Rooms won in each standing Corrupted Shrine (by shrine id). */
   shrineProg?: Record<string, number[]>;
+  /** Scattered breaches cleared and moved on (by "realm:stretch"). */
+  breachGens?: Record<string, number>;
   /** Crates of belongings still lying in the world: chest key, place, realm, seconds left. */
   crates?: { key: string; x: number; y: number; realm: Realm; left: number }[];
   /** The block held in this player's Builder's Hammer slot. */
@@ -692,6 +694,8 @@ export interface NetHooks {
   chestName(key: string, name: string): void;
   /** A Corrupted Shrine this player cleared: ask the host to move it on. */
   shrine(slot: number, gen: number): void;
+  /** A scattered breach this player cleared: ask the host to close it and open another. */
+  breachFall(key: string, gen: number): void;
   /** A room of a Corrupted Shrine this player won: shared with everyone. */
   shrineRoom(id: string, room: number): void;
   /** This player fell: their belongings go into a crate where they lay (or back on the ground if it cannot be made). */
@@ -962,7 +966,9 @@ export class Game {
   /** Race movement: bursts in the current chain, the time left to chain the next, the colour of the trail. */
   moveChain = { n: 0, t: 0 }; private moveStrikeT = 0; private lastMoveT = -9; private dashColor = "";
   /** Hirenkyaku glide: time left and direction. */
-  private hirenT = 0; private hirenDir = { x: 0, y: 0 };
+  hirenT = 0; private hirenDir = { x: 0, y: 0 };
+  /** Hirenkyaku's rails of light (this player's and others'), fading: drawn in render, aged in update. */
+  rails: { x1: number; y1: number; x2: number; y2: number; life: number; col: string }[] = [];
   /** A counter is ready (after a parry, a dodge behind a foe, or a broken posture). */
   counterT = 0;
   /** When the guard went up (for the parry), and a guard broken by a heavy blow. */
@@ -1470,6 +1476,7 @@ export class Game {
         else if (e.k === "x") this.boomFx(e.x, e.y, e.c);
         else if (e.k === "f") { if (!this.felled.some((f) => f.x === e.x && f.y === e.y)) this.felled.push({ kind: e.kind, h: e.h, v: this.variant(e.x), x: e.x, y: e.y, dir: e.dir, t: 0, crown: e.cr }); }
         else if (e.k === "c") this.chopFx(e.x, e.y, e.dir);
+        else if (e.k === "m" && from && e.s === "hirenkyaku") this.rails.push({ x1: e.x + 6, y1: e.y + 30, x2: e.x2 + 6, y2: e.y2 + 30, life: 0.8, col: e.c });
         else if (e.k === "m" && from) { for (let i = 0; i < 5; i++) this.remoteGhosts.push({ id: from.id, x: e.x + (e.x2 - e.x) * i / 5, y: e.y + (e.y2 - e.y) * i / 5, face: Math.sign(e.x2 - e.x) || from.face, life: 0.18 + i * 0.05, color: e.c }); }
         else if (e.k === "v") { this.speech.push({ x: e.x, y: e.y, text: e.t, life: 3.2, style: e.s }); if (this.speech.length > 4) this.speech.shift(); if (!this.mutedVoice) speak(e.t, e.s); }
         else if (e.k === "p" && from) { from.act = { mode: e.m, at: performance.now(), dur: Math.min(2, e.d) }; if (e.m === "dash") this.remoteGhosts.push({ id: from.id, x: from.x, y: from.y, face: from.face, life: 0.3 }); }
@@ -1679,8 +1686,9 @@ export class Game {
     } else if (style === "sonido") { // a sharp, buzzing burst: fast, short, dark
       p.vx = dx * 1500; p.vy = dy * 1500; p.dash = st.dist / 1500; this.dashColor = col;
       this.burst(x0 + 6, y0 + 14, 10, "#2a0a4a", 160, 0.3, 3, 0); this.sfx.play("cero");
-    } else { // gliding on gathered reishi
+    } else { // gliding on gathered reishi: a plate of light under the feet, a straight rail of light left behind
       this.hirenT = st.dist / 620; this.hirenDir = { x: dx, y: dy }; p.dash = 0.1; this.dashColor = col;
+      this.rails.push({ x1: x0 + 6, y1: y0 + 30, x2: x0 + 6 + dx * st.dist, y2: y0 + 30 + dy * st.dist, life: 0.8, col });
       this.sfx.play("wave");
     }
     if (chain) this.moveChain.n++; else this.moveChain = { n: 1, t: 0 };
@@ -2130,14 +2138,13 @@ export class Game {
       } else p.vy = Math.min(p.vy + 1500 * dt, 900);
       this.inWater = wet;
       if (this.boat) this.sail(dt, dir, jump);
-    } else {
+    } else if (this.hirenT <= 0) { // a dodge or a flash step leaves afterimages; Hirenkyaku leaves its own trail (below)
       this.ghosts.push({ x: p.x, y: p.y, face: p.face, life: 0.3, ...(this.dashColor ? { color: this.dashColor } : {}) });
     }
     this.jumpHeld = jump;
     if (this.hirenT > 0) { // Hirenkyaku: carried on a plate of reishi, no falling while it lasts
       this.hirenT -= dt; p.vx = this.hirenDir.x * 620; p.vy = this.hirenDir.y * 620;
-      if (Math.random() < 0.7) this.parts.push({ x: p.x + 6 + (Math.random() - 0.5) * 16, y: p.y + 29, vx: -this.hirenDir.x * 60, vy: 20, life: 0.35, color: Math.random() < 0.5 ? "#5fd4ff" : "#e8f8ff", s: 2, g: 0 });
-      if (Math.random() < 0.5) this.ghosts.push({ x: p.x, y: p.y, face: p.face, life: 0.22, color: this.dashColor || "#5fd4ff" });
+      if (Math.random() < 0.5) this.parts.push({ x: p.x + 6 + (Math.random() - 0.5) * 22, y: p.y + 30, vx: -this.hirenDir.x * 40, vy: -10 - Math.random() * 20, life: 0.4, color: Math.random() < 0.5 ? "#9fe8ff" : "#ffffff", s: 1, g: -20 }); // reishi motes lifting off the plate
     }
     const vy0 = p.vy, wasGround = p.ground;
     this.move(p, dt);
@@ -2376,6 +2383,7 @@ export class Game {
     this.updateWeather();
     this.updateEvents(dt);
     this.updateBreath(dt);
+    this.rails = this.rails.filter((r) => (r.life -= dt) > 0);
     this.updateCrates();
     this.vanishing = this.vanishing.filter((v) => (v.t += dt) < 2.4);
     if (!this.guest || this.pocket) this.updateEnemies(dt); else this.guestEnemies(dt); // a trial's foes are this player's alone
@@ -4422,10 +4430,10 @@ export class Game {
     if (this.pocket || !this.orig.length) return out;
     for (let cell = Math.floor((x - range) / step); cell <= Math.floor((x + range) / step); cell++) {
       if (!this.endless && (cell * step >= WW || cell * step + step <= 0)) continue;
-      const key = `${this.realm}:${cell}`;
+      const gk = `${this.realm}:${cell}`, gen = this.breachGens[gk] ?? 0, key = `${gk}:${gen}`;
       let list = this.breachCache.get(key);
       if (!list) {
-        list = breachesIn(this.seed, this.realm, cell * step, cell * step + step, (cx) => this.origTop(cx), (cx, cy) => !this.origSolid(cx, cy))
+        list = breachesIn(this.seed, this.realm, cell * step, cell * step + step, (cx) => this.origTop(cx), (cx, cy) => !this.origSolid(cx, cy), () => gen)
           .filter((b) => b.y > 4 && b.y < WH - 4 && !(this.safe && b.x > this.safe[0] - 6 && b.x < this.safe[1] + 6) && !this.origWet(b.x, b.y));
         this.breachCache.set(key, list);
       }
@@ -4454,6 +4462,18 @@ export class Game {
     this.shrineCache.set(key, found);
     return found;
   }
+  /** Scattered breaches cleared and moved on, by realm and stretch ("living:12"): world state like shrineGens. */
+  breachGens: Record<string, number> = {};
+  /** A cleared breach closes with the same collapse as a shrine, and another opens elsewhere in its stretch. */
+  applyBreachFall(key: string, gen: number): boolean {
+    if (!/^(living|hueco|soul):-?\d+$/.test(key) || (this.breachGens[key] ?? 0) !== gen) return false;
+    const [realm = "", cell = "0"] = key.split(":"), old = realm === this.realm ? this.breachesNear(Number(cell) * 140 + 70, 70).find((b) => Math.floor(b.x / 140) === Number(cell) && b.slot === undefined) : undefined;
+    this.breachGens[key] = gen + 1;
+    if (old) { this.vanishing.push({ x: old.x, y: old.y, t: 0, col: BREACH[old.kind].mote }); this.burst(old.x * TS + 8, old.y * TS + 14, 36, BREACH[old.kind].mote, 240, 0.9, 3, 0); this.sfx.play("big"); this.banner(`The ${BREACH[old.kind].name} closes`, "Another breach tears open somewhere nearby"); }
+    return true;
+  }
+  /** The host's scattered breaches: any that moved on close here too. */
+  syncBreachGens(list: [string, number][]) { for (const [k, v] of list) { const cur = this.breachGens[k] ?? 0; if (Number.isInteger(v) && v > cur) { for (let g2 = cur; g2 < v; g2++) this.applyBreachFall(k, g2); } } }
   /** Every shrine standing now (finding their ground on the way). */
   shrines(): Breach[] { const out: Breach[] = []; for (let i = 0; i < SHRINE_COUNT; i++) { const b = this.shrineAt(i); if (b) out.push(b); } return out; }
   /** Shrines collapsing where they stood, after being cleared (drawn for a moment). */
@@ -4526,6 +4546,9 @@ export class Game {
     this.say(cleared ? `${d.b.name ?? `The ${d.info.name}`} falls quiet behind you.` : died ? "The breach casts your fallen soul out. It waits, as you left it, for you to return and finish it." : "You step back out. The breach will wait for you just as you left it.");
     if (cleared && d.b.slot !== undefined) { // a Corrupted Shrine, defeated: it falls, and rises again elsewhere
       if (this.net) this.net.shrine(d.b.slot, (this.shrineGens[d.b.slot] ?? 0)); else this.applyShrineFall(d.b.slot, this.shrineGens[d.b.slot] ?? 0);
+    } else if (cleared) { // any other breach closes too, and a new one opens somewhere else in its stretch
+      const key = `${d.b.realm}:${Math.floor(d.b.x / 140)}`, gen = this.breachGens[key] ?? 0;
+      if (this.net) this.net.breachFall(key, gen); else this.applyBreachFall(key, gen);
     }
   }
   /** What this player has done in a breach, kept as they go (rooms won, chests opened), so it waits for them. */
@@ -5517,7 +5540,7 @@ export class Game {
       realm: this.realm, realms, beds, at: { ...this.at, [this.realm]: [Math.round(this.p.x), Math.round(this.p.y)] },
       story: JSON.parse(JSON.stringify(this.story)) as StoryState,
       tablets: this.tablets, chests: JSON.parse(JSON.stringify(this.chests)) as Record<string, Chest>, rpg: JSON.parse(JSON.stringify(this.rpg)) as Rpg, char: this.char,
-      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(), biomeFront: JSON.parse(JSON.stringify(this.biomeFront)) as typeof this.biomeFront, seaFront: [this.seaFront[0], this.seaFront[1]], shrines: [...this.shrineGens], shrineProg: JSON.parse(JSON.stringify(this.shrineProg)) as Record<string, number[]>, crates: this.crates.map((c) => ({ key: c.key, x: c.x, y: c.y, realm: c.realm, left: Math.max(0, Math.round(c.until - this.clock)) })), pwalls: JSON.parse(JSON.stringify(this.pwalls)) as typeof this.pwalls, explored: this.exploredSave(),
+      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(), biomeFront: JSON.parse(JSON.stringify(this.biomeFront)) as typeof this.biomeFront, seaFront: [this.seaFront[0], this.seaFront[1]], shrines: [...this.shrineGens], shrineProg: JSON.parse(JSON.stringify(this.shrineProg)) as Record<string, number[]>, breachGens: { ...this.breachGens }, crates: this.crates.map((c) => ({ key: c.key, x: c.x, y: c.y, realm: c.realm, left: Math.max(0, Math.round(c.until - this.clock)) })), pwalls: JSON.parse(JSON.stringify(this.pwalls)) as typeof this.pwalls, explored: this.exploredSave(),
       hammer: this.hammerCell ? [this.hammerCell.id, this.hammerCell.n] : null,
       prog: JSON.parse(JSON.stringify(this.prog)) as unknown,
     };
@@ -5532,6 +5555,8 @@ export class Game {
     this.biomeFront = s.biomeFront ? JSON.parse(JSON.stringify(s.biomeFront)) as typeof this.biomeFront : { living: this.frontOf(s) }; // decided once, then saved: explored land never changes
     this.seaFront = s.seaFront ? [s.seaFront[0], s.seaFront[1]] : this.frontOf(s); // the same for the deep sea
     this.shrineGens = Array.from({ length: SHRINE_COUNT }, (_, i) => { const v = s.shrines?.[i]; return Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0; });
+    this.breachGens = {};
+    for (const [k, v] of Object.entries(s.breachGens ?? {}).slice(0, 5000)) if (/^(living|hueco|soul):-?\d+$/.test(k) && Number.isInteger(v) && v > 0) this.breachGens[k] = v;
     this.shrineProg = {};
     for (const [id, rooms] of Object.entries(s.shrineProg ?? {}).slice(0, 40)) if (typeof id === "string" && id.startsWith("shrine:") && Array.isArray(rooms)) this.shrineProg[id] = rooms.filter((r) => Number.isInteger(r) && r >= 0 && r < 64).slice(0, 64);
     this.crates = (s.crates ?? []).filter((c) => c && typeof c.key === "string" && Number.isInteger(c.x) && Number.isInteger(c.y)).slice(0, 40).map((c) => ({ key: c.key, x: c.x, y: c.y, realm: c.realm, until: this.clock + Math.min(CRATE_LIFE, Math.max(0, c.left)) }));
@@ -5857,6 +5882,8 @@ export class Game {
       c.restore(); c.globalAlpha = 1;
     }
     if (!this.pocket) for (const o of this.others.values()) if (o.realm === this.realm && !o.tr) { if (o.zz) { const fx = Math.floor((o.x - 4) / TS), fy = Math.floor((o.y + 20) / TS); if (this.get(fx, fy) === BED) { this.drawSleeper(fx, fy, o.look, now); continue; } } this.drawRemote(o, now); if (o.bt) this.drawBoat(Math.round(o.x) + 6, Math.round(o.y) + 28, o.face < 0 ? -1 : 1, now, Math.abs(o.vx ?? 0)); } // someone in their Inner World is not here
+    for (const r of this.rails) this.drawRail(r, now);
+    if (this.hirenT > 0 && !this.pocket) this.drawHirenPlate(Math.round(this.p.x) + 6, Math.round(this.p.y) + 30, now);
     this.drawPlayer(now);
     if (this.boat && !this.pocket) this.drawBoat(Math.round(this.p.x) + 6, Math.round(this.p.y) + 28, this.p.face, now, Math.abs(this.p.vx));
     this.drawBreath(now);
@@ -6649,6 +6676,29 @@ export class Game {
       if (gap) { R(-2, 4, gap * 16 + 4, 4, "#c8302e"); R(-2, 4, gap * 16 + 4, 1, "#e85a4a"); R(-2, 7, gap * 16 + 4, 1, "#8a1a1a"); R(gap * 8 + 6, -2, 4, 6, "#c8302e"); } // and the plaque post
       else R(-2, 4, 4, 4, "#c8302e");
     }
+  }
+  /** Hirenkyaku's rail: two thin parallel lines of reishi, a brighter core and small pentacle sparks along it,
+   *  fading from the far end. Nothing like a dodge's afterimages: the Quincy glide on light, they do not blur. */
+  private drawRail(r: { x1: number; y1: number; x2: number; y2: number; life: number; col: string }, now: number) {
+    const c = this.ctx, k = Math.min(1, r.life / 0.8), dx = r.x2 - r.x1, dy = r.y2 - r.y1, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+    c.save(); c.globalCompositeOperation = "lighter";
+    for (const [off, a, w] of [[-3, 0.35, 1], [3, 0.35, 1], [0, 0.6, 2]] as const) {
+      c.globalAlpha = a * k; c.strokeStyle = off === 0 ? "#e6fbff" : r.col; c.lineWidth = w; c.beginPath();
+      c.moveTo(r.x1 + nx * off, r.y1 + ny * off); c.lineTo(r.x1 + dx * (0.2 + 0.8 * k) + nx * off, r.y1 + dy * (0.2 + 0.8 * k) + ny * off); c.stroke();
+    }
+    c.globalAlpha = k; c.fillStyle = "#ffffff";
+    for (let d = 10; d < len * k; d += 22) { const x = Math.round(r.x1 + (dx * d) / len), y = Math.round(r.y1 + (dy * d) / len), tw = Math.sin(now * 14 + d) > 0 ? 2 : 1; c.fillRect(x - tw, y, tw * 2 + 1, 1); c.fillRect(x, y - tw, 1, tw * 2 + 1); }
+    c.restore();
+  }
+  /** The plate of gathered reishi a Quincy stands on while gliding: a flat, glowing disc with a turning pentacle. */
+  private drawHirenPlate(x: number, y: number, now: number) {
+    const c = this.ctx;
+    c.save(); c.globalCompositeOperation = "lighter";
+    c.globalAlpha = 0.35; c.fillStyle = "#5fd4ff"; c.fillRect(x - 15, y - 1, 30, 4);
+    c.globalAlpha = 0.8; c.fillStyle = "#9fe8ff"; c.fillRect(x - 12, y, 24, 2); c.fillStyle = "#ffffff"; c.fillRect(x - 12, y, 24, 1);
+    c.globalAlpha = 0.9; c.fillStyle = "#e6fbff";
+    for (let i = 0; i < 5; i++) { const a = now * 3 + (i * Math.PI * 2) / 5; c.fillRect(Math.round(x + Math.cos(a) * 11), Math.round(y + 1 + Math.sin(a) * 1.5), 1, 1); } // the points of the pentacle turning
+    c.restore();
   }
   /** Someone asleep on a futon (x the futon's left block, y its row): head on the pillow, the blanket over them, Zz. */
   drawSleeper(x: number, y: number, look: Look, now: number) {

@@ -10,7 +10,27 @@ export const heartSize = (max: number) => (max <= 200 ? 10 : max / 20);
 const HEART = [".XX...XX.", "XXXX.XXXX", "XXXXXXXXX", "XXXXXXXXX", ".XXXXXXX.", "..XXXXX..", "...XXX...", "....X...."];
 const HW = 9, HH = 8, PX = 2, GAP = 2, PER_ROW = 10;
 const inHeart = (x: number, y: number) => HEART[y]?.[x] === "X";
+/** The heart pictures, drawn once: full, empty, drained (two flashes), hurt (pale), and the outline. */
+let heartSprites: Record<"full" | "empty" | "ghostA" | "ghostB" | "hurt" | "line", HTMLCanvasElement> | null = null;
+function sprites() {
+  if (heartSprites || typeof document === "undefined") return heartSprites;
+  const make = (pick: (x: number, y: number) => string | null) => {
+    const cv = document.createElement("canvas"); cv.width = (HW + 2) * PX; cv.height = (HH + 2) * PX; const g = cv.getContext("2d")!;
+    for (let y = -1; y <= HH; y++) for (let x = -1; x <= HW; x++) { const col = pick(x, y); if (col) { g.fillStyle = col; g.fillRect((x + 1) * PX, (y + 1) * PX, PX, PX); } }
+    return cv;
+  };
+  const body = (f: (x: number, y: number) => string) => make((x, y) => (inHeart(x, y) ? f(x, y) : null));
+  heartSprites = {
+    line: make((x, y) => (!inHeart(x, y) && [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dx, dy]) => inHeart(x + dx!, y + dy!)) ? "#1a0408" : null)),
+    full: body((x, y) => (x <= 2 && y <= 2 && x + y <= 3 ? "#ffc2cc" : x >= 6 || y >= 5 ? "#a8122a" : "#e0243c")),
+    empty: body((_, y) => (y <= 1 ? "#4a1420" : "#30101a")),
+    ghostA: body(() => "#ffffff"), ghostB: body(() => "#ffb3bf"), hurt: body(() => "#ffe0e6"),
+  };
+  return heartSprites;
+}
 
+/** The bars redraw at most this often (ms): smooth enough to read, light on the frame. */
+const STEP_MS = 33;
 /** Set up a canvas for crisp pixels at the screen's density; returns its 2D context scaled to CSS pixels. */
 function prep(cv: HTMLCanvasElement, w: number, h: number) {
   const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
@@ -32,6 +52,7 @@ export function HeartBar({ hp, max }: { hp: number; max: number }) {
     const pops: number[] = [], shake: number[] = [];
     const shards: { x: number; y: number; vx: number; vy: number; life: number }[] = [];
     const frame = (now: number) => {
+      if (now - last < STEP_MS) { raf = requestAnimationFrame(frame); return; }
       const dt = Math.min(0.1, (now - last) / 1000); last = now;
       const { hp: h, max: m } = val.current, per2 = heartSize(m), count = Math.max(1, Math.min(20, Math.ceil(m / per2)));
       // what changed since the last frame: a blow (hearts flash, shake, break) or healing (hearts pop)
@@ -60,19 +81,12 @@ export function HeartBar({ hp, max }: { hp: number; max: number }) {
         if (low) { ox += Math.round((Math.random() - 0.5) * 1.2); }
         const sc = 1 + pp * 1.1 + beat * 0.12, cx = ox + (HW * PX) / 2, cy = oy + (HH * PX) / 2;
         c.save(); c.translate(cx, cy); c.scale(sc, sc); c.translate(-cx, -cy);
-        // outline, then the empty heart, the drained part (white, flashing), and the life still in it
-        c.fillStyle = "#1a0408";
-        for (let y = 0; y < HH; y++) for (let x = 0; x < HW; x++) if (inHeart(x, y)) for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) if (!inHeart(x + dx, y + dy)) c.fillRect(ox + (x + dx) * PX, oy + (y + dy) * PX, PX + 0.4, PX + 0.4);
-        for (let y = 0; y < HH; y++) for (let x = 0; x < HW; x++) {
-          if (!inHeart(x, y)) continue;
-          const u = (x + 0.5) / HW, px = ox + x * PX, py = oy + y * PX;
-          let colr: string;
-          if (u <= fill) colr = (x <= 2 && y <= 2 && (x + y) <= 3) ? "#ffc2cc" : (x >= 6 || y >= 5) ? "#a8122a" : "#e0243c";
-          else if (u <= gfill) colr = Math.floor(t * 12) % 2 ? "#ffffff" : "#ffb3bf";
-          else colr = y <= 1 ? "#4a1420" : "#30101a";
-          if (sk > 0.2 && u <= fill) colr = "#ffe0e6";
-          c.fillStyle = colr; c.fillRect(px, py, PX + 0.4, PX + 0.4); // a hair over, so no seams show while it pops or beats
-        }
+        const sp = sprites(); if (!sp) { c.restore(); continue; }
+        const ex = ox - PX, ey = oy - PX, sw = (HW + 2) * PX, sh = (HH + 2) * PX, cut = (f: number) => Math.round(PX + f * HW * PX); // pictures include a one-pixel border
+        c.drawImage(sp.line, ex, ey); c.drawImage(sp.empty, ex, ey);
+        if (gfill > fill) { const g2 = cut(gfill); c.drawImage(Math.floor(t * 12) % 2 ? sp.ghostA : sp.ghostB, 0, 0, g2, sh, ex, ey, g2, sh); } // the drained part, flashing
+        if (fill > 0) { const f2 = cut(fill); c.drawImage(sk > 0.2 ? sp.hurt : sp.full, 0, 0, f2, sh, ex, ey, f2, sh); }
+        void sw;
         if (pp > 0) { c.fillStyle = `rgba(255,255,255,${pp * 3})`; c.fillRect(ox + 2 * PX, oy - 2, PX, PX); c.fillRect(ox + 7 * PX, oy + 1, PX, PX); } // a glint as it fills
         c.restore();
         if (sk > 0) shake[i] = sk - dt;
@@ -103,6 +117,7 @@ export function ReiatsuBar({ rei, max, color, width = 256 }: { rei: number; max:
     let raf = 0, last = performance.now(), shown = val.current.rei / Math.max(1, val.current.max), flash = 0;
     const wisps: { x: number; y: number; life: number; max: number; sway: number }[] = [];
     const frame = (now: number) => {
+      if (now - last < STEP_MS) { raf = requestAnimationFrame(frame); return; }
       const dt = Math.min(0.1, (now - last) / 1000); last = now; const t = now / 1000;
       const { rei: r, max: m, color: col } = val.current, target = Math.max(0, Math.min(1, r / Math.max(1, m)));
       if (Math.abs(target - shown) > 0.02) flash = 0.3;
@@ -118,10 +133,12 @@ export function ReiatsuBar({ rei, max, color, width = 256 }: { rei: number; max:
         const edge = x >= fillW ? fillW - Math.floor(fillW) : 1;
         const surf = top + 1 + Math.round(1 + Math.sin(x * 0.32 + t * 4.2) * 0.8 + Math.sin(x * 0.13 - t * 2.6) * 0.7);
         const cur = ((x - t * 26) % 22 + 22) % 22 < 3 ? 1 : 0, cur2 = ((x + t * 15) % 31 + 31) % 31 < 2 ? 1 : 0;
-        for (let y = surf; y < LH - 1; y++) {
-          const depth = (y - surf) / Math.max(1, LH - 1 - surf), shimmer = 0.08 * Math.sin(t * 9 + x * 0.7 + y);
-          const a = (0.55 + (1 - depth) * 0.35 + shimmer) * edge * (0.85 + 0.15 * Math.sin(t * 3 + x * 0.05));
-          P(x, y, Math.min(1, a), y === surf ? 110 : (cur && y === surf + 2) || (cur2 && y === LH - 3) ? 140 : y > surf + 3 ? -40 : 20);
+        { // one column: its body in two tones, a bright surface pixel, and the currents passing through
+          const a = Math.min(1, (0.75 + 0.08 * Math.sin(t * 9 + x * 0.7)) * edge * (0.85 + 0.15 * Math.sin(t * 3 + x * 0.05)));
+          P(x, surf, a, 110);
+          c.fillStyle = `rgba(${Math.min(255, R + 20)},${Math.min(255, G + 20)},${Math.min(255, B + 20)},${a * 0.95})`; c.fillRect(x * S, (surf + 1) * S, S, Math.min(3, LH - 2 - surf) * S);
+          if (surf + 4 < LH - 1) { c.fillStyle = `rgba(${Math.max(0, R - 40)},${Math.max(0, G - 40)},${Math.max(0, B - 40)},${a * 0.8})`; c.fillRect(x * S, (surf + 4) * S, S, (LH - 1 - surf - 4) * S); }
+          if (cur) P(x, surf + 2, a, 140); if (cur2) P(x, LH - 3, a, 140);
         }
         if (Math.random() < 0.012 * edge && wisps.length < 70) wisps.push({ x: x + Math.random(), y: surf - 0.5, life: 0, max: 0.9 + Math.random() * 0.9, sway: Math.random() * 6.28 });
       }
@@ -158,6 +175,7 @@ export function XpBar({ level, xp, need, points, color = "#9fe8ff", width = 256 
     const sparks: { x: number; y: number; vx: number; vy: number; life: number; gold: boolean }[] = [];
     const orbs = Array.from({ length: 9 }, (_, i) => ({ u: (i + 0.5) / 9, v: 0.3 + ((i * 37) % 10) / 25, sp: 0.04 + ((i * 13) % 7) / 200 }));
     const frame = (now: number) => {
+      if (now - last < STEP_MS) { raf = requestAnimationFrame(frame); return; }
       const dt = Math.min(0.1, (now - last) / 1000); last = now; const t = now / 1000;
       const { level: L, xp: X, need: N, points: Pn, color: col } = val.current, target = N ? Math.max(0, Math.min(1, X / N)) : 1;
       const BX = 42, BY = 14, BW = W - BX - 4, BH = 12; // the bar, right of the crest
@@ -179,12 +197,11 @@ export function XpBar({ level, xp, need, points, color = "#9fe8ff", width = 256 
       R(BX, BY, BW, BH, "#120e1c"); R(BX, BY, BW, 2, "#1c1628");
       // the light: a column at a time, brighter at the top, a soft wave and a sweeping sheen
       const fw = shown * BW;
-      for (let x = 0; x < Math.ceil(fw); x++) {
-        const edge = x >= fw - 1 ? fw - Math.floor(fw) || 1 : 1, wave = Math.sin(x * 0.18 - t * 3) * 0.5 + 0.5, sheen = Math.max(0, 1 - Math.abs(((x - t * 90) % (BW + 60) + BW + 60) % (BW + 60) - 30) / 14);
-        for (let y = 0; y < BH; y++) {
-          const k = y / BH, lift = Math.round((1 - k) * 70 + wave * 20 + sheen * 90 - (y >= BH - 3 ? 50 : 0));
-          c.fillStyle = A((0.75 + (1 - k) * 0.25) * edge, lift); c.fillRect(BX + x, BY + y, 1, 1);
-        }
+      if (fw > 0) { // the light in bands (bright top, body, darker base), a ripple along its top, a sheen sweeping through
+        R(BX, BY, fw, 3, A(1, 80)); R(BX, BY + 3, fw, BH - 6, A(0.9, 25)); R(BX, BY + BH - 3, fw, 3, A(0.9, -40));
+        for (let x = 0; x < fw; x += 2) { const wave = Math.sin(x * 0.18 - t * 3); if (wave > 0.3) R(BX + x, BY + 3, 2, 1, A(0.8, 120)); }
+        const sx = ((t * 90) % (BW + 60)) - 30;
+        if (sx < fw) { c.fillStyle = "rgba(255,255,255,0.35)"; for (let k = 0; k < 6; k++) { const x = sx + k * 2 - BY * 0; if (x >= 0 && x < fw) c.fillRect(Math.round(BX + x - k), BY, 2, BH); } }
       }
       if (fw > 1) { R(BX + fw - 2, BY, 2, BH, A(0.9 + Math.sin(t * 12) * 0.1, 160)); if (gainT > 0) R(BX + fw - 6, BY - 1, 6, BH + 2, `rgba(255,255,255,${gainT})`); } // the leading edge
       for (const o of orbs) { // little motes of soul drifting along inside the light

@@ -125,3 +125,5 @@ use the editor.
 - Futons: BED + FUTON_R (two blocks). Right click → useFuton: spawn point; at night sleep. The night passes when this player and every remote (`zz`) sleep; only the host moves the clock.
 - Breaches are sealed until the heart falls (or the player dies). Shrine rooms won are world state `shrineProg` (req op "sroom", host state `sp`); noteShrineRoom applies another player's win inside the same shrine.
 - Fog: drawFog (cached soft noise textures per light level, three parallax layers anchored to the ground).
+- Scattered breaches move on when cleared too: `breachGens` ("realm:stretch" → times, world state, host `bg`, req op "bfall"); breachesIn takes the generation per stretch.
+- HUD vitals (Vitals.tsx) redraw at most every STEP_MS from pre-drawn sprites and banded fills; keep per-pixel loops out of them.

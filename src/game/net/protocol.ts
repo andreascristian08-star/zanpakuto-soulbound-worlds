@@ -108,6 +108,8 @@ export const StateSchema = z.object({
   cr: z.array(z.tuple([z.string().max(32), num(0, 600)])).max(40).optional(),
   /** Asleep on a futon. */
   zz: z.boolean().optional(),
+  /** Host only: scattered breaches that have moved on ("realm:stretch", times). */
+  bg: z.array(z.tuple([z.string().max(24), z.number().int().min(0).max(1_000_000)])).max(400).optional(),
   /** Map cells this player explored since their last message: pairs of [column, row bitmask], for the shared map. */
   ex: z.object({ realm, c: z.array(z.number().int().min(-1e9).max(1e9)).max(400) }).optional(),
 });
@@ -148,7 +150,7 @@ export const KillSchema = z.object({
 });
 /** A guest asks the host to change the world. `rid` numbers the ask, so a repeat is answered, not done twice. */
 export const ReqSchema = z.object({
-  k: z.literal("req"), v: z.literal(PROTOCOL), from: id, rid: int.min(1), op: z.enum(["dig", "place", "open", "put", "take", "name", "summon", "wall", "unwall", "shrine", "sroom", "crate"]),
+  k: z.literal("req"), v: z.literal(PROTOCOL), from: id, rid: int.min(1), op: z.enum(["dig", "place", "open", "put", "take", "name", "summon", "wall", "unwall", "shrine", "sroom", "crate", "bfall"]),
   x: int.min(-2_000_000).max(2_000_000).optional(), y: int.min(0).max(100000).optional(), t: int.min(0).max(255).optional(), item: z.string().max(24).optional(), n: int.min(1).max(9999).optional(),
   key: z.string().max(32).optional(), name: z.string().max(24).optional(), boss: z.enum(BOSS_IDS).optional(), at: z.object({ x: big, y: big }).nullable().optional(),
   /** Chests: the slot the items go into or come from. */
