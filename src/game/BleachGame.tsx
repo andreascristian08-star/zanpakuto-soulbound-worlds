@@ -6,7 +6,7 @@ import { lovable } from "@/integrations/lovable";
 import type { Json } from "@/integrations/supabase/types";
 import { CAT_RACE, Game, ITEM_DESC, ITEM_NAME, STATION_NAME, TOOLS, recipes, type AbilityId, type Item, type Recipe, type RecipeCat, type SaveData, type Slot, type Snapshot, type Station } from "./engine";
 import { iconRects, iconUrl, type IconId } from "./icons";
-import { HeartBar, ReiatsuBar } from "./Vitals";
+import { HeartBar, ReiatsuBar, XpBar } from "./Vitals";
 import { ACCESSORIES, HAIR_COLORS, HAIR_STYLES, OUTFITS, ROBES, SASHES, SKINS, defaultLook, randomLook, type Look } from "./look";
 import { AnimatedSprite } from "./Sprite";
 import { ELEMENT_COLOR, ELEMENT_EFFECT, ZANPAKUTO, type Zanpakuto } from "./zanpakuto";
@@ -601,8 +601,8 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
               <span className="text-white/60">[U]</span> Sense{snap.sense.on ? " · active" : snap.sense.cd > 0 ? ` · ${Math.ceil(snap.sense.cd)}s` : ""}
             </button>
             <button type="button" onClick={() => setCharOpen((o) => !o)} className="block w-full text-right" data-testid="level">
-              <span>Level {snap.level}</span>{snap.points > 0 && <span className="ml-2 rounded-sm bg-primary px-1.5 text-xs text-primary-foreground">+{snap.points} points · K</span>}
-              <span className="mt-0.5 block h-1.5 w-full rounded-sm bg-black/60"><span className="block h-full rounded-sm bg-[#9fe8ff]" style={{ width: `${snap.xpNeed ? (snap.xp / snap.xpNeed) * 100 : 100}%` }} /></span>
+              {snap.points > 0 && <span className="rounded-sm bg-primary px-1.5 text-xs text-primary-foreground">+{snap.points} points · K</span>}
+              <XpBar level={snap.level} xp={snap.xp} need={snap.xpNeed} points={snap.points} />
             </button>
             <div className="pt-1 text-white/70">Day {snap.day} · {snap.time} {snap.invasion ? "☠ Hollow Invasion" : snap.night ? "☾ Night" : "☀ Day"}{snap.season ? ` · ${snap.season}` : ""}{snap.weather.kind !== "clear" ? ` · ${snap.weather.name}` : ""}</div>
             {snap.event && <div className="text-[#c9a7ff]" title={snap.event.text} data-testid="world-event">✦ {snap.event.name}</div>}

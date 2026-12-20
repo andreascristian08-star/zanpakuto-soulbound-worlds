@@ -141,3 +141,86 @@ export function ReiatsuBar({ rei, max, color, width = 256 }: { rei: number; max:
   }, [LW]);
   return <canvas ref={ref} style={{ width: LW * S, height: LH * S, imageRendering: "pixelated" }} className="pointer-events-none ml-auto -mt-5 block" aria-label={`Reiatsu ${Math.floor(rei)} of ${max}`} role="img" data-testid="reiatsu-bar" />;
 }
+
+/** Experience: a level crest, and a framed bar of soul light split into ten notches. The light flows and sparkles;
+ *  experience gained pours in with a bright front and a "+N" that floats up; a new level floods the bar with gold,
+ *  bursts, and the crest pops. Unspent points make the crest glow. */
+export function XpBar({ level, xp, need, points, color = "#9fe8ff", width = 256 }: { level: number; xp: number; need: number; points: number; color?: string; width?: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const val = useRef({ level, xp, need, points, color });
+  val.current = { level, xp, need, points, color };
+  const W = width, H = 30;
+  useEffect(() => {
+    const cv = ref.current; if (!cv) return;
+    let raf = 0, last = performance.now(), lvl = val.current.level, shown = val.current.need ? val.current.xp / val.current.need : 1, prevXp = val.current.xp;
+    let levelUp = 0, gainT = 0, crestPop = 0;
+    const floats: { text: string; x: number; y: number; life: number }[] = [];
+    const sparks: { x: number; y: number; vx: number; vy: number; life: number; gold: boolean }[] = [];
+    const orbs = Array.from({ length: 9 }, (_, i) => ({ u: (i + 0.5) / 9, v: 0.3 + ((i * 37) % 10) / 25, sp: 0.04 + ((i * 13) % 7) / 200 }));
+    const frame = (now: number) => {
+      const dt = Math.min(0.1, (now - last) / 1000); last = now; const t = now / 1000;
+      const { level: L, xp: X, need: N, points: Pn, color: col } = val.current, target = N ? Math.max(0, Math.min(1, X / N)) : 1;
+      const BX = 30, BY = 9, BW = W - BX - 4, BH = 12; // the bar, right of the crest
+      if (L > lvl) { // a new level
+        levelUp = 1.4; crestPop = 0.5; shown = 0; lvl = L;
+        for (let k = 0; k < 40; k++) sparks.push({ x: BX + Math.random() * BW, y: BY + BH / 2, vx: (Math.random() - 0.5) * 140, vy: -40 - Math.random() * 90, life: 0.9 + Math.random() * 0.5, gold: true });
+        floats.push({ text: `LEVEL ${L}!`, x: BX + BW / 2, y: BY - 2, life: 1.6 });
+      } else if (X > prevXp + 0.5 && L === lvl) {
+        gainT = 0.6; floats.push({ text: `+${Math.round(X - prevXp)} XP`, x: BX + 6 + shown * (BW - 12), y: BY - 1, life: 1.1 });
+      }
+      prevXp = X; lvl = L;
+      shown += (target - shown) * Math.min(1, dt * (levelUp > 0 ? 2 : 4));
+      levelUp = Math.max(0, levelUp - dt); gainT = Math.max(0, gainT - dt); crestPop = Math.max(0, crestPop - dt);
+      const c = prep(cv, W, H); if (!c) { raf = requestAnimationFrame(frame); return; }
+      const R = (x: number, y: number, w: number, h: number, f: string) => { c.fillStyle = f; c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+      const [cr, cg, cb] = hexRgb(col), gold = levelUp > 0, A = (a: number, lift = 0) => (gold ? `rgba(255,${Math.min(255, 200 + lift)},${Math.min(255, 80 + lift * 2)},${a})` : `rgba(${Math.min(255, cr + lift)},${Math.min(255, cg + lift)},${Math.min(255, cb + lift)},${a})`);
+      // frame: a dark trough in a two-tone metal border, notches every tenth
+      R(BX - 2, BY - 2, BW + 4, BH + 4, "#0a0812"); R(BX - 1, BY - 1, BW + 2, 1, "#8a7a5a"); R(BX - 1, BY + BH, BW + 2, 1, "#3a3024"); R(BX - 1, BY - 1, 1, BH + 2, "#6a5c44"); R(BX + BW, BY - 1, 1, BH + 2, "#3a3024");
+      R(BX, BY, BW, BH, "#120e1c"); R(BX, BY, BW, 2, "#1c1628");
+      // the light: a column at a time, brighter at the top, a soft wave and a sweeping sheen
+      const fw = shown * BW;
+      for (let x = 0; x < Math.ceil(fw); x++) {
+        const edge = x >= fw - 1 ? fw - Math.floor(fw) || 1 : 1, wave = Math.sin(x * 0.18 - t * 3) * 0.5 + 0.5, sheen = Math.max(0, 1 - Math.abs(((x - t * 90) % (BW + 60) + BW + 60) % (BW + 60) - 30) / 14);
+        for (let y = 0; y < BH; y++) {
+          const k = y / BH, lift = Math.round((1 - k) * 70 + wave * 20 + sheen * 90 - (y >= BH - 3 ? 50 : 0));
+          c.fillStyle = A((0.75 + (1 - k) * 0.25) * edge, lift); c.fillRect(BX + x, BY + y, 1, 1);
+        }
+      }
+      if (fw > 1) { R(BX + fw - 2, BY, 2, BH, A(0.9 + Math.sin(t * 12) * 0.1, 160)); if (gainT > 0) R(BX + fw - 6, BY - 1, 6, BH + 2, `rgba(255,255,255,${gainT})`); } // the leading edge
+      for (const o of orbs) { // little motes of soul drifting along inside the light
+        o.u = (o.u + o.sp * dt) % 1; const ox = BX + o.u * BW, oy = BY + o.v * BH + Math.sin(t * 2 + o.u * 20) * 2;
+        if (ox < BX + fw - 2) { R(ox, oy, 2, 2, A(0.9, 180)); R(ox - 1, oy + 0.5, 1, 1, A(0.5, 120)); }
+      }
+      for (let i = 1; i < 10; i++) { const nx = BX + (BW * i) / 10; R(nx, BY, 1, BH, "rgba(0,0,0,0.45)"); R(nx, BY - 2, 1, 2, "#8a7a5a"); }
+      // the crest: a pixel diamond with the level in it, glowing when points wait to be spent
+      const cx = 14, cy = 15, pop = 1 + crestPop * 0.8, glow = Pn > 0 ? 0.45 + Math.sin(t * 5) * 0.3 : 0;
+      c.save(); c.translate(cx, cy); c.scale(pop, pop);
+      if (glow > 0) for (let r = 15; r > 11; r--) { c.fillStyle = `rgba(164,92,255,${glow / (r - 9)})`; for (let y = -r; y <= r; y++) { const w = r - Math.abs(y); c.fillRect(-w, y, w * 2 + 1, 1); } }
+      const dia = (r: number, f: string) => { c.fillStyle = f; for (let y = -r; y <= r; y++) { const w = r - Math.abs(y); c.fillRect(-w, y, w * 2 + 1, 1); } };
+      dia(13, "#0a0812"); dia(12, gold ? "#ffd23c" : "#8a7a5a"); dia(11, gold ? "#c89a20" : "#3a3024"); dia(10, "#1a1428"); dia(9, gold ? "#3a2a08" : "#241c36");
+      c.fillStyle = "rgba(255,255,255,0.18)"; for (let y = -9; y <= -2; y++) { const w = 9 - Math.abs(y); c.fillRect(-w, y, Math.max(1, w), 1); }
+      c.font = `bold ${L >= 100 ? 9 : 11}px 'Pixel Digits', 'Pixelify Sans', monospace`; c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillStyle = "#000"; c.fillText(String(L), 1, 2); c.fillStyle = gold ? "#fff6cf" : "#ffffff"; c.fillText(String(L), 0, 1);
+      c.restore();
+      // numbers inside the bar, at the right
+      c.font = "bold 8px 'Pixel Digits', 'Pixelify Sans', monospace"; c.textAlign = "right"; c.textBaseline = "middle";
+      const label = N ? `${Math.floor(X)}/${N}` : "MAX";
+      c.fillStyle = "rgba(0,0,0,0.8)"; c.fillText(label, BX + BW - 3, BY + BH / 2 + 1.5); c.fillStyle = "rgba(255,255,255,0.9)"; c.fillText(label, BX + BW - 4, BY + BH / 2 + 0.5);
+      // sparks and floating numbers
+      for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 160 * dt; s.life -= dt; if (s.life > 0) R(s.x, s.y, 2, 2, s.gold ? `rgba(255,${200 + Math.floor(Math.random() * 55)},80,${Math.min(1, s.life)})` : A(Math.min(1, s.life), 160)); }
+      for (let k = sparks.length - 1; k >= 0; k--) if (sparks[k]!.life <= 0) sparks.splice(k, 1);
+      if (gainT > 0.3 && Math.random() < 0.6) sparks.push({ x: BX + fw, y: BY + Math.random() * BH, vx: 20 + Math.random() * 40, vy: -30 - Math.random() * 40, life: 0.5, gold: false });
+      c.textAlign = "center"; c.textBaseline = "bottom";
+      for (const f of floats) {
+        f.life -= dt; f.y -= dt * 10; const a = Math.max(0, Math.min(1, f.life * 2));
+        c.font = `bold ${f.text.startsWith("LEVEL") ? 10 : 8}px 'Pixel Digits', 'Pixelify Sans', monospace`;
+        c.fillStyle = `rgba(0,0,0,${a})`; c.fillText(f.text, f.x + 1, f.y + 1); c.fillStyle = f.text.startsWith("LEVEL") ? `rgba(255,214,80,${a})` : A(a, 140); c.fillText(f.text, f.x, f.y);
+      }
+      for (let k = floats.length - 1; k >= 0; k--) if (floats[k]!.life <= 0) floats.splice(k, 1);
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [W]);
+  return <canvas ref={ref} style={{ width: W, height: H, imageRendering: "pixelated" }} className="ml-auto block" aria-label={`Level ${level}, ${Math.floor(xp)} of ${need} experience`} role="img" data-testid="xp-bar" />;
+}
