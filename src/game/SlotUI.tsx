@@ -1,22 +1,24 @@
 // Slot screens, Terraria / Minecraft style. Left click (or press and drag) picks up a whole stack and puts it
 // down in another cell; right click picks up half, or lays down one; shift-click sends a stack across
 // (pack ⇄ chest, or hotbar ⇄ pack). The engine does every move (Game.slotClick); this only shows it.
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ITEM_NAME, type Game, type Slot } from "./engine";
 import { descOf, rarityColor, rarityName, statLines } from "./itemInfo";
-import { iconRects, type IconId } from "./icons";
+import { iconRects, iconUrl, type IconId } from "./icons";
 import type { Cell } from "./bag";
 
 export type Where = "pack" | "chest" | "hammer";
 
-export function SlotIcon({ id, color, size = 30 }: { id: IconId; color: string; size?: number }) {
+export const SlotIcon = memo(function SlotIcon({ id, color, size = 30 }: { id: IconId; color: string; size?: number }) {
+  const url = iconUrl(id, color);
+  if (url) return <img src={url} width={size} height={size} alt="" aria-hidden="true" draggable={false} className="pointer-events-none shrink-0" style={{ imageRendering: "pixelated" }} />;
   return (
     <svg viewBox="0 0 16 16" width={size} height={size} shapeRendering="crispEdges" aria-hidden="true" className="pointer-events-none shrink-0">
       {iconRects(id).map((q, i) => <rect key={i} x={q[0]} y={q[1]} width={q[2]} height={q[3]} fill={q[4] === "sword" ? color : q[4]} />)}
     </svg>
   );
-}
+});
 
 export const slotLabel = (s: Slot, blade = "Zanpakuto") => (s === "sword" ? blade : s === "pick" ? "Soul Pick" : ITEM_NAME[s]);
 

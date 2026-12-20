@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LovableMark } from "@lovable.dev/cloud-auth-js/react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import type { Json } from "@/integrations/supabase/types";
 import { CAT_RACE, Game, ITEM_DESC, ITEM_NAME, STATION_NAME, TOOLS, recipes, type AbilityId, type Item, type Recipe, type RecipeCat, type SaveData, type Slot, type Snapshot, type Station } from "./engine";
-import { iconRects, type IconId } from "./icons";
+import { iconRects, iconUrl, type IconId } from "./icons";
 import { ACCESSORIES, HAIR_COLORS, HAIR_STYLES, OUTFITS, ROBES, SASHES, SKINS, defaultLook, randomLook, type Look } from "./look";
 import { AnimatedSprite } from "./Sprite";
 import { ELEMENT_COLOR, ELEMENT_EFFECT, ZANPAKUTO, type Zanpakuto } from "./zanpakuto";
@@ -50,17 +50,41 @@ const STATION_MARK: Record<Station, string> = { bench: "🛠", furnace: "🔥", 
 const recipeIcon = (r: Recipe): IconId => (r.item ? r.item.item : r.cat === "zanpakuto" || r.cat === "bankai" ? "sword" : r.cat === "kido" || r.cat === "hollow_arts" || r.cat === "arrows" ? "scroll" : r.cat === "masks" ? "mask" : r.cat === "claws" ? "claws" : r.cat === "bows" || r.cat === "voll" ? "kojaku" : "robe");
 const BTN = "rounded-md border border-white/20 bg-black/55 px-3 py-1 text-sm backdrop-blur-sm transition-colors hover:border-[#a45cff] hover:bg-[#a45cff]/15";
 /** The panels: dark glass with a violet edge, each opening with a quick rise. */
-const GLASS = "rounded-xl border border-white/12 bg-[#08060f]/70 shadow-[0_12px_32px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(164,92,255,0.35)] backdrop-blur-md animate-[panelIn_0.16s_ease-out]";
+// no backdrop blur: blurring the live game behind a big panel every frame made the game stutter
+const GLASS = "rounded-xl border border-white/12 bg-[#08060f]/[0.92] shadow-[0_12px_32px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(164,92,255,0.35)] animate-[panelIn_0.16s_ease-out]";
 const SECTION = "rounded-lg border border-white/10 bg-white/[0.03] p-2";
 const SECTION_TITLE = "mb-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-white/55";
 
-function ItemIcon({ slot, color, dim, size = 30 }: { slot: IconId; color: string; dim?: boolean; size?: number }) {
+const ItemIcon = memo(function ItemIcon({ slot, color, dim, size = 30 }: { slot: IconId; color: string; dim?: boolean; size?: number }) {
+  const url = iconUrl(slot, color);
+  if (url) return <img src={url} width={size} height={size} alt="" aria-hidden="true" draggable={false} className="shrink-0" style={{ imageRendering: "pixelated", opacity: dim ? 0.3 : 1 }} />;
   return (
     <svg viewBox="0 0 16 16" width={size} height={size} shapeRendering="crispEdges" aria-hidden="true" className="shrink-0" style={{ opacity: dim ? 0.3 : 1 }}>
       {iconRects(slot).map((q, i) => <rect key={i} x={q[0]} y={q[1]} width={q[2]} height={q[3]} fill={q[4] === "sword" ? color : q[4]} />)}
     </svg>
   );
-}
+});
+
+/** One recipe in the crafting list. Redrawn only when something it shows changes (its signature), not every tick. */
+const RecipeRow = memo(function RecipeRow({ r, st, have, col, label, buttons }: { r: Recipe; st: { ok: boolean; learned: boolean }; have: number[]; col: string; label: string; buttons: ReactNode; sig: string }) {
+  return (
+    <div data-testid={`recipe-${r.id}`} className={`rounded-lg border p-2 transition-colors ${st.ok ? "border-[#a45cff]/80 bg-[#a45cff]/[0.08] hover:bg-[#a45cff]/[0.14]" : "border-white/10 bg-white/[0.02]"} ${st.learned ? "opacity-50" : ""}`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-2 text-base" style={{ color: r.ability ? col : undefined }}><ItemIcon slot={recipeIcon(r)} color={col} size={24} />{r.name}{!st.ok && !st.learned && <span className="text-[10px] uppercase tracking-wide text-[#ff6b7a]">unavailable</span>}</span>
+        <span className="shrink-0 text-xs text-white/60">{st.learned ? (r.ability ? "Learned" : "Owned") : label}</span>
+      </div>
+      <div className="text-xs text-white/70">{r.desc}</div>
+      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+        {(Object.entries(r.cost) as [Item, number][]).map(([k, v], i) => (
+          <span key={k} className={`flex items-center gap-1 ${(have[i] ?? 0) >= v ? "text-white" : "text-[#ff6b7a]"}`}>
+            <ItemIcon slot={k} color={col} size={16} />{ITEM_NAME[k]} <b>{have[i] ?? 0}</b>/{v}
+          </span>
+        ))}
+      </div>
+      {buttons}
+    </div>
+  );
+}, (a, b) => a.sig === b.sig && a.r === b.r);
 
 interface Session { z: Zanpakuto; seed: number; save: SaveData | null; worldId: string | null; look: Look;
   /** Set when this is a shared (multiplayer) world. */
@@ -703,23 +727,10 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
               </div>
               <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
                 {craftShown.length === 0 && <p className="py-4 text-center text-sm text-white/50">Nothing to make here right now.</p>}
-                {craftShown.map(({ r, st }) => (
-                  <div key={r.id} data-testid={`recipe-${r.id}`} className={`rounded-lg border p-2 transition-colors ${st.ok ? "border-[#a45cff]/80 bg-[#a45cff]/[0.08] hover:bg-[#a45cff]/[0.14]" : "border-white/10 bg-white/[0.02]"} ${st.learned ? "opacity-50" : ""}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex min-w-0 items-center gap-2 text-base" style={{ color: r.ability ? col : undefined }}><ItemIcon slot={recipeIcon(r)} color={col} size={24} />{r.name}{!st.ok && !st.learned && <span className="text-[10px] uppercase tracking-wide text-[#ff6b7a]">unavailable</span>}</span>
-                      <span className="shrink-0 text-xs text-white/60">{st.learned ? (r.ability ? "Learned" : "Owned") : stationLabel(r)}</span>
-                    </div>
-                    <div className="text-xs text-white/70">{r.desc}</div>
-                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                      {(Object.entries(r.cost) as [Item, number][]).map(([k, v]) => (
-                        <span key={k} className={`flex items-center gap-1 ${snap.inv[k] >= v ? "text-white" : "text-[#ff6b7a]"}`}>
-                          <ItemIcon slot={k} color={col} size={16} />{ITEM_NAME[k]} <b>{snap.inv[k]}</b>/{v}
-                        </span>
-                      ))}
-                    </div>
-                    {makeButtons(r, st)}
-                  </div>
-                ))}
+                {craftShown.map(({ r, st }) => {
+                  const have = (Object.keys(r.cost) as Item[]).map((k) => snap.inv[k]);
+                  return <RecipeRow key={r.id} r={r} st={st} have={have} col={col} label={stationLabel(r)} buttons={makeButtons(r, st)} sig={`${st.ok}|${st.learned}|${st.max}|${st.why ?? ""}|${have.join(",")}|${col}`} />;
+                })}
               </div>
             </div>
           )}

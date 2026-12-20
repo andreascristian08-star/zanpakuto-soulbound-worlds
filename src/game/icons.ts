@@ -328,3 +328,21 @@ export function iconRects(id: IconId): Rect[] {
   if (!r) { r = BUILD[id](); cache.set(id, r); }
   return r;
 }
+
+/** An icon as a small image (made once per icon and blade colour): far cheaper to show in long lists than hundreds of
+ *  SVG rectangles. Null where there is no canvas (then the SVG is used). */
+const urls = new Map<string, string | null>();
+export function iconUrl(id: IconId, color: string): string | null {
+  const key = `${id}|${color}`;
+  if (urls.has(key)) return urls.get(key) ?? null;
+  let url: string | null = null;
+  try {
+    if (typeof document !== "undefined") {
+      const cv = document.createElement("canvas"); cv.width = 16; cv.height = 16;
+      const g = cv.getContext("2d");
+      if (g) { for (const q of iconRects(id)) { g.fillStyle = q[4] === "sword" ? color : q[4]; g.fillRect(q[0], q[1], q[2], q[3]); } url = cv.toDataURL(); }
+    }
+  } catch { url = null; }
+  urls.set(key, url);
+  return url;
+}
