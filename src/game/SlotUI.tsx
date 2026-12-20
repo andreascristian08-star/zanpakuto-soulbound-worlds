@@ -2,6 +2,7 @@
 // down in another cell; right click picks up half, or lays down one; shift-click sends a stack across
 // (pack ⇄ chest, or hotbar ⇄ pack). The engine does every move (Game.slotClick); this only shows it.
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ITEM_NAME, type Game, type Slot } from "./engine";
 import { descOf, rarityColor, rarityName, statLines } from "./itemInfo";
 import { iconRects, type IconId } from "./icons";
@@ -89,20 +90,26 @@ export function SlotGrid({ cells, where, start = 0, count, cols = 10, game, refr
 }
 
 /** The stack on the cursor, following the mouse while a slot screen is open. */
+/** Where the pointer last was, known before a stack is picked up (so the stack appears under it at once). */
+const pointer = { x: -100, y: -100 };
+if (typeof window !== "undefined") window.addEventListener("pointermove", (e) => { pointer.x = e.clientX; pointer.y = e.clientY; }, { capture: true, passive: true });
+/** The stack held on the cursor. Drawn in a layer on the page itself, not inside the panel: a panel with blur or an
+ *  animation would otherwise move "fixed" things with it, leaving the stack far from the pointer. */
 export function HandStack({ hand, color }: { hand: Cell<Slot>; color: string }) {
-  const [pos, setPos] = useState({ x: -100, y: -100 });
-  const ref = useRef(pos);
+  const [pos, setPos] = useState({ ...pointer });
   useEffect(() => {
-    const mv = (e: PointerEvent) => { ref.current = { x: e.clientX, y: e.clientY }; setPos(ref.current); };
+    const mv = (e: PointerEvent) => setPos({ x: e.clientX, y: e.clientY });
     const up = () => { drag.from = null; };
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+    setPos({ ...pointer });
     return () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); };
   }, []);
-  if (!hand) return null;
-  return (
-    <div className="pointer-events-none fixed z-50 scale-110 drop-shadow-[0_3px_6px_rgba(0,0,0,0.8)]" style={{ left: pos.x - 16, top: pos.y - 16 }} data-testid="hand">
+  if (!hand || typeof document === "undefined") return null;
+  return createPortal(
+    <div className="pointer-events-none fixed z-[100] drop-shadow-[0_3px_6px_rgba(0,0,0,0.8)]" style={{ left: pos.x - 18, top: pos.y - 18, transform: "scale(1.1)" }} data-testid="hand">
       <SlotIcon id={hand.id} color={color} size={32} />
       {hand.n > 1 && <span className="absolute -bottom-1 right-0 text-xs font-bold drop-shadow-[0_1px_0_#000]">{hand.n}</span>}
-    </div>
+    </div>,
+    document.body,
   );
 }
