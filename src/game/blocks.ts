@@ -10,7 +10,7 @@ export type Pat =
   | "quincy" | "spiritmarble" | "corruptstone"
   // decorations (see-through, no collision)
   | "mushroom" | "flowers" | "tallgrass" | "vine" | "roots" | "leaves" | "bush" | "coral" | "reeds" | "branch" | "hanging" | "spikes" | "bones" | "fern" | "grave" | "slantern"
-  | "torii" | "pole" | "lamp" | "mailbox" | "sign" | "bamboo" | "bambooleaf" | "water" | "window" | "remnant" | "wreckwood" | "oyster";
+  | "torii" | "pole" | "lamp" | "mailbox" | "sign" | "bamboo" | "bambooleaf" | "water" | "window" | "remnant" | "wreckwood" | "oyster" | "crate" | "futonr";
 
 export interface BlockDef {
   id: number; key: string; name: string; desc: string; color: string; pat: Pat;
@@ -42,6 +42,8 @@ export const GRAVESTONE = id(), STONE_LANTERN = id(), TORII = id(), POLE = id(),
 export const REMNANT = id();
 /** The sea: the sodden planks of a wreck on the sea floor, and oysters that sometimes hold a pearl. */
 export const WRECK_WOOD = id(), OYSTER = id();
+/** A fallen player's belongings, in a crate with their name over it (gone after a minute); the right half of a futon. */
+export const DEATH_CRATE = id(), FUTON_R = id();
 export const LAST_BLOCK = next - 1;
 
 const B = (d: BlockDef) => d;
@@ -117,6 +119,8 @@ export const BLOCKS: BlockDef[] = [
   B({ id: REMNANT, key: "remnant", name: "Something left behind", desc: "", color: "#9fe8ff", pat: "remnant", hard: 1e9, solid: false, drop: "", place: false, light: ["#9fe8ff", 2], sound: "metal" }),
   B({ id: WRECK_WOOD, key: "wreck_wood", name: "Waterlogged Planks", desc: "The rotten hull of a ship. Breaks into planks.", color: "#4a3a2c", pat: "wreckwood", hard: 0.5, tool: "axe", drop: "planks", place: false, sound: "wood" }),
   B({ id: OYSTER, key: "oyster", name: "Oyster", desc: "Clinging to the sea floor. Pry it open for a pearl.", color: "#8a8f9a", pat: "oyster", hard: 0.35, solid: false, drop: "pearl", place: false, sound: "bone" }),
+  B({ id: DEATH_CRATE, key: "death_crate", name: "Lost Belongings", desc: "", color: "#8a6a3a", pat: "crate", hard: 1e9, solid: false, drop: "", place: false, sound: "wood" }),
+  B({ id: FUTON_R, key: "futon_r", name: "Futon", desc: "", color: "#8a2638", pat: "futonr", hard: 0.3, tool: "axe", solid: false, drop: "bed", place: false, sound: "soft" }),
 ];
 export const BLOCK: Record<number, BlockDef> = {};
 for (const b of BLOCKS) BLOCK[b.id] = b;
@@ -419,6 +423,14 @@ export function blockPixels(b: BlockDef, v = 0): Grid {
       if (v % 2) at(g, 13, 15, "#ff7a8a");
       break;
     }
+    case "crate": { // a plain wooden crate, bound with rope, a paper tag on it
+      rect(g, 1, 4, 14, 12, "#8a6a3a"); rect(g, 1, 4, 14, 1, "#b08a52"); rect(g, 1, 15, 14, 1, "#4a3418");
+      rect(g, 1, 4, 1, 12, "#5a4022"); rect(g, 14, 4, 1, 12, "#5a4022"); rect(g, 1, 9, 14, 1, "#5a4022");
+      for (let k = 2; k < 14; k++) at(g, k, 4 + ((k * 7) % 11), "#6a4e2a");
+      rect(g, 7, 4, 2, 12, "#c8b48a"); at(g, 7, 9, "#a8946a"); rect(g, 10, 6, 3, 4, "#f1ead8"); at(g, 11, 7, "#8a2638");
+      break;
+    }
+    case "futonr": { rect(g, 0, 10, 16, 6, "#8a2638"); rect(g, 0, 10, 16, 1, "#c8546a"); rect(g, 0, 14, 16, 2, "#f4f1e8"); break; }
     case "window": { rect(g, 0, 0, 16, 16, "#5a4a3a"); rect(g, 2, 2, 12, 12, "#ffd27a"); rect(g, 7, 2, 2, 12, "#5a4a3a"); rect(g, 2, 7, 12, 2, "#5a4a3a"); rect(g, 3, 3, 3, 1, "#fff6cf"); break; }
   }
   return g;

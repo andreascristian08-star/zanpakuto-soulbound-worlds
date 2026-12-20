@@ -159,6 +159,7 @@ export class MpSession {
     g.onDeath = on ? (e) => this.onDeath(e) : null;
     g.bossShare = on ? (e) => this.bossSplit(e).host : null;
     g.onChest = on ? (key, c) => this.send({ k: "chest", v: PROTOCOL, from: this.sid, key, chest: cleanChest(c) }) : null;
+    g.playerName = this.o.name; // a crate of belongings carries this name
   }
 
   /** True while this game runs the world: the owner hosting, or a guest standing in for them. */
@@ -246,8 +247,8 @@ export class MpSession {
       k: "st", v: PROTOCOL, from: this.sid, seq: ++this.seq, t: now, name: this.o.name, role: this.role,
       realm: s.realm, x: s.x, y: s.y, vx: s.vx, vy: s.vy, face: s.face, ground: s.ground, moving: s.moving, swing: s.swing,
       held: s.held, form: s.form, mask: s.mask, hp: s.hp, maxHp: s.maxHp, level: s.level, race: s.race, look: s.look, ping: Math.round(this.ping),
-      ...(s.bc !== undefined ? { bc: s.bc, aa: s.aa } : {}), ...(s.tr ? { tr: true } : {}), ...(s.bt ? { bt: true } : {}),
-      ...(this.leading ? { clock: { time: this.g.time, day: this.g.day }, tseq: this.tileSeq, sh: [...this.g.shrineGens] } : {}),
+      ...(s.bc !== undefined ? { bc: s.bc, aa: s.aa } : {}), ...(s.tr ? { tr: true } : {}), ...(s.bt ? { bt: true } : {}), ...(s.zz ? { zz: true } : {}),
+      ...(this.leading ? { clock: { time: this.g.time, day: this.g.day }, tseq: this.tileSeq, sh: [...this.g.shrineGens], sp: Object.entries(this.g.shrineProg).slice(0, 40), cr: [...this.g.crateLeft].slice(0, 40).map(([k, l]) => [k, Math.round(l)] as [string, number]) } : {}),
       ...(this.standIn ? { lead: true } : {}),
       ...(fx.length ? { fx: fx.splice(0, 60) } : {}),
       ...(ex ? { ex } : {}),
@@ -423,7 +424,7 @@ export class MpSession {
       name: m.name, realm: m.realm, tx: m.x, ty: m.y, face: m.face, look: m.look, hp: m.hp, maxHp: m.maxHp, level: m.level, race: m.race,
       held: m.held as Remote["held"], form: m.form, swing: m.swing, moving: m.moving, ground: m.ground, mask: m.mask, seen: now, ping: m.ping, vx: m.vx, vy: m.vy,
       host: (p.role === "host" && p.uid === this.o.ownerUid) || p.sid === this.leadSid,
-      bc: m.bc, aa: m.aa, tr: m.tr, bt: m.bt,
+      bc: m.bc, aa: m.aa, tr: m.tr, bt: m.bt, zz: m.zz,
     });
     p.remote = r; p.name = m.name;
     this.g.others.set(p.sid, r);
@@ -436,6 +437,8 @@ export class MpSession {
     if (!this.leading && this.fromHost(m.from)) {
       if (m.clock && (Math.abs(this.g.time - m.clock.time) > 0.004 || this.g.day !== m.clock.day)) { this.g.time = m.clock.time; this.g.day = m.clock.day; }
       if (m.sh) this.g.syncShrines(m.sh);
+      if (m.sp) this.g.syncShrineProg(m.sp);
+      if (m.cr) this.g.crateLeft = new Map(m.cr);
       // the host has block changes we never got (the last batch was lost): ask for them
       if (m.tseq !== undefined) this.hostSeq = Math.max(this.hostSeq, m.tseq);
     }
@@ -563,6 +566,11 @@ export class MpSession {
     const item = m.item && (ITEMS as readonly string[]).includes(m.item) ? (m.item as Item) : null;
     let r: HostResult;
     if (m.op === "shrine") r = { ok: m.sl !== undefined && m.gen !== undefined && g.applyShrineFall(m.sl, m.gen) }; // shrines are the world's, wherever the host is
+    else if (m.op === "sroom") { if (m.key && m.sl !== undefined) g.noteShrineRoom(m.key, m.sl); r = { ok: true }; }
+    else if (m.op === "crate") { // a guest fell: their things go in a crate where they lay, if the host is in that realm
+      const items = (m.items ?? []).filter(([it, n]) => (ITEMS as readonly string[]).includes(it) && n > 0).map(([it, n]) => [it as Item, n] as [Item, number]);
+      r = { ok: who.realm === g.realm && m.x !== undefined && m.y !== undefined && g.makeCrate(m.x, m.y, p.last.name, items) };
+    }
     else if (who.realm !== g.realm) r = { ok: false, why: "The host is in another realm." };
     else if ((m.op === "dig" || m.op === "place" || m.op === "wall" || m.op === "unwall") && !this.allow(m.from, "edits", EDITS_PER_S)) r = { ok: false, why: "Too fast." };
     else if (m.op === "wall" && m.x !== undefined && m.y !== undefined && item) r = g.hostWall(m.x, m.y, item, who);
@@ -658,6 +666,9 @@ export class MpSession {
       chestTake: (key, item, n, cell) => this.ask({ op: "take", key, item, n, ...(cell !== undefined ? { cell } : {}) }, (a) => { setChest(a); if (a.ok) g.give(item, n); else no(a); }),
       chestName: (key, name) => this.ask({ op: "name", key, name }, () => undefined),
       shrine: (sl, gen) => this.ask({ op: "shrine", sl, gen }, () => undefined), // the fall comes back with the host's shrines
+      shrineRoom: (key, sl) => this.ask({ op: "sroom", key, sl }, () => undefined),
+      // the host keeps the crate; if it cannot (another realm), the things fall on the ground here instead of being lost
+      crate: (x, y, items) => this.ask({ op: "crate", x, y, items }, (a) => { if (!a.ok) for (const [item, n] of items) g.drops.push({ x: x * 16 + 8, y: y * 16, vy: -120, item, n, wait: 1 }); }),
       summon: (boss, item, at, ch) => this.ask({ op: "summon", boss, at, ...(ch ? { ch } : {}) }, (a) => {
         if (!a.ok) return no(a);
         if (item && g.inv[item] > 0) g.inv[item]--;

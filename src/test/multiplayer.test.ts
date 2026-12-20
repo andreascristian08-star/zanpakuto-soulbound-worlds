@@ -1196,3 +1196,54 @@ describe("corrupted shrines in a shared world", () => {
     expect(w.host.g.shrineGens[4]).toBe(1);
   });
 });
+
+describe("shrines, crates and sleep together", () => {
+  it("shrine progress is shared: a room won by a guest opens for the host inside the same shrine; the heart rewards both", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const sh = w.host.g.shrines()[2]!;
+    w.host.g.enterBreach(sh); bea.g.enterBreach(bea.g.shrines()[2]!);
+    const rooms = bea.g.dungeon!.rooms.map((r, i) => ({ r, i })).filter(({ r, i }) => i > 0 && r.kind !== "hidden");
+    const win = (g: typeof bea.g, i: number) => { const rm = g.dungeon!.rooms[i]!; g.p.x = (rm.x0 + 4) * 16; g.p.y = (rm.floor - 3) * 16; for (let t = 0; t < 6; t++) g.update(1 / 60); rm.lanterns.forEach((_, li) => g.dungeonUse("lantern", `${i}:${li}`)); for (const e of g.enemies) if (e.room === i) e.hp = 0; for (let t = 0; t < 12; t++) g.update(1 / 60); };
+    win(bea.g, rooms[0]!.i);
+    w.run(1200);
+    expect(w.host.g.shrineProg[sh.id]).toContain(rooms[0]!.i);
+    expect(w.host.g.dungeon!.rooms[rooms[0]!.i]!.done).toBe(true);
+    const xp = w.host.g.rpg.xp + w.host.g.rpg.level * 1e6;
+    for (const { i } of rooms.slice(1)) win(bea.g, i);
+    w.run(1500);
+    expect(w.host.g.dungeon!.done).toBe(true); // the heart fell for the host too, who was fighting inside
+    expect(w.host.g.rpg.xp + w.host.g.rpg.level * 1e6).toBeGreaterThan(xp);
+  });
+  it("a guest who falls leaves a crate with their name in the host's world, for everyone", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    bea.g.give("stone", 7);
+    bea.g.p.x = w.host.g.p.x + 64; bea.g.p.inv = 0; bea.g.hurtPlayer(1e7, bea.g.p.x + 30);
+    for (let t = 0; t < 90; t++) bea.g.update(1 / 60);
+    w.run(1500);
+    expect(bea.g.inv.stone).toBe(0);
+    expect(w.host.g.crates.length).toBe(1);
+    const key = w.host.g.crates[0]!.key;
+    expect(w.host.g.chests[key]!.name).toBe("Bea's belongings");
+    expect(bea.g.crateLeft.has(key)).toBe(true);
+  });
+  it("the night passes only when every player is asleep", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    const h = w.host.g;
+    const bed = (g: typeof h) => { const x = Math.floor((g.p.x + 6) / 16) + 3; for (let k = 0; k < 40; k++) { const xx = x + k, y = (g.topAt(xx) ?? 60) - 1; if (y === (g.topAt(xx + 1) ?? 60) - 1 && g.get(xx, y) === 0 && g.get(xx + 1, y) === 0) { h.hostPlace(xx, y, "bed", { x: (xx - 1) * 16, y: (y - 2) * 16 }); return { x: xx, y }; } } throw new Error("no floor"); };
+    const f = bed(h); h.time = 0.8; w.run(800);
+    h.useFuton(f.x, f.y); for (let t = 0; t < 180; t++) h.update(1 / 60);
+    expect(h.isNight()).toBe(true); // Bea is still awake
+    expect(h.snapshot().sleep!.awake).toBe(1);
+    bea.g.p.x = h.p.x; bea.g.p.y = h.p.y; bea.g.useFuton(f.x, f.y); w.run(800);
+    for (let t = 0; t < 180; t++) h.update(1 / 60);
+    expect(h.isNight()).toBe(false);
+    w.run(800); for (let t = 0; t < 6; t++) bea.g.update(1 / 60);
+    expect(bea.g.sleeping).toBeNull();
+  });
+});

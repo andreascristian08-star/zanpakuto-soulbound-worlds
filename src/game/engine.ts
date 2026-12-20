@@ -13,7 +13,7 @@ import { MOVE_XP, AIR_HITS, ARMOUR_OPEN, ARMOUR_OPEN_MULT, ARMOUR_SOAK, BOSS_POS
 import { ABIL_NAME, ABIL_PERKS, ABIL_XP, COMBOS, DEFAULT_SLOTS, MASTERED, MAX_LOADOUTS, SLOTTABLE, SLOT_KEYS, SLOT_LEVEL, SLOT_SHORT, abilCd, abilDmg, abilLevel, type MasteredId, type SlotAbility } from "./abilities";
 import { CHAL_NAME, CHAL_DESC, CHALLENGES, TRAILS, chalAtk, chalHp, chalRewards, chalTitles, difficulty, has as chalHas, REMATCH, maskOf, modsOf, type ChalId } from "./challenges";
 import { COLLECTIONS, INSCRIPTION_CAT } from "./knowledge";
-import { BLOCK, BLOCKS, BLOCK_COLOR, BLOCK_DESC, BLOCK_ITEM_KEYS, BLOCK_NAME, DECO, TURFS, WATER, WINDOW, STREETLAMP, REMNANT, MOSS_GRASS as MOSS_GRASS_T, BAMBOO as BAMBOO_T, ASPHALT as ASPHALT_T, PAVING as PAVING_T, blockPixels, turfPixels, type Grid } from "./blocks";
+import { BLOCK, BLOCKS, BLOCK_COLOR, BLOCK_DESC, BLOCK_ITEM_KEYS, BLOCK_NAME, DECO, TURFS, WATER, WINDOW, STREETLAMP, REMNANT, DEATH_CRATE, FUTON_R, MOSS_GRASS as MOSS_GRASS_T, BAMBOO as BAMBOO_T, ASPHALT as ASPHALT_T, PAVING as PAVING_T, blockPixels, turfPixels, type Grid } from "./blocks";
 import { BREACH, DIFFICULTY_NAME, DOOR_H, DOOR_W, INSCRIPTIONS, MODS, ROOM_NAME, SHRINE_COUNT, breachPower, breachesIn, chestLoot, layoutBreach, layoutSeed, shrineSpot, type Breach, type BreachInfo, type ModId, type Room } from "./dungeons";
 import { newProg, progFrom, type Prog } from "./progress";
 import { HAZARD_NAME, STEP, TRIALS, hashOf, linesFor, personaOf, spiritLook, spiritTitle, themeFor, voiceOf, type Moment, type Theme, type TrialDef } from "./trials";
@@ -66,7 +66,9 @@ const WOODS = [
 ] as const;
 const WOOD_PLANK: Record<string, number> = { pine_planks: PLANK_PINE, birch_planks: PLANK_BIRCH, dark_planks: PLANK_DARK, ancient_planks: PLANK_ANCIENT, sakura_planks: PLANK_SAKURA };
 /** Storage chests by tile, and how many cells each holds. */
-const CHEST_SIZE: Record<number, number> = { [CHESTBOX]: 20, [CHEST2]: 30, [CHEST3]: 40, [CHEST4]: 50, [CHEST5]: 60 };
+const CHEST_SIZE: Record<number, number> = { [CHESTBOX]: 20, [CHEST2]: 30, [CHEST3]: 40, [CHEST4]: 50, [CHEST5]: 60, [DEATH_CRATE]: 60 };
+/** How long a fallen player's crate of belongings lasts (seconds). */
+export const CRATE_LIFE = 60;
 const isChest = (t: number) => CHEST_SIZE[t] !== undefined;
 /** The light an item gives when held (a torch, a lantern...), for any player. */
 export function heldLightOf(s: string | null | undefined): { reach: number; color: string } | null {
@@ -340,6 +342,10 @@ export interface SaveData {
   seaFront?: [number, number];
   /** The Corrupted Shrines: how many times each of the SHRINE_COUNT has been cleared and moved on (world state). */
   shrines?: number[];
+  /** Rooms won in each standing Corrupted Shrine (by shrine id). */
+  shrineProg?: Record<string, number[]>;
+  /** Crates of belongings still lying in the world: chest key, place, realm, seconds left. */
+  crates?: { key: string; x: number; y: number; realm: Realm; left: number }[];
   /** The block held in this player's Builder's Hammer slot. */
   hammer?: [Slot, number] | null;
   /** The character's progress in mastery, trials, loadouts, knowledge and challenges (progress.ts). */
@@ -686,6 +692,10 @@ export interface NetHooks {
   chestName(key: string, name: string): void;
   /** A Corrupted Shrine this player cleared: ask the host to move it on. */
   shrine(slot: number, gen: number): void;
+  /** A room of a Corrupted Shrine this player won: shared with everyone. */
+  shrineRoom(id: string, room: number): void;
+  /** This player fell: their belongings go into a crate where they lay (or back on the ground if it cannot be made). */
+  crate(x: number, y: number, items: [Item, number][]): void;
   summon(boss: BossId, item: Item | null, at: { x: number; y: number } | null, ch?: number): void;
 }
 /** What the host answers about a change a guest asked for. */
@@ -699,6 +709,7 @@ export interface Remote { id: string; name: string; realm: Realm; x: number; y: 
   /** Away in their own Inner World. */
   tr?: boolean;
   /** Sailing a boat. */ bt?: boolean;
+  /** Asleep on a futon. */ zz?: boolean;
   /** An action they started (attack, cast, dash, hurt, block), played here for `dur` seconds from `at` (ms). */
   act?: { mode: Pose["mode"]; at: number; dur: number };
   /** When their life reached 0 (ms), for the falling-down animation. */
@@ -808,6 +819,8 @@ export interface Snapshot {
   loadout: LoadoutSnap; abil: AbilSnap[]; knowledge: KnowSnap; challenge: ChallengeSnap; combo: { name: string; step: number; next: string; t: number } | null; combos: { name: string; steps: string[]; done: number }[];
   /** The weather here now. */ weather: { kind: string; name: string };
   /** The real season in the Living World ("" elsewhere). */ season: string;
+  /** Fallen and waiting to choose (respawn or main menu), and where they would come back. */ dead: { bed: boolean } | null;
+  /** Asleep on a futon: how many others are still awake (the night passes when none are). */ sleep: { awake: number } | null;
   /** A rare world event touching this place today. */ event: { name: string; text: string } | null;
   /** What the land's remnants have told this player. */ discoveries: string[];
   /** Spiritual sensing: on now, cooldown left, its cost. */ sense: { on: boolean; cd: number; cost: number };
@@ -1547,6 +1560,8 @@ export class Game {
   /** `tick` is for beams that burn steadily: it ignores the brief safety after a hit and does not throw the player. */
   hurtPlayer(d: number, fromX: number, tick = false, src?: HitSrc) {
     const p = this.p;
+    if (this.deadWait) return;
+    if (this.sleeping) this.wake("You wake with a start!");
     if (p.dash > 0 && !tick && this.clock - this.lastMoveT < 0.5) this.moveXp(4); // slipped past a blow by moving: mastery
     if (p.dash > 0 || this.cine || (!tick && p.inv > 0)) return;
     let m = this.st.taken * (p.aim ? 1 - this.st.aimGuard : 1);
@@ -1690,12 +1705,90 @@ export class Game {
     s.form = this.bankai ? this.formId : "";
   }
   /** The soul reforms at the spawn point (or the bed), after the death animation. */
+  /** The death animation is over. An Inner World trial is simply lost; anywhere else the player's belongings drop in a
+   *  crate where they fell (a breach lets them out first, its progress kept) and they choose: respawn or main menu. */
+  fallen() {
+    if (this.inner) { this.respawn(); return; }
+    if (this.dungeon) this.exitBreach(false, true);
+    this.boat = false; this.sleeping = null;
+    this.dropBelongings();
+    this.deadWait = true; this.p.vx = this.p.vy = 0;
+  }
+  /** Dead and waiting to choose: respawn, or leave to the main menu (the screen shows the choice). */
+  deadWait = false;
+  /** Everything in the pack except what is bound to the player (the race's own weapon, the pick), out of the pack. */
+  private takeBelongings(): [Item, number][] {
+    this.returnHand();
+    const out: [Item, number][] = [];
+    this.bag.cells.forEach((c, i) => { if (!c || Game.bound(c.id) || !isItem(c.id)) return; out.push([c.id, c.n]); this.bag.cells[i] = null; });
+    this.bag.touch();
+    const hs = this.hammerCell; if (hs && isItem(hs.id)) { out.push([hs.id, hs.n]); this.hammerCell = null; }
+    return out;
+  }
+  dropBelongings() {
+    const items = this.takeBelongings(), p = this.p;
+    if (!items.length) return;
+    const tx = Math.floor((p.x + 6) / TS), ty = Math.floor((p.y + 20) / TS);
+    if (this.net) { this.net.crate(tx, ty, items); return; }
+    if (!this.makeCrate(tx, ty, this.playerName, items)) for (const [item, n] of items) this.drops.push({ x: p.x + 6, y: p.y + 10, vy: -120, item, n, wait: 1 });
+  }
+  /** The name this player goes by (shown on their crate). */
+  playerName = "Your";
+  /** Crates of belongings left by fallen players (host or single player): their chest key and when they crumble. */
+  crates: { key: string; x: number; y: number; realm: Realm; until: number }[] = [];
+  /** Crates as this player knows them: seconds left (a guest hears it from the host). */
+  crateLeft = new Map<string, number>();
+  /** Put a crate of belongings at (x, y) or the nearest open spot on the ground below. Host or single player only. */
+  makeCrate(x: number, y: number, name: string, items: [Item, number][]): boolean {
+    if (this.pocket || !items.length) return false;
+    let yy = Math.max(1, Math.min(WH - 3, y));
+    for (let k = 0; k < 30 && this.solid(x, yy); k++) yy--; // out of the ground
+    for (let k = 0; k < 60 && !this.solid(x, yy + 1) && this.get(x, yy + 1) !== WATER; k++) yy++; // down to the floor
+    let cx = x; for (const dx of [0, 1, -1, 2, -2, 3, -3]) { const t = this.get(x + dx, yy); if ((t === AIR || REPLACE.has(t) || t === WATER) && !isChest(t)) { cx = x + dx; break; } }
+    if (this.solid(cx, yy)) return false;
+    this.set(cx, yy, DEATH_CRATE);
+    const key = this.tkey(cx, yy), ch = chestFrom(null, CHEST_SIZE[DEATH_CRATE] ?? 60);
+    ch.name = `${name === "Your" ? "Your" : `${name}'s`} belongings`;
+    const bag = new Bag<Item>(ch.cells as Cell<Item>[], stackMax);
+    for (const [item, n] of items) bag.add(item, n);
+    this.chests[key] = ch; this.onChest?.(key, ch);
+    this.crates.push({ key, x: cx, y: yy, realm: this.realm, until: this.clock + CRATE_LIFE });
+    this.crateLeft.set(key, CRATE_LIFE);
+    this.burst(cx * TS + 8, yy * TS + 8, 16, "#c8b48a", 140, 0.5, 2, 300);
+    return true;
+  }
+  /** Crates crumble after a minute (or as soon as they are empty), and what is left in them is lost. */
+  private updateCrates() {
+    if (this.guest) return;
+    for (const c of this.crates) {
+      if (c.realm !== this.realm) continue;
+      const ch = this.chests[c.key], left = c.until - this.clock, empty = !ch || !ch.cells.some((q) => q && q.n > 0);
+      this.crateLeft.set(c.key, Math.max(0, left));
+      if (left > 0 && !empty && this.get(c.x, c.y) === DEATH_CRATE) continue;
+      if (this.get(c.x, c.y) === DEATH_CRATE) { this.set(c.x, c.y, AIR); this.burst(c.x * TS + 8, c.y * TS + 8, 14, "#8a6a3a", 120, 0.6, 2, 300); }
+      delete this.chests[c.key]; this.crateLeft.delete(c.key);
+      if (this.dialog?.kind === "chest" && this.dialog.id === c.key) this.closeDialog();
+      c.until = -1;
+    }
+    this.crates = this.crates.filter((c) => c.until >= 0);
+  }
+  /** Drop what the cursor holds (from the inventory) at the player's feet. The race's own weapon cannot be dropped. */
+  dropHand(): boolean {
+    const h = this.hand, p = this.p;
+    if (!h) return false;
+    if (Game.bound(h.id) || !isItem(h.id)) { this.say("That stays with you: it is bound to your soul."); return false; }
+    this.hand = null;
+    this.drops.push({ x: p.x + 6 + p.face * 14, y: p.y + 8, vy: -160, item: h.id, n: h.n, wait: 2.5 });
+    this.sfx.play("pick");
+    return true;
+  }
   respawn() {
     const p = this.p;
+    this.deadWait = false;
     if (this.inner) { this.trialLost(); return; }
     if (this.dungeon) { this.exitBreach(false); this.p.hp = Math.max(1, Math.round(this.hpMax * 0.5)); this.say("The breach spits you out, broken but alive."); return; }
     {
-      this.say("You fell... your soul reforms at the spawn point.");
+      this.say(this.bedSet ? "Your soul reforms at your futon." : "Your soul reforms where you first woke.");
       p.hp = this.hpMax; p.rei = this.maxRei(); this.hazards = []; p.x = this.spawn.x; p.y = this.spawn.y; p.vx = p.vy = 0; p.inv = 2;
       this.bankai = false; this.hollow = 0;
       const b = this.enemies.find(isBoss);
@@ -1959,12 +2052,14 @@ export class Game {
       const c0 = this.cine, k0 = 1 - c0.t / c0.dur;
       if (Math.random() < dt * (c0.kind === "kyoru" ? 70 : 50)) { const a = Math.random() * Math.PI * 2, r = 30 + Math.random() * 60 * (1 - k0); this.parts.push({ x: c0.x + Math.cos(a) * r, y: c0.y + Math.sin(a) * r, vx: -Math.cos(a) * 80, vy: -Math.sin(a) * 80, life: 0.5, color: Math.random() < 0.6 ? "#a45cff" : "#e2c4ff", s: 2, g: 0 }); }
     }
-    const p = this.p, dead = this.deadT > 0, k = dead || this.cine ? new Set<string>() : this.keys;
-    if (dead) { // falling, kneeling, lying still, fading: no control until the soul reforms
+    const p = this.p, dead = this.deadT > 0 || this.deadWait, k = dead || this.cine || this.sleeping ? new Set<string>() : this.keys;
+    if (this.deadT > 0) { // falling, kneeling, lying still, fading: no control until the soul reforms
       this.deadT -= dt; p.vx *= 0.85; this.mouse.down = false; this.mouse.right = false;
       if (this.deadT > 0.4 && this.deadT < 0.45) for (let i = 0; i < 20; i++) this.parts.push({ x: p.x + Math.random() * 16 - 2, y: p.y + 20 + Math.random() * 8, vx: (Math.random() - 0.5) * 30, vy: -30 - Math.random() * 50, life: 1, color: "#e8f6ff", s: 2, g: -20 });
-      if (this.deadT <= 0) { this.deadT = 0; this.respawn(); }
+      if (this.deadT <= 0) { this.deadT = 0; this.fallen(); }
     }
+    if (this.deadWait) { p.vx = 0; p.inv = 9; p.hp = 0; this.mouse.down = false; this.mouse.right = false; } // waiting for "Respawn" or "Main menu"
+    if (this.sleeping) this.updateSleep(dt);
     // guarding: hold the right button with a blade or claws (not a bow)
     const guardW = weaponOf(this.hotbar[this.sel]);
     p.block = !dead && !!this.mouse.right && !this.dialog && p.swing <= 0 && p.stam > 0 && (this.hotbar[this.sel] === "sword" || (!!guardW && guardW.type !== "bow"));
@@ -2165,7 +2260,8 @@ export class Game {
         } else if (reach && slot !== "pick" && slot !== "sword") {
           const item = slot, tile = PLACE[item], cur = this.get(tx, ty);
           const door = tile !== undefined && DOORS.has(tile), above = this.get(tx, ty - 1);
-          if (tile !== undefined && this.inv[item] > 0 && (cur === AIR || REPLACE.has(cur)) && (!door || above === AIR || REPLACE.has(above))) {
+          const futonOk = tile !== BED || ((this.get(tx + 1, ty) === AIR || REPLACE.has(this.get(tx + 1, ty))) && this.solid(tx + 1, ty + 1));
+          if (tile !== undefined && this.inv[item] > 0 && (cur === AIR || REPLACE.has(cur)) && (!door || above === AIR || REPLACE.has(above)) && futonOk) {
             const near = this.supportAt(tx, ty);
             const over = (b: Body) => tx * TS < b.x + b.w && tx * TS + TS > b.x && ty * TS < b.y + b.h && ty * TS + TS > b.y;
             if (near && !(SOLID.has(tile) && ((!door && over(p)) || this.enemies.some(over))) && this.net) {
@@ -2174,7 +2270,7 @@ export class Game {
             } else if (near && !(SOLID.has(tile) && ((!door && over(p)) || this.enemies.some(over)))) {
               this.set(tx, ty, tile); this.inv[item]--; this.sfx.play("break");
               if (door) this.set(tx, ty - 1, tile);
-              if (tile === BED) { this.spawn = { x: tx * TS + 2, y: (ty + 1) * TS - 28.1 }; this.bedSet = true; this.say("You will now return here when you fall."); }
+              if (tile === BED) { this.set(tx + 1, ty, FUTON_R); this.say("Right click the futon to make it your spawn point; at night, to sleep."); }
             }
           }
         }
@@ -2280,6 +2376,7 @@ export class Game {
     this.updateWeather();
     this.updateEvents(dt);
     this.updateBreath(dt);
+    this.updateCrates();
     this.vanishing = this.vanishing.filter((v) => (v.t += dt) < 2.4);
     if (!this.guest || this.pocket) this.updateEnemies(dt); else this.guestEnemies(dt); // a trial's foes are this player's alone
     this.updateHazards(dt);
@@ -2378,6 +2475,8 @@ export class Game {
     const luck = Math.random();
     const extra: Item | null = t === STONE ? (luck < 0.1 ? "coal" : luck < 0.16 ? "iron" : null) : t === DARK ? (luck < 0.14 ? "iron" : luck < 0.24 ? "coal" : null) : (t === DIRT || t === GRASS) && luck < 0.08 ? "clay" : null;
     if (extra) this.drops.push({ x: px + 3, y: py - 4, vy: -80, item: extra, n: 1 });
+    if (t === BED && this.get(tx + 1, ty) === FUTON_R) this.set(tx + 1, ty, AIR); // a futon is two blocks: its other half goes too
+    if (t === FUTON_R && this.get(tx - 1, ty) === BED) this.set(tx - 1, ty, AIR);
     if (DOORS.has(t)) { // a door is two blocks: take its other half too
       let n = 0;
       for (let yy = ty + 1; this.get(tx, yy) === t; yy++) n++;
@@ -4364,6 +4463,7 @@ export class Game {
     if (!Number.isInteger(slot) || slot < 0 || slot >= SHRINE_COUNT || this.shrineGens[slot] !== gen) return false;
     const old = this.shrineAt(slot);
     this.shrineGens[slot] = gen + 1;
+    delete this.shrineProg[`shrine:${slot}:${gen}`];
     this.shrineFell(old);
     return true;
   }
@@ -4376,7 +4476,7 @@ export class Game {
   }
   /** The host's shrines: any that moved on fall here too. */
   syncShrines(list: number[]) {
-    for (let i = 0; i < SHRINE_COUNT; i++) { const v = list[i]; if (!Number.isInteger(v) || (v as number) <= (this.shrineGens[i] ?? 0)) continue; const old = this.shrineAt(i); this.shrineGens[i] = v as number; this.shrineFell(old); }
+    for (let i = 0; i < SHRINE_COUNT; i++) { const v = list[i]; if (!Number.isInteger(v) || (v as number) <= (this.shrineGens[i] ?? 0)) continue; const old = this.shrineAt(i); for (let g2 = this.shrineGens[i] ?? 0; g2 < (v as number); g2++) delete this.shrineProg[`shrine:${i}:${g2}`]; this.shrineGens[i] = v as number; this.shrineFell(old); }
   }
   /** A breach mouth never opens in the sea, a lake or a river: water within a few blocks of it, or above it. */
   private origWet(x: number, y: number) { for (let dx = -3; dx <= 3; dx++) for (let dy = -14; dy <= 1; dy++) if (this.origTile(x + dx, y + dy) === WATER) return true; return false; }
@@ -4392,8 +4492,9 @@ export class Game {
   enterBreach(b: Breach): boolean {
     if (this.pocket) return false;
     if (this.enemies.some(isBoss) || this.cine || this.deadT > 0 || this.dialog) { this.say("Not now: the fight here is not over."); return false; }
-    const info = BREACH[b.kind], lay = layoutBreach(b, layoutSeed(b, this.prog.breaches.runs[b.id] ?? 0), WH), p = this.p, title = b.name ?? info.name;
-    const kept = this.prog.breaches.inside[b.id]; // left part-way: the rooms already won stay won, their doors open
+    const info = BREACH[b.kind], lay = layoutBreach(b, layoutSeed(b, b.slot !== undefined ? 0 : this.prog.breaches.runs[b.id] ?? 0), WH), p = this.p, title = b.name ?? info.name;
+    const own = this.prog.breaches.inside[b.id], shared = b.slot !== undefined ? this.shrineProg[b.id] ?? [] : [];
+    const kept = own || shared.length ? { rooms: [...new Set([...(own?.rooms ?? []), ...shared])], chests: own?.chests ?? [] } : undefined; // the rooms already won (by anyone, in a shrine) stay won
     if (kept) for (const ri of kept.rooms) { const rm = lay.rooms[ri]; if (!rm) continue; rm.done = rm.entered = true; if (rm.gate) for (let x = rm.gate.x; x < rm.gate.x + DOOR_W; x++) for (let y = rm.gate.y0; y < rm.gate.y1; y++) if (lay.tiles[y * lay.w + x] === info.gate) lay.tiles[y * lay.w + x] = AIR; }
     if (kept) for (const ri of kept.chests) { const ch = lay.rooms[ri]?.chest; if (ch) ch.open = true; }
     if (kept) for (let x = 0; x < lay.w; x++) { let y = 0; while (y < WH && lay.tiles[y * lay.w + x] !== AIR) y++; while (y < WH && lay.tiles[y * lay.w + x] === AIR) y++; lay.top[x] = y; }
@@ -4412,20 +4513,40 @@ export class Game {
     return true;
   }
   /** Back out to the world where the breach is. Anything left lying inside comes along. */
-  exitBreach(cleared = false) {
+  exitBreach(cleared = false, died = false) {
     const d = this.dungeon;
     if (!d) return;
     for (const q of this.drops) this.give(q.item, q.n);
     const p = this.p, s = d.stash, bp = this.prog.breaches;
     if (cleared) { delete bp.inside[d.b.id]; bp.runs[d.b.id] = (bp.runs[d.b.id] ?? 0) + 1; } // next time: a new layout
-    else bp.inside[d.b.id] = { rooms: d.rooms.map((r, i) => (r.done && r.kind !== "hidden" && r.kind !== "entry" ? i : -1)).filter((i) => i >= 0), chests: d.rooms.map((r, i) => (r.chest?.open ? i : -1)).filter((i) => i >= 0) };
+    else this.keepInside(d);
     this.dungeon = null;
     this.enemies = s.enemies; this.projs = s.projs; this.drops = s.drops; this.hazards = s.hazards; this.npcs = s.npcs;
     p.x = s.x; p.y = s.y; p.vx = p.vy = 0; p.inv = 1.5; this.cam = { x: -1, y: -1 }; this.bankai = false; this.flash = 0.5; this.sfx.play("portal");
-    this.say(cleared ? `${d.b.name ?? `The ${d.info.name}`} falls quiet behind you.` : "You step back out. The breach will wait for you just as you left it.");
+    this.say(cleared ? `${d.b.name ?? `The ${d.info.name}`} falls quiet behind you.` : died ? "The breach casts your fallen soul out. It waits, as you left it, for you to return and finish it." : "You step back out. The breach will wait for you just as you left it.");
     if (cleared && d.b.slot !== undefined) { // a Corrupted Shrine, defeated: it falls, and rises again elsewhere
       if (this.net) this.net.shrine(d.b.slot, (this.shrineGens[d.b.slot] ?? 0)); else this.applyShrineFall(d.b.slot, this.shrineGens[d.b.slot] ?? 0);
     }
+  }
+  /** What this player has done in a breach, kept as they go (rooms won, chests opened), so it waits for them. */
+  private keepInside(d: Dungeon) {
+    this.prog.breaches.inside[d.b.id] = { rooms: d.rooms.map((r, i) => (r.done && r.kind !== "hidden" && r.kind !== "entry" ? i : -1)).filter((i) => i >= 0), chests: d.rooms.map((r, i) => (r.chest?.open ? i : -1)).filter((i) => i >= 0) };
+  }
+  /** Rooms won in each Corrupted Shrine, shared by everyone in the world (world state; the host's is the truth). */
+  shrineProg: Record<string, number[]> = {};
+  /** A room of a shrine was won here or by another player: everyone in the shrine sees its door open; the heart's
+   *  fall rewards everyone fighting inside. */
+  noteShrineRoom(id: string, room: number, mine = false) {
+    if (!id.startsWith("shrine:") || !Number.isInteger(room) || room < 0 || room > 63) return;
+    const list = (this.shrineProg[id] ??= []);
+    if (!list.includes(room)) list.push(room);
+    if (mine && this.net) this.net.shrineRoom(id, room);
+    const d = this.dungeon;
+    if (!mine && d && d.b.id === id) { const rm = d.rooms[room]; if (rm && !rm.done) { this.enemies = this.enemies.filter((e) => e.room !== room); rm.entered = true; this.roomDone(room, true); } }
+  }
+  /** The host's shrine progress. */
+  syncShrineProg(list: [string, number[]][]) {
+    for (const [id, rooms] of list) for (const r of rooms) if (!(this.shrineProg[id] ?? []).includes(r)) this.noteShrineRoom(id, r);
   }
   private roomAt(tx: number) { const d = this.dungeon; return d ? d.rooms.findIndex((rm) => rm.kind !== "hidden" && tx >= rm.x0 && tx < rm.x1) : -1; }
   /** The breach's own clock: rooms waking as you enter, gates opening as they are cleared, traps, the lantern timer. */
@@ -4465,9 +4586,11 @@ export class Game {
   }
   private pocketTop(x: number) { const d = this.pocket; if (!d) return; let y = 0; while (y < WH && d.tiles[y * d.w + x] !== AIR) y++; while (y < WH && d.tiles[y * d.w + x] === AIR) y++; d.top[x] = y; }
   /** A room is done: its gate opens; the heart's fall clears the breach. */
-  private roomDone(i: number) {
+  private roomDone(i: number, shared = false) {
     const d = this.dungeon!, rm = d.rooms[i]!;
     rm.done = true;
+    if (rm.kind !== "hidden") { if (!shared && d.b.slot !== undefined) this.noteShrineRoom(d.b.id, i, true); this.keepInside(d); }
+    if (shared) this.say(`${rm.kind === "heart" ? "The heart falls" : "A door opens"}: another soul fights in this shrine.`);
     if (rm.gate) {
       for (let x = rm.gate.x; x < rm.gate.x + DOOR_W; x++) { for (let y = rm.gate.y0; y < rm.gate.y1; y++) if (d.tiles[y * d.w + x] === d.info.gate) d.tiles[y * d.w + x] = AIR; this.pocketTop(x); }
       this.burst(rm.gate.x * TS + 16, (rm.gate.y0 + 2) * TS, 26, d.info.mote, 200, 0.7, 3, 0); this.sfx.play("portal"); this.text(rm.gate.x * TS + 16, rm.gate.y0 * TS - 6, "The way opens", d.info.mote);
@@ -4489,7 +4612,7 @@ export class Game {
     }
     const heart = d.rooms.find((r) => r.kind === "heart"), ex = this.breachExit();
     if (d.done && heart && ex && Math.abs(cx - ex[0]) < 34 && Math.abs(cy - ex[1]) < 40) return { kind: "bexit", id: "out", label: "Leave the cleared breach" };
-    if (Math.abs(cx - (d.startX * TS)) < 40 && this.roomAt(Math.floor(cx / TS)) === 0) return { kind: "bexit", id: "back", label: "Step back out of the breach" };
+    if (Math.abs(cx - (d.startX * TS)) < 40 && this.roomAt(Math.floor(cx / TS)) === 0) return { kind: "bexit", id: "sealed", label: "The way back is sealed until the heart falls" };
     return null;
   }
   /** Where the way out of a cleared breach opens (world pixels), in the heart's room. */
@@ -4497,7 +4620,7 @@ export class Game {
   dungeonUse(kind: "lantern" | "bchest" | "bexit", id: string) {
     const d = this.dungeon;
     if (!d) return;
-    if (kind === "bexit") { this.exitBreach(d.done); return; }
+    if (kind === "bexit") { if (!d.done) { this.say("The way back is sealed. Defeat the heart of the breach to leave."); return; } this.exitBreach(true); return; }
     if (kind === "lantern") {
       const [ri = -1, li = -1] = id.split(":").map(Number), rm = d.rooms[ri], l = rm?.lanterns[li];
       if (!rm || !l || l.lit || rm.done) return;
@@ -4509,7 +4632,7 @@ export class Game {
     const ri = Number(id), rm = d.rooms[ri], ch = rm?.chest;
     if (!rm || !ch || ch.open) return;
     if (!rm.done) { this.say("The chest is sealed while its guardians stand."); return; }
-    ch.open = true; this.sfx.play("discover");
+    ch.open = true; this.sfx.play("discover"); this.keepInside(d);
     const got = chestLoot(d.b, rm.kind, this.r);
     for (const [it, n] of got) this.give(it, n);
     this.burst(ch.x * TS + 8, ch.y * TS, 30, "#ffd23c", 200, 0.7, 3, -60);
@@ -4964,8 +5087,45 @@ export class Game {
     const a = this.aim(), tx = Math.floor(a.wx / TS), ty = Math.floor(a.wy / TS), p = this.p;
     if (Math.hypot(tx * TS + 8 - (p.x + 6), ty * TS + 8 - (p.y + 14)) > TS * 6.5) return;
     const t = this.get(tx, ty), c = this.chestNear(tx, ty);
+    if (t === BED || t === FUTON_R) { this.useFuton(t === FUTON_R ? tx - 1 : tx, ty); return; }
     if (t === CHEST) this.breakTile(tx, ty, t);
     else if (c) this.openChest(this.tkey(c[0], c[1]));
+  }
+  // ---------- futons: a spawn point, and sleep through the night ----------
+  /** Asleep on the futon at (x, y) (its left half). */
+  sleeping: { x: number; y: number } | null = null;
+  private sleepT = 0;
+  useFuton(x: number, y: number) {
+    const p = this.p;
+    if (this.pocket || this.deadT > 0 || this.deadWait) return;
+    this.spawn = { x: x * TS + 4, y: (y + 1) * TS - 28.1 }; this.bedSet = true;
+    if (!this.isNight() || this.realm !== "living") { this.say("This futon is now your spawn point. You can sleep in it at night."); this.sfx.play("talk"); return; }
+    if (this.enemies.some((e) => e.aggro && e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) < 420) || this.enemies.some(isBoss)) { this.say("You cannot sleep with Hollows nearby. (Spawn point set.)"); return; }
+    this.sleeping = { x, y }; this.sleepT = 0; this.boat = false;
+    p.x = x * TS + 4; p.y = (y + 1) * TS - 28.1; p.vx = p.vy = 0;
+    this.say(this.party > 1 ? "You lie down. The night passes when everyone is asleep." : "You lie down and close your eyes...");
+  }
+  wake(why?: string) { if (!this.sleeping) return; this.sleeping = null; this.sleepT = 0; if (why) this.say(why); }
+  /** Everyone in the world asleep (just this player when alone). */
+  allAsleep() { return !!this.sleeping && [...this.others.values()].every((o) => o.zz); }
+  /** How many others are still awake. */
+  awake() { return [...this.others.values()].filter((o) => !o.zz).length; }
+  private updateSleep(dt: number) {
+    const k = this.keys;
+    if (["a", "d", "w", " ", "s", "arrowleft", "arrowright", "arrowup"].some((q) => k.has(q))) { this.wake("You get up."); return; }
+    const f = this.sleeping!;
+    if (this.get(f.x, f.y) !== BED) { this.wake("Your futon is gone."); return; }
+    this.p.vx = 0;
+    if (!this.isNight()) { this.wake("You wake at dawn, rested."); this.p.hp = this.hpMax; return; }
+    if (this.guest) return; // the host moves the night on for everyone
+    this.sleepT = this.allAsleep() ? this.sleepT + dt : 0;
+    if (this.sleepT >= 2) { // the night passes
+      if (this.time > 0.5) this.day++;
+      this.time = 0.26; this.sleepT = 0;
+      if (this.invasion) { this.invasion = false; }
+      this.say(`Day ${this.day} dawns.`);
+      this.wake("You wake at dawn, rested."); this.p.hp = this.hpMax;
+    }
   }
   /** The tile a chest key points at, in this realm. */
   tileAtKey(key: string) {
@@ -5016,7 +5176,7 @@ export class Game {
   /** A guest's block went in (the host said yes): pay for it, and a bed becomes this player's place to wake. */
   placed(x: number, y: number, item: Item) {
     this.inv[item] = Math.max(0, this.inv[item] - 1); this.sfx.play("break");
-    if (PLACE[item] === BED) { this.spawn = { x: x * TS + 2, y: (y + 1) * TS - 28.1 }; this.bedSet = true; this.say("You will now return here when you fall."); }
+    if (PLACE[item] === BED) this.say("Right click the futon to make it your spawn point; at night, to sleep.");
   }
   /** The player found a Soul Heart (a guest gets this from the host's answer). */
   gainHeart(px = this.p.x + 6, py = this.p.y) {
@@ -5048,12 +5208,14 @@ export class Game {
     if (Math.hypot(x * TS + 8 - (who.x + 6), y * TS + 8 - (who.y + 14)) > TS * 10) return { ok: false, why: "Too far away." };
     const cur = this.get(x, y), door = DOORS.has(tile), above = this.get(x, y - 1);
     if (!(cur === AIR || REPLACE.has(cur)) || (door && !(above === AIR || REPLACE.has(above)))) return { ok: false, why: "Something is already there." };
+    if (tile === BED && !((this.get(x + 1, y) === AIR || REPLACE.has(this.get(x + 1, y))) && this.solid(x + 1, y + 1))) return { ok: false, why: "A futon needs two blocks of floor." };
     const near = this.supportAt(x, y);
     if (!near) return { ok: false, why: "It needs something next to it." };
     const over = (b: { x: number; y: number; w: number; h: number }) => x * TS < b.x + b.w && x * TS + TS > b.x && y * TS < b.y + b.h && y * TS + TS > b.y;
     if (SOLID.has(tile) && !door && ([this.p, ...this.others.values()].some((b) => (!("realm" in b) || b.realm === this.realm) && over(b)) || this.enemies.some(over))) return { ok: false, why: "Someone is standing there." };
     this.set(x, y, tile);
     if (door) this.set(x, y - 1, tile);
+    if (tile === BED) this.set(x + 1, y, FUTON_R); // a futon is two blocks wide
     return { ok: true };
   }
   /** The chest at `key`, if one stands there in the host's current realm. */
@@ -5349,13 +5511,13 @@ export class Game {
     }
     const home = live("living");
     return {
-      v: this.legacy ? 1 : 2, deco: true, gen: this.gen, seed: this.seed, wielder: this.z.wielder, diff: home ? diffOf(home.tiles, home.orig) : [], x: Math.round(this.pocket ? this.pocket.stash.x : this.p.x), y: Math.round(this.pocket ? this.pocket.stash.y : this.p.y), hp: Math.round(this.p.hp), rei: Math.round(this.p.rei),
+      v: this.legacy ? 1 : 2, deco: true, gen: this.gen, seed: this.seed, wielder: this.z.wielder, diff: home ? diffOf(home.tiles, home.orig) : [], x: Math.round(this.deadWait ? this.spawn.x : this.pocket ? this.pocket.stash.x : this.p.x), y: Math.round(this.deadWait ? this.spawn.y : this.pocket ? this.pocket.stash.y : this.p.y), hp: Math.round(this.deadWait ? this.hpMax : this.p.hp), rei: Math.round(this.p.rei),
       maxHp: this.maxHp, inv: { ...this.inv }, hotbar: [...this.hotbar], pack: this.packSave(), unlocked: [...this.unlocked], time: this.time, day: this.day, look: this.look,
       ...(beds.living ? { spawn: beds.living } : {}),
       realm: this.realm, realms, beds, at: { ...this.at, [this.realm]: [Math.round(this.p.x), Math.round(this.p.y)] },
       story: JSON.parse(JSON.stringify(this.story)) as StoryState,
       tablets: this.tablets, chests: JSON.parse(JSON.stringify(this.chests)) as Record<string, Chest>, rpg: JSON.parse(JSON.stringify(this.rpg)) as Rpg, char: this.char,
-      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(), biomeFront: JSON.parse(JSON.stringify(this.biomeFront)) as typeof this.biomeFront, seaFront: [this.seaFront[0], this.seaFront[1]], shrines: [...this.shrineGens], pwalls: JSON.parse(JSON.stringify(this.pwalls)) as typeof this.pwalls, explored: this.exploredSave(),
+      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(), biomeFront: JSON.parse(JSON.stringify(this.biomeFront)) as typeof this.biomeFront, seaFront: [this.seaFront[0], this.seaFront[1]], shrines: [...this.shrineGens], shrineProg: JSON.parse(JSON.stringify(this.shrineProg)) as Record<string, number[]>, crates: this.crates.map((c) => ({ key: c.key, x: c.x, y: c.y, realm: c.realm, left: Math.max(0, Math.round(c.until - this.clock)) })), pwalls: JSON.parse(JSON.stringify(this.pwalls)) as typeof this.pwalls, explored: this.exploredSave(),
       hammer: this.hammerCell ? [this.hammerCell.id, this.hammerCell.n] : null,
       prog: JSON.parse(JSON.stringify(this.prog)) as unknown,
     };
@@ -5370,6 +5532,9 @@ export class Game {
     this.biomeFront = s.biomeFront ? JSON.parse(JSON.stringify(s.biomeFront)) as typeof this.biomeFront : { living: this.frontOf(s) }; // decided once, then saved: explored land never changes
     this.seaFront = s.seaFront ? [s.seaFront[0], s.seaFront[1]] : this.frontOf(s); // the same for the deep sea
     this.shrineGens = Array.from({ length: SHRINE_COUNT }, (_, i) => { const v = s.shrines?.[i]; return Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0; });
+    this.shrineProg = {};
+    for (const [id, rooms] of Object.entries(s.shrineProg ?? {}).slice(0, 40)) if (typeof id === "string" && id.startsWith("shrine:") && Array.isArray(rooms)) this.shrineProg[id] = rooms.filter((r) => Number.isInteger(r) && r >= 0 && r < 64).slice(0, 64);
+    this.crates = (s.crates ?? []).filter((c) => c && typeof c.key === "string" && Number.isInteger(c.x) && Number.isInteger(c.y)).slice(0, 40).map((c) => ({ key: c.key, x: c.x, y: c.y, realm: c.realm, until: this.clock + Math.min(CRATE_LIFE, Math.max(0, c.left)) }));
     this.chunks.clear(); this.hot = [null, null]; this.chunkDiffs = JSON.parse(JSON.stringify(s.chunks ?? {})) as typeof this.chunkDiffs; // the land past the edges, as the player left it
     this.pwalls = JSON.parse(JSON.stringify(s.pwalls ?? {})) as typeof this.pwalls; this.placeWalls("living");
     this.explored = {}; for (const [realm, a] of Object.entries(s.explored ?? {}) as [Realm, number[]][]) if (Array.isArray(a) && (realm === "living" || realm === "hueco" || realm === "soul")) this.addExplored(realm, a.slice(0, 200000));
@@ -5410,7 +5575,7 @@ export class Game {
     const inn = this.pocket;
     return {
       realm: this.realm, x: inn ? inn.stash.x : p.x, y: inn ? inn.stash.y : p.y, vx: inn ? 0 : p.vx, vy: inn ? 0 : p.vy, face: (p.face < 0 ? -1 : 1) as 1 | -1, ground: p.ground,
-      ...(inn ? { tr: true } : {}), ...(this.boat && !inn ? { bt: true } : {}),
+      ...(inn ? { tr: true } : {}), ...(this.boat && !inn ? { bt: true } : {}), ...(this.sleeping && !inn ? { zz: true } : {}),
       moving: Math.abs(p.vx) > 25 || Math.abs(p.vy) > 25, swing: p.swing > 0 && p.swingDur > 0 ? Math.min(1, Math.max(0, 1 - p.swing / p.swingDur)) : 0,
       held: slot, form: this.bankai ? this.formId : "", mask: this.hollow > 0, hp: Math.max(0, p.hp), maxHp: Math.max(1, this.hpMax),
       level: this.rpg.level, race: kindName(this.char), look: this.look,
@@ -5654,6 +5819,17 @@ export class Game {
       if (b.stars && shown) this.drawShrineMark(b, now, Math.abs(b.x - ptx) < 16 && Math.abs(b.y - pty) < 12);
     }
     if (!this.pocket) for (const v of this.vanishing) this.drawVanish(v, now);
+    if (!this.pocket) for (const [key, left] of this.crateLeft) { // a fallen player's crate: their name, and how long it lasts
+      const [rl, idx = ""] = key.split(":"); if (rl !== this.realm) continue;
+      let x = 0, y = 0; if (idx.includes(",")) { const [a = 0, b2 = 0] = idx.split(",").map(Number); x = a; y = b2; } else { const i = Number(idx); x = i % WW; y = Math.floor(i / WW); }
+      if (this.get(x, y) !== DEATH_CRATE || Math.abs(x - ptx) > 60) continue;
+      const name = this.chests[key]?.name ?? "Lost belongings", cxp = x * TS + 8, cyp = y * TS - 6 + Math.sin(now * 2) * 1.5;
+      c.font = "bold 8px ui-monospace, monospace"; c.textAlign = "center"; c.textBaseline = "bottom";
+      const label = `${name} · ${Math.ceil(left)}s`, w = c.measureText(label).width;
+      c.fillStyle = "rgba(0,0,0,0.6)"; c.fillRect(Math.round(cxp - w / 2 - 3), Math.round(cyp - 10), Math.round(w + 6), 11);
+      c.fillStyle = left < 10 && Math.floor(now * 4) % 2 ? "#ff5468" : "#f1ead8"; c.fillText(label, Math.round(cxp), Math.round(cyp));
+      lights.push([x + 0.5, y + 0.5, 3, 0.5]);
+    }
     if (this.dungeon) this.drawDungeonBits(now, lights);
     for (const n of this.npcs) {
       if (n.x < cx - 40 || n.x > cx + vw + 40) continue;
@@ -5680,7 +5856,7 @@ export class Game {
       for (const q of gh.color ? [...b.legs, ...b.upper] : b.upper) c.fillRect(q[0], q[1], q[2], q[3]);
       c.restore(); c.globalAlpha = 1;
     }
-    if (!this.pocket) for (const o of this.others.values()) if (o.realm === this.realm && !o.tr) { this.drawRemote(o, now); if (o.bt) this.drawBoat(Math.round(o.x) + 6, Math.round(o.y) + 28, o.face < 0 ? -1 : 1, now, Math.abs(o.vx ?? 0)); } // someone in their Inner World is not here
+    if (!this.pocket) for (const o of this.others.values()) if (o.realm === this.realm && !o.tr) { if (o.zz) { const fx = Math.floor((o.x - 4) / TS), fy = Math.floor((o.y + 20) / TS); if (this.get(fx, fy) === BED) { this.drawSleeper(fx, fy, o.look, now); continue; } } this.drawRemote(o, now); if (o.bt) this.drawBoat(Math.round(o.x) + 6, Math.round(o.y) + 28, o.face < 0 ? -1 : 1, now, Math.abs(o.vx ?? 0)); } // someone in their Inner World is not here
     this.drawPlayer(now);
     if (this.boat && !this.pocket) this.drawBoat(Math.round(this.p.x) + 6, Math.round(this.p.y) + 28, this.p.face, now, Math.abs(this.p.vx));
     this.drawBreath(now);
@@ -6110,6 +6286,12 @@ export class Game {
   drawTile(t: number, x: number, y: number, px: number, py: number, h: number, now: number) {
     const c = this.ctx, artItem = TILE_ART[t];
     if (DOORS.has(t)) return this.drawDoor(t, x, y, px, py);
+    if (t === BED && this.get(x + 1, y) === FUTON_R) { // the left half of a two-block futon: mat, pillow, the blanket's edge
+      c.fillStyle = "#f4f1e8"; c.fillRect(px, py + 14, TS + 0.5, 2); c.fillStyle = "#cfc9b8"; c.fillRect(px, py + 15, TS + 0.5, 1);
+      c.fillStyle = "#f4f1e8"; c.fillRect(px + 1, py + 10, 8, 4); c.fillStyle = "#cfc9b8"; c.fillRect(px + 1, py + 13, 8, 1); c.fillRect(px + 2, py + 11, 1, 1);
+      c.fillStyle = "#8a2638"; c.fillRect(px + 9, py + 10, 7.5, 4); c.fillStyle = "#c8546a"; c.fillRect(px + 9, py + 10, 7.5, 1); c.fillRect(px + 12, py + 12, 2, 1);
+      return;
+    }
     if (t === RELIC) return this.drawArt("relic", px, py);
     if (t === TABLET) {
       c.fillStyle = "#5e5b50"; c.fillRect(px + 2, py + 2, 12, 14); c.fillStyle = "#8d8a7a"; c.fillRect(px + 3, py + 1, 10, 14); c.fillStyle = "#a9a695"; c.fillRect(px + 3, py + 1, 10, 1);
@@ -6438,8 +6620,20 @@ export class Game {
   castT = 0;
   /** Seconds left of the death animation before the soul reforms. */
   deadT = 0;
+  /** Someone asleep on a futon (x the futon's left block, y its row): head on the pillow, the blanket over them, Zz. */
+  drawSleeper(x: number, y: number, look: Look, now: number) {
+    const c = this.ctx, px = x * TS, py = y * TS;
+    c.fillStyle = look.skin; c.fillRect(px + 3, py + 7, 6, 5); c.fillStyle = look.hair; c.fillRect(px + 2, py + 5, 7, 3); c.fillRect(px + 2, py + 5, 2, 6);
+    c.fillStyle = "#1a1020"; c.fillRect(px + 7, py + 9, 1, 1);
+    c.fillStyle = "#8a2638"; c.fillRect(px + 9, py + 8, 21, 6); c.fillStyle = "#c8546a"; c.fillRect(px + 9, py + 8, 21, 1); c.fillRect(px + 16, py + 10, 2, 1); c.fillRect(px + 24, py + 11, 2, 1);
+    const k = (now * 0.6) % 1; c.globalAlpha = 1 - k; c.fillStyle = "#e8f0ff"; c.font = "bold 7px ui-monospace, monospace"; c.textAlign = "left"; c.textBaseline = "bottom";
+    c.fillText("z", px + 8 + k * 6, py + 4 - k * 10); c.globalAlpha = Math.max(0, 1 - ((now * 0.6 + 0.5) % 1)); c.fillText("Z", px + 11 + ((now * 0.6 + 0.5) % 1) * 6, py + 2 - ((now * 0.6 + 0.5) % 1) * 10);
+    c.globalAlpha = 1;
+  }
   drawPlayer(now: number) {
     const c = this.ctx, p = this.p, f = p.face;
+    if (this.deadWait) return; // gone until they choose to come back
+    if (this.sleeping) { this.drawSleeper(this.sleeping.x, this.sleeping.y, this.look, now); return; }
     if (p.inv > 0 && this.deadT <= 0 && Math.floor(p.inv * 20) % 2) return;
     const col = ELEMENT_COLOR[this.z.element], shikai = this.unlocked.has("shikai");
     const x = Math.round(p.x) + 6, y = Math.round(p.y);
@@ -6669,6 +6863,51 @@ export class Game {
     }
     c.globalAlpha = 1;
   }
+  /** Soft fog textures (made once per light level): wisps of cloud, faded at top and bottom, tiling left to right. */
+  private fogTex = new Map<number, HTMLCanvasElement>();
+  private fogTexture(level: number): HTMLCanvasElement | null {
+    if (typeof document === "undefined") return null;
+    let cv = this.fogTex.get(level);
+    if (cv) return cv;
+    const W = 256, H = 72, d = level / 6, col = [58 + (192 - 58) * d, 66 + (200 - 66) * d, 88 + (214 - 88) * d].map(Math.round);
+    cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const g = cv.getContext("2d"); if (!g) return null;
+    const img = g.createImageData(W, H), lat = (gx: number, gy: number, period: number) => this.h01(((gx % period) + period) % period, gy * 7 + period);
+    const noise = (x: number, y: number, cell: number) => { // smooth value noise, periodic across the width
+      const period = W / cell, gx = Math.floor(x / cell), gy = Math.floor(y / cell), fx = x / cell - gx, fy = y / cell - gy, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+      const a = lat(gx, gy, period), b = lat(gx + 1, gy, period), c2 = lat(gx, gy + 1, period), e = lat(gx + 1, gy + 1, period);
+      return (a * (1 - sx) + b * sx) * (1 - sy) + (c2 * (1 - sx) + e * sx) * sy;
+    };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const n = noise(x, y, 64) * 0.5 + noise(x, y, 32) * 0.28 + noise(x, y, 16) * 0.14 + noise(x, y, 8) * 0.08;
+      const band = Math.pow(Math.sin(Math.PI * (y + 0.5) / H), 1.4), a = Math.max(0, Math.min(1, (n - 0.32) * 2.2)) * band;
+      const i = (y * W + x) * 4; img.data[i] = col[0]!; img.data[i + 1] = col[1]!; img.data[i + 2] = col[2]!; img.data[i + 3] = Math.round(a * 255);
+    }
+    g.putImageData(img, 0, 0);
+    this.fogTex.set(level, cv);
+    return cv;
+  }
+  /** Fog: a light haze over everything, then three layers of soft drifting cloud that thicken towards the ground,
+   *  each moving with the wind at its own depth. Coloured by the light: pale by day, blue-grey at night. */
+  private drawFog(cx: number, cy: number, vw: number, vh: number, now: number, dn: number, f: number) {
+    const c = this.ctx, tex = this.fogTexture(Math.round(dn * 6)), d = dn, col = [58 + (206 - 58) * d, 66 + (212 - 66) * d, 88 + (226 - 88) * d].map(Math.round);
+    c.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${0.12 * f})`; c.fillRect(cx, cy, vw, vh);
+    if (!tex) return;
+    const ptx = Math.floor((this.p.x + 6) / TS), ground = (this.topAt(ptx) ?? 66) * TS - cy, dir = Math.sign(this.wind) || 1;
+    const prevSmooth = c.imageSmoothingEnabled; c.imageSmoothingEnabled = true;
+    const layers = [ // far, middle, near the ground
+      { s: 4, par: 0.2, sp: 5, y: ground - 150, a: 0.32 },
+      { s: 3, par: 0.5, sp: 11, y: ground - 90, a: 0.4 },
+      { s: 2.4, par: 0.85, sp: 19, y: ground - 40, a: 0.5 },
+    ];
+    for (const L of layers) {
+      const tw = tex.width * L.s, th = tex.height * L.s, off = ((cx * L.par + now * L.sp * dir) % tw + tw) % tw;
+      const y = cy + Math.max(-th * 0.3, Math.min(vh - th * 0.5, L.y)) + Math.sin(now * 0.25 + L.s) * 6;
+      c.globalAlpha = Math.min(1, L.a * f * (1 - 0.3 * dn)); // bright fog by day is thinner to the eye than grey fog at night
+      for (let x = cx - off; x < cx + vw; x += tw) c.drawImage(tex, x, Math.round(y), tw, th); // the texture tiles seamlessly
+    }
+    c.globalAlpha = 1; c.imageSmoothingEnabled = prevSmooth;
+  }
   /** Weather and light over the scene: rain, snow, sand, spirit motes, fog, lightning; the colour of evening and
    *  night; each biome's own light (sun through the forest canopy, green bamboo shade, violet corruption). */
   private drawAtmosphere(cx: number, cy: number, vw: number, vh: number, now: number, dn: number, sunset: number) {
@@ -6709,14 +6948,7 @@ export class Game {
     if (w.snow > 0.02) { c.fillStyle = `rgba(255,255,255,${0.85 * open})`; for (let i = 0; i < 160 * w.snow; i++) { const x = cx + ((R(i, 7) * vw + Math.sin(now + i) * 20 + now * wind * 30) % vw + vw) % vw, y = cy + (R(i, 8) * vh + now * (40 + R(i, 9) * 40)) % vh; c.fillRect(x, y, R(i, 10) < 0.3 ? 2 : 1, R(i, 10) < 0.3 ? 2 : 1); } }
     if (w.sand > 0.02) { c.fillStyle = `rgba(220,190,140,${0.35 * w.sand * open})`; c.fillRect(cx, cy, vw, vh); c.fillStyle = `rgba(240,215,170,${0.6 * open})`; for (let i = 0; i < 120 * w.sand; i++) { const x = cx + ((R(i, 11) * vw + now * 600 * Math.sign(wind || 1)) % vw + vw) % vw, y = cy + R(i, 12) * vh; c.fillRect(x, y, 6, 1); } }
     if (w.spirit > 0.02) { for (let i = 0; i < 70 * w.spirit; i++) { const x = cx + R(i, 13) * vw + Math.sin(now * 0.7 + i) * 10, y = cy + vh - ((R(i, 14) * vh + now * 30) % vh); c.fillStyle = i % 3 ? "rgba(164,60,255,0.6)" : "rgba(232,184,255,0.7)"; c.fillRect(x, y, 2, 2); } }
-    if (w.fog > 0.02) { // drifting banks of fog
-      c.fillStyle = `rgba(205,210,222,${0.16 * w.fog * open})`; c.fillRect(cx, cy, vw, vh);
-      for (let b = 0; b < 4; b++) { // soft banks: each a vertical fade, drifting at its own pace
-        const y = cy + vh * (0.3 + b * 0.16), x = cx + ((now * (8 + b * 4) + b * 300) % (vw + 700)) - 350, hgt = 70 + b * 10;
-        const gr = c.createLinearGradient(0, y - hgt / 2, 0, y + hgt / 2); gr.addColorStop(0, "rgba(220,224,232,0)"); gr.addColorStop(0.5, `rgba(220,224,232,${0.2 * w.fog * open})`); gr.addColorStop(1, "rgba(220,224,232,0)");
-        c.fillStyle = gr; c.fillRect(x, y - hgt / 2, 700, hgt);
-      }
-    }
+    if (w.fog > 0.02) this.drawFog(cx, cy, vw, vh, now, dn, w.fog * open);
     // lightning: the same second for everyone (world time), a bolt and a flash, thunder close behind
     if (w.storm > 0.5) {
       const sec = Math.floor((this.day + this.time) * 2400);
@@ -7116,7 +7348,7 @@ export class Game {
       loadout: this.loadoutSnap(), abil: this.abilSnap(), knowledge: this.knowSnap(), challenge: this.challengeSnap(),
       combo: this.combo && this.combo.step > 0 ? { name: COMBOS[this.combo.race].name, step: this.combo.step, next: COMBOS[this.combo.race].steps[this.combo.step] ?? "", t: this.combo.t } : null,
       combos: this.char.races.map((r) => ({ name: COMBOS[r].name, steps: [...COMBOS[r].steps], done: this.prog.abil[`combo:${r}`] ?? 0 })),
-      weather: { kind: this.weather.kind, name: WEATHER_NAME[this.weather.kind] }, season: this.realm === "living" ? SEASON_NAME[this.season()] : "",
+      weather: { kind: this.weather.kind, name: WEATHER_NAME[this.weather.kind] }, season: this.realm === "living" ? SEASON_NAME[this.season()] : "", dead: this.deadWait ? { bed: this.bedSet } : null, sleep: this.sleeping ? { awake: this.awake() } : null,
       event: (() => { const ev = this.worldEvent(); return ev ? { name: EVENT_TEXT[ev][0], text: EVENT_TEXT[ev][1] } : null; })(),
       discoveries: this.story.found.filter((q) => q.startsWith("rem:")).map((q) => this.remnantText(q)),
       sense: { on: this.senseT > 0, cd: Math.max(0, this.cds["sense"] ?? 0), cost: Math.round(15 * this.costMod()) },

@@ -377,6 +377,9 @@ describe("characters and zanpakuto", () => {
     expect(g.deadT).toBeGreaterThan(0);
     for (let i = 0; i < 80; i++) g.update(1 / 60);
     expect(g.deadT).toBe(0);
+    expect(g.snapshot().dead).not.toBeNull(); // the choice: respawn or the main menu
+    g.respawn();
+    expect(g.snapshot().dead).toBeNull();
     expect(g.p.hp).toBe(g.hpMax);
   });
 });

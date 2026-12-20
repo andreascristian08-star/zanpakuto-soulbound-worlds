@@ -102,6 +102,12 @@ export const StateSchema = z.object({
   bt: z.boolean().optional(),
   /** Host only: how many times each Corrupted Shrine has moved on. */
   sh: z.array(z.number().int().min(0).max(1_000_000)).max(64).optional(),
+  /** Host only: rooms won in each standing Corrupted Shrine. */
+  sp: z.array(z.tuple([z.string().max(32), z.array(z.number().int().min(0).max(63)).max(64)])).max(40).optional(),
+  /** Host only: crates of belongings and their seconds left. */
+  cr: z.array(z.tuple([z.string().max(32), num(0, 600)])).max(40).optional(),
+  /** Asleep on a futon. */
+  zz: z.boolean().optional(),
   /** Map cells this player explored since their last message: pairs of [column, row bitmask], for the shared map. */
   ex: z.object({ realm, c: z.array(z.number().int().min(-1e9).max(1e9)).max(400) }).optional(),
 });
@@ -142,7 +148,7 @@ export const KillSchema = z.object({
 });
 /** A guest asks the host to change the world. `rid` numbers the ask, so a repeat is answered, not done twice. */
 export const ReqSchema = z.object({
-  k: z.literal("req"), v: z.literal(PROTOCOL), from: id, rid: int.min(1), op: z.enum(["dig", "place", "open", "put", "take", "name", "summon", "wall", "unwall", "shrine"]),
+  k: z.literal("req"), v: z.literal(PROTOCOL), from: id, rid: int.min(1), op: z.enum(["dig", "place", "open", "put", "take", "name", "summon", "wall", "unwall", "shrine", "sroom", "crate"]),
   x: int.min(-2_000_000).max(2_000_000).optional(), y: int.min(0).max(100000).optional(), t: int.min(0).max(255).optional(), item: z.string().max(24).optional(), n: int.min(1).max(9999).optional(),
   key: z.string().max(32).optional(), name: z.string().max(24).optional(), boss: z.enum(BOSS_IDS).optional(), at: z.object({ x: big, y: big }).nullable().optional(),
   /** Chests: the slot the items go into or come from. */
@@ -151,6 +157,8 @@ export const ReqSchema = z.object({
   ch: int.min(0).max(127).optional(),
   /** A Corrupted Shrine cleared: which one, and which of its lives. */
   sl: int.min(0).max(63).optional(), gen: int.min(0).max(1_000_000).optional(),
+  /** A fallen player's belongings, for their crate. */
+  items: z.array(z.tuple([z.string().max(24), int.min(1).max(9999)])).max(80).optional(),
 });
 export type ReqMsg = z.infer<typeof ReqSchema>;
 const ChestBody = z.object({ name: z.string().max(24), cells: z.array(z.object({ id: z.string().max(24), n: int.min(1).max(100) }).nullable()).max(100) });

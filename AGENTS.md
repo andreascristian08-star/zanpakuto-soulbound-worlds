@@ -119,3 +119,9 @@ use the editor.
 - Every breach's layout is layoutSeed(b, prog.breaches.runs[id]): fixed until cleared. prog.breaches.inside keeps rooms/chests done when a player leaves part-way.
 - Foe strength: breachPower(b, level) (hp and damage, by stars 1 Medium / 2 Hard / 3 Nightmare), damage applied through Enemy.pw in strike().
 - Background changes between biomes cross-fade (biomeFadeStep / drawBiomeLayer); the old-land sky blend (skyWd/skyWs) eases instead of jumping.
+
+## Death, crates, futons, sealed shrines
+- Death: after the animation `fallen()` (breach: exitBreach(false, true)), `dropBelongings()` (everything but Game.bound items) into a DEATH_CRATE chest via makeCrate (host; guests ask with req op "crate"), then `deadWait` until the UI calls respawn(). Crates last CRATE_LIFE seconds (host `crates`, broadcast as `cr`).
+- Futons: BED + FUTON_R (two blocks). Right click → useFuton: spawn point; at night sleep. The night passes when this player and every remote (`zz`) sleep; only the host moves the clock.
+- Breaches are sealed until the heart falls (or the player dies). Shrine rooms won are world state `shrineProg` (req op "sroom", host state `sp`); noteShrineRoom applies another player's win inside the same shrine.
+- Fog: drawFog (cached soft noise textures per light level, three parallax layers anchored to the ground).

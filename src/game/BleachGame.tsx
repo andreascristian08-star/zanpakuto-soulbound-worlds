@@ -674,6 +674,10 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
                   {ABILITY_KEYS.flatMap((a) => (a.id === "q" || a.id === "f" || a.id === "form" || a.id === "dodge" ? [] : [{ ...a, id: a.id }])).map((a) => <li key={a.id} className={snap.unlocked.includes(a.id) ? "" : "text-white/35"}>{snap.unlocked.includes(a.id) ? "◆" : "◇"} [{a.key}] {a.label}</li>)}
                 </ul>
               </section>
+              <button type="button" onClick={() => { if (g.dropHand()) refresh(); }} disabled={!snap.hand} data-testid="drop-zone"
+                className={`rounded-lg border-2 border-dashed px-3 py-2 text-sm transition-colors ${snap.hand ? "border-[#ff7a8a]/70 bg-[#ff7a8a]/10 text-white hover:bg-[#ff7a8a]/25" : "border-white/15 text-white/35"}`}>
+                {snap.hand ? `Drop ${snap.hand.n > 1 ? `${snap.hand.n} × ` : ""}${snap.hand.id === "sword" ? blade : slotName(snap.hand.id)} on the ground` : "Pick up a stack, then click here to drop it on the ground"}
+              </button>
               <HandStack hand={snap.hand} color={swordCol} />
             </div>
           )}
@@ -720,6 +724,23 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
             </div>
           )}
           {mapOpen && g && <WorldMap game={g} onClose={() => setMapOpen(false)} />}
+          {g && snap.sleep && (
+            <div className={`pointer-events-none absolute left-1/2 top-24 -translate-x-1/2 px-4 py-2 text-center text-sm ${GLASS}`} data-testid="sleep-note">
+              {snap.sleep.awake > 0 ? `Asleep · waiting for ${snap.sleep.awake} more ${snap.sleep.awake === 1 ? "player" : "players"} to sleep` : "Asleep · the night passes..."} <span className="text-white/50">(move to get up)</span>
+            </div>
+          )}
+          {g && snap.dead && (
+            <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-[2px]" role="dialog" aria-label="You fell" data-testid="death-screen">
+              <div className={`w-[26rem] max-w-[calc(100vw-2rem)] p-6 text-center ${GLASS}`}>
+                <h2 className="font-display text-4xl text-[#ff5468]">You fell</h2>
+                <p className="mt-2 text-sm text-white/75">Your belongings lie in a crate where you fell. It lasts one minute, then everything in it is lost. Your own weapon stays with you.</p>
+                <div className="mt-5 flex flex-col gap-2">
+                  <button type="button" autoFocus onClick={() => { g.respawn(); refresh(); }} className={BTN} data-testid="respawn">Respawn {snap.dead.bed ? "at your futon" : "where you first woke"}</button>
+                  <button type="button" onClick={() => void quit()} className={BTN} data-testid="to-menu">{mpPlan ? "Save & leave to the main menu" : "Leave to the main menu"}</button>
+                </div>
+              </div>
+            </div>
+          )}
           {g && snap.breach && (
             <div className="absolute left-3 top-24 w-72 rounded-lg border border-white/15 bg-[#06080c]/75 p-2 text-sm backdrop-blur-sm" data-testid="breach-panel">
               <div className="text-xs uppercase tracking-[0.2em] text-[#9fe8ff]">Spiritual Breach</div>
