@@ -14,7 +14,7 @@ import { ABIL_NAME, ABIL_PERKS, ABIL_XP, COMBOS, DEFAULT_SLOTS, MASTERED, MAX_LO
 import { CHAL_NAME, CHAL_DESC, CHALLENGES, TRAILS, chalAtk, chalHp, chalRewards, chalTitles, difficulty, has as chalHas, REMATCH, maskOf, modsOf, type ChalId } from "./challenges";
 import { COLLECTIONS, INSCRIPTION_CAT } from "./knowledge";
 import { BLOCK, BLOCKS, BLOCK_COLOR, BLOCK_DESC, BLOCK_ITEM_KEYS, BLOCK_NAME, DECO, TURFS, WATER, WINDOW, STREETLAMP, REMNANT, MOSS_GRASS as MOSS_GRASS_T, BAMBOO as BAMBOO_T, ASPHALT as ASPHALT_T, PAVING as PAVING_T, blockPixels, turfPixels, type Grid } from "./blocks";
-import { BREACH, INSCRIPTIONS, MODS, ROOM_NAME, breachesIn, chestLoot, layoutBreach, type Breach, type BreachInfo, type ModId, type Room } from "./dungeons";
+import { BREACH, DOOR_H, DOOR_W, INSCRIPTIONS, MODS, ROOM_NAME, breachesIn, chestLoot, layoutBreach, type Breach, type BreachInfo, type ModId, type Room } from "./dungeons";
 import { newProg, progFrom, type Prog } from "./progress";
 import { HAZARD_NAME, STEP, TRIALS, hashOf, linesFor, personaOf, spiritLook, spiritTitle, themeFor, voiceOf, type Moment, type Theme, type TrialDef } from "./trials";
 import { MASK_PANELS, art, drawSheet, maskPanel, preloadSheets, sheetFrame, sheetScale, type SheetName } from "./sheets";
@@ -30,6 +30,19 @@ import { BOSSES, BOSS_ORDER, KEY_BOSSES, NPCS, REALMS, REALM_ORDER, TABLETS, bos
   type BossDef, type BossId, type Cond, type NpcDef, type Realm, type SiteKind, type StoryState } from "./story";
 
 export const TS = 16;
+/** Seconds of breath in one bubble (six bubbles, nine with a Tide Charm). */
+export const BREATH_PER_BUBBLE = 1.5;
+/** What a sunken chest holds: pearls always, and more of the sea's rarer finds than a chest on land. */
+export function seaLoot(r: () => number): [Item, number][] {
+  const out: [Item, number][] = [["pearl", 1 + Math.floor(r() * 3)], ["shard", 4 + Math.floor(r() * 6)]];
+  if (r() < 0.6) out.push(["ironbar", 2 + Math.floor(r() * 3)]);
+  if (r() < 0.5) out.push(["crystal", 2 + Math.floor(r() * 4)]);
+  if (r() < 0.4) out.push(["coral", 2 + Math.floor(r() * 3)]);
+  if (r() < 0.25) out.push(["core", 1]);
+  if (r() < 0.2) out.push(["breachshard", 2 + Math.floor(r() * 3)]);
+  if (r() < 0.12) out.push(["tide_charm", 1]);
+  return out;
+}
 export const WW = 900;
 export const WH = 260;
 /** The world map's cells: MAP_CW × MAP_CH tiles; a whole column of cells fits in one 32-bit mask. */
@@ -146,7 +159,7 @@ export const ITEMS = ["dirt", "stone", "wood", "planks", "torch", "shrine", "sha
   "frag_menos", "frag_kyoru", "frag_fischer", "frag_living4", "gkey", "altar",
   "chest2", "chest3", "chest4", "chest5", "essence", "ginto",
   "pine_wood", "birch_wood", "dark_wood", "ancient_wood", "dead_wood", "sakura_wood", "pine_planks", "birch_planks", "dark_planks", "ancient_planks", "sakura_planks", "ancientbow", "hammer",
-  "breachshard", "ember", "inscription", ...BLOCK_ITEM_KEYS] as const;
+  "breachshard", "ember", "inscription", ...BLOCK_ITEM_KEYS, "boat", "pearl", "tide_charm"] as const;
 export type Item = (typeof ITEMS)[number];
 export const ITEM_NAME: Record<Item, string> = {
   dirt: "Dirt", stone: "Stone", wood: "Oak Wood", planks: "Planks", torch: "Torch", shrine: "Zanpakuto Shrine",
@@ -171,6 +184,7 @@ export const ITEM_NAME: Record<Item, string> = {
   pine_wood: "Pine Wood", birch_wood: "Birch Wood", dark_wood: "Dark Wood", ancient_wood: "Ancient Wood", dead_wood: "Dead Wood", sakura_wood: "Sakura Wood",
   pine_planks: "Pine Planks", birch_planks: "Birch Planks", dark_planks: "Dark Planks", ancient_planks: "Ancient Planks", sakura_planks: "Sakura Planks", ancientbow: "Ancient Bow", hammer: "Builder's Hammer",
   breachshard: "Breach Shard", ember: "Mastery Ember", inscription: "Ancient Inscription", ...BLOCK_NAME,
+  boat: "Wooden Boat", pearl: "Pearl", tide_charm: "Tide Charm",
 };
 export const ITEM_COLOR: Record<Item, string> = {
   dirt: "#6b4428", stone: "#6c6f78", wood: "#5a3a22", planks: "#a8743f", torch: "#ffb02b", shrine: "#c8102e",
@@ -195,6 +209,7 @@ export const ITEM_COLOR: Record<Item, string> = {
   pine_wood: "#4a3222", birch_wood: "#dfe3ea", dark_wood: "#3a2a42", ancient_wood: "#5a4030", dead_wood: "#6e4a32", sakura_wood: "#d98aa8",
   pine_planks: "#c08a52", birch_planks: "#e0c896", dark_planks: "#4a3448", ancient_planks: "#7f6248", sakura_planks: "#d98aa8", ancientbow: "#7f6248", hammer: "#b9c0cc",
   breachshard: "#6ae0c8", ember: "#ff9a3a", inscription: "#d9cfb0", ...BLOCK_COLOR,
+  boat: "#a8743f", pearl: "#f4f0ff", tide_charm: "#5fd4ff",
 };
 export interface Tool { kind: ToolKind; power: number; tier: number; all?: boolean }
 /** Tools dig their own kind of block `power` times faster than the starting Soul Pick, and other blocks at half speed. */
@@ -297,6 +312,9 @@ export const ITEM_DESC: Record<Slot, string> = {
   ember: "Use it to feed your mastery: your movement and the ability you use most grow at once.",
   inscription: "A rubbing of words cut into a breach's wall. Use it to read what it remembers.",
   ...BLOCK_DESC,
+  boat: "Hold it and click at the water's edge to launch it and sail. A and D to row, jump to step out. You come ashore by yourself at land.",
+  pearl: "Pried from an oyster or found in a sunken chest. A rare treasure of the sea.",
+  tide_charm: "Carry it to hold your breath longer: three more bubbles under water.",
   hammer: "Builds behind the world. Put a block in its slot (in your inventory) to place it as a background wall; with the slot empty it knocks out walls you placed. Natural cave walls do not move.",
 };
 export interface SaveData {
@@ -318,6 +336,8 @@ export interface SaveData {
   explored?: Partial<Record<Realm, number[]>>;
   /** The chunks made the old way, by realm: [west, east] chunk index. Chunks past them get the new biomes. */
   biomeFront?: Partial<Record<Realm, [number, number]>>;
+  /** Chunks inside this range were explored before the deep sea: their coast keeps its old, shallow water. */
+  seaFront?: [number, number];
   /** The block held in this player's Builder's Hammer slot. */
   hammer?: [Slot, number] | null;
   /** The character's progress in mastery, trials, loadouts, knowledge and challenges (progress.ts). */
@@ -569,6 +589,8 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "fangblade", cat: "weapons", name: "Arrancar Fang", desc: "Upgrade of the dagger, forged from Kyoru's Fang", cost: { dagger: 1, fang: 1, crystal: 10 }, station: "shrine", item: { item: "fangblade", n: 1 } },
     { id: "ironsword", cat: "weapons", name: "Iron Katana", desc: "A plain, honest sword", cost: { ironbar: 5, wood: 2 }, station: "bench", item: { item: "ironsword", n: 1 } },
     { id: "reishiblade", cat: "weapons", name: "Reishi Blade", desc: "Upgrade of the katana: hits slow the target", cost: { ironsword: 1, shard: 20, crystal: 4 }, station: "shrine", item: { item: "reishiblade", n: 1 } },
+    { id: "boat", cat: "tools", name: "Wooden Boat", desc: "Launch it at the water's edge and sail the sea", cost: { planks: 20, wood: 4 }, station: "bench", item: { item: "boat", n: 1 } },
+    { id: "tide_charm", cat: "gear", name: "Tide Charm", desc: "Carried: three more breath bubbles under water", cost: { pearl: 4, crystal: 2 }, station: "shrine", item: { item: "tide_charm", n: 1 } },
     { id: "shortbow", cat: "weapons", name: "Short Bow", desc: "Right click to aim, left click to shoot. Uses arrows", cost: { wood: 6, planks: 2 }, station: "bench", item: { item: "shortbow", n: 1 } },
     { id: "longbow", cat: "weapons", name: "Long Bow", desc: "Upgrade of the short bow", cost: { shortbow: 1, ironbar: 3, wood: 6 }, station: "bench", item: { item: "longbow", n: 1 } },
     { id: "arrow", cat: "weapons", name: "Arrows ×10", desc: "For wooden bows", cost: { wood: 1, stone: 1 }, item: { item: "arrow", n: 10 } },
@@ -672,6 +694,7 @@ export interface Remote { id: string; name: string; realm: Realm; x: number; y: 
   bc?: number; aa?: number;
   /** Away in their own Inner World. */
   tr?: boolean;
+  /** Sailing a boat. */ bt?: boolean;
   /** An action they started (attack, cast, dash, hurt, block), played here for `dur` seconds from `at` (ms). */
   act?: { mode: Pose["mode"]; at: number; dur: number };
   /** When their life reached 0 (ms), for the falling-down animation. */
@@ -977,7 +1000,7 @@ export class Game {
     this.seed = seed;
     this.generate();
     this.gen = save ? save.gen ?? 1 : GEN;
-    if (!save) this.biomeFront = { living: [0, 0] }; // a new world: all the land past the map has the new biomes
+    if (!save) { this.biomeFront = { living: [0, 0] }; this.seaFront = [0, 0]; } // a new world: all the land past the map has the new biomes and the deep sea
     this.reshape("living");
     this.legacy = !!save && save.v === 1;
     this.sites.living = this.plan("living");
@@ -1004,6 +1027,9 @@ export class Game {
   // ---------- the Living World's biomes (biomes.ts, livingchunk.ts) ----------
   /** Chunks of each realm made the old way ([west, east]); past them the land has the new biomes. New worlds: none. */
   biomeFront: Partial<Record<Realm, [number, number]>> = {};
+  seaFront: [number, number] = [0, 0];
+  /** The deep sea and its wrecks, in chunks no one had seen before it came. */
+  deepSea(ci: number) { const f = this.seaFront; return ci < f[0] || ci > f[1]; }
   newBiomes(realm: Realm, ci: number) { const f = this.biomeFront[realm]; return realm === "living" && !!f && (ci < f[0] || ci > f[1]); }
   /** How fully the new land applies at x: it eases in over 48 blocks from land made the old way, so there is no cliff. */
   biomeFade(x: number) {
@@ -1063,7 +1089,7 @@ export class Game {
     let c = this.chunks.get(key);
     if (!c) {
       const edge = (side: -1 | 1) => { const m = realm === this.realm ? this.top : this.maps[realm]?.top; return (m?.[side < 0 ? 0 : WW - 1] ?? 66); };
-      c = this.newBiomes(realm, ci) ? makeLivingChunk(this.seed, ci, WW, WH, edge, { fade: (x) => this.biomeFade(x) }) : makeChunk(this.seed, realm, ci, WW, WH, edge);
+      c = this.newBiomes(realm, ci) ? makeLivingChunk(this.seed, ci, WW, WH, edge, { fade: (x) => this.biomeFade(x), deep: this.deepSea(ci) }) : makeChunk(this.seed, realm, ci, WW, WH, edge);
       const d = this.chunkDiffs[realm]?.[ci];
       if (d) { for (let i = 0; i + 1 < d.length; i += 2) c.tiles[d[i] ?? 0] = d[i + 1] ?? 0; for (let lx = 0; lx < CW; lx++) this.chunkTop(c, lx); }
       for (const [k, w] of Object.entries(this.pwalls[realm] ?? {})) { const [wx = 0, wy = 0] = k.split(",").map(Number); if (wx >= c.x0 && wx < c.x0 + CW && wy >= 0 && wy < WH) c.walls[wy * CW + (wx - c.x0)] = w; } // walls players built here
@@ -1838,7 +1864,7 @@ export class Game {
   }
   /** Things worth keeping at hand go to an empty hotbar cell first; materials go to the pack. */
   private handy(item: Item) {
-    return PLACE[item] !== undefined || !!TOOLS[item] || !!WEAPONS[item] || ["beacon", "respec", "bait", "horn", "elixir", "candy", "bomb", "gkey", "butterfly", "ginto", "ember", "inscription", "mushroom"].includes(item);
+    return PLACE[item] !== undefined || !!TOOLS[item] || !!WEAPONS[item] || ["beacon", "respec", "bait", "horn", "elixir", "candy", "bomb", "gkey", "butterfly", "ginto", "ember", "inscription", "mushroom", "boat"].includes(item);
   }
   /** Put items in the pack (an empty cell from `at` first, if given). What does not fit falls at the player's feet. */
   private store(item: Item, n: number, at?: number) {
@@ -2002,6 +2028,7 @@ export class Game {
         p.vy = Math.min(p.vy + 420 * dt, 130); if (jump) p.vy = Math.max(-230, p.vy - 1100 * dt); p.vx *= 1 - Math.min(1, dt * 3); p.jumps = Math.max(p.jumps, 1);
       } else p.vy = Math.min(p.vy + 1500 * dt, 900);
       this.inWater = wet;
+      if (this.boat) this.sail(dt, dir, jump);
     } else {
       this.ghosts.push({ x: p.x, y: p.y, face: p.face, life: 0.3, ...(this.dashColor ? { color: this.dashColor } : {}) });
     }
@@ -2089,6 +2116,8 @@ export class Game {
           this.inv.bomb--; this.cds["bomb"] = 0.6; this.sfx.play("swing");
           this.shoot({ x: p.x + 6, y: p.y + 8, vx: a.dx * 380, vy: a.dy * 380 - 80, life: 1.6, dmg: 40, color: "#ffb02b", r: 5, pierce: false, explode: 56, bomb: true });
         }
+      } else if (slot === "boat") {
+        if (click && (this.cds["boat"] ?? 0) <= 0) { this.cds["boat"] = 0.5; if (this.boat) this.leaveBoat(); else this.boardBoat(); }
       } else if (slot === "respec") {
         if (click && this.inv.respec > 0) this.useRespec();
       } else if (slot === "mushroom" && click && this.inv.mushroom > 0 && (this.cds["eat"] ?? 0) <= 0 && p.hp < this.hpMax) {
@@ -2244,6 +2273,7 @@ export class Game {
     if (this.senseT > 0) this.senseT = Math.max(0, this.senseT - dt);
     this.updateWeather();
     this.updateEvents(dt);
+    this.updateBreath(dt);
     if (!this.guest || this.pocket) this.updateEnemies(dt); else this.guestEnemies(dt); // a trial's foes are this player's alone
     this.updateHazards(dt);
 
@@ -2321,6 +2351,12 @@ export class Game {
     else if (snd === "wood") this.burst(px, py, 7, TILE_COLOR[t] ?? "#ccc", 120, 0.45, 2, 500);
     else this.burst(px, py, 6, TILE_COLOR[t] ?? "#ccc", 110, 0.4, 2, 400);
     if (t === HEART) { this.gainHeart(px, py); return; }
+    if (t === CHEST && this.wetNear(tx, ty)) { // a chest from a wreck on the sea floor: the sea's own treasure
+      const loot = seaLoot(this.r);
+      loot.forEach(([item, n], i) => this.drops.push({ x: px + (i - 1) * 6, y: py, vy: -120, item, n }));
+      this.say(`A sunken chest: ${loot.map(([it, n]) => `${n} ${ITEM_NAME[it]}`).join(", ")}.`); this.sfx.play("heal"); this.burst(px, py, 18, "#cff4ff", 120, 0.8, 2, -60);
+      return;
+    }
     if (t === CHEST) {
       const loot: [Item, number][] = [["shard", 4 + Math.floor(this.r() * 6)], ["torch", 5]];
       if (this.r() < 0.5) loot.push(["crystal", 2 + Math.floor(this.r() * 4)]);
@@ -2945,6 +2981,7 @@ export class Game {
         ty = Math.floor(p.y / TS) + Math.floor((this.r() - 0.5) * 20);
         if (this.solid(tx, ty) || this.solid(tx, ty - 1)) continue;
       } else ty = (this.topAt(tx) ?? 60) - 1;
+      if (this.wetNear(tx, ty)) continue; // nothing comes out of the sea, or spawns under water
       const hp = Math.round(s.hp * (1 + Math.min(8, this.day - 1) * 0.12) * (kind === "adjuchas" || kind === "brute" ? 1 : this.realm === "hueco" ? 1.5 : this.realm === "soul" ? 1.8 : 1));
       const e: Enemy = { id: ++this.eid, x: tx * TS, y: ty * TS - s.h + TS, vx: 0, vy: 0, w: s.w, h: s.h, ground: false, kind, hp, max: hp, cd: 2, hurt: 0, dot: 0, slow: 0, bind: 0, t: this.r() * 10, state: 0, st: 0, face: 1, aggro: false, lost: 0, look: 0, wdir: 1, wt: 0 };
       if (big) { if (under) continue; e.y = (this.topAt(tx) ?? 60) * TS - s.h - 1; }
@@ -3376,6 +3413,102 @@ export class Game {
   /** Where tonight's figure stands among the graves (near the player, between the stones). */
   apparitionPos() { const x = (Math.floor((this.p.x + 6) / TS / 24) * 24 + 12) * TS + 8, tx = Math.floor(x / TS); return { x, y: ((this.topAt(tx) ?? 60) - 1) * TS }; }
   /** Make another realm the live map, building it on the first visit. The caller places the player. */
+  // ---------- the sea: boats and breath ----------
+  /** Sailing a boat (the player sits in it on the water). */
+  boat = false;
+  /** Seconds of breath left (BREATH_PER_BUBBLE each bubble); bubbles that just burst, for their animation. */
+  breath = 6 * BREATH_PER_BUBBLE; breathPops: { i: number; t: number }[] = []; headWet = false; private drownT = 1;
+  /** Bubbles of breath: six, three more with a Tide Charm in the pack. */
+  breathBubbles() { return 6 + (this.inv.tide_charm > 0 ? 3 : 0); }
+  /** The top row of water in column x near row y (the first water block with no water above it), or null. */
+  waterSurface(x: number, y: number, up = 10, down = 6): number | null {
+    for (let yy = y - up; yy <= y + down; yy++) if (this.get(x, yy) === WATER && this.get(x, yy - 1) !== WATER && !this.solid(x, yy - 1)) return yy;
+    return null;
+  }
+  boardBoat(): boolean {
+    const p = this.p;
+    if (this.pocket || this.inv.boat <= 0 || this.deadT > 0) return false;
+    const tx = Math.floor((p.x + 6) / TS), ty = Math.floor((p.y + 28) / TS);
+    let best: { x: number; y: number } | null = null;
+    for (const dx of [0, 1, -1, 2, -2, 3, -3]) { const y = this.waterSurface(tx + dx, ty); if (y !== null) { best = { x: tx + dx, y }; break; } }
+    if (!best) { this.say("Stand at the water's edge to launch the boat."); return false; }
+    const ny = best.y * TS + 6 - 28;
+    if (this.hits({ ...p, x: best.x * TS + 2, y: ny })) { this.say("No room to launch the boat here."); return false; }
+    this.boat = true; p.x = best.x * TS + 2; p.y = ny; p.vx = 0; p.vy = 0; this.breath = this.breathBubbles() * BREATH_PER_BUBBLE;
+    this.burst(p.x + 6, p.y + 28, 16, "#bfe6ff", 140, 0.5, 2, 400); this.sfx.play("dig_soft"); this.say("You push the boat out. [A]/[D] to row, jump to step out.");
+    return true;
+  }
+  leaveBoat(why?: string) { if (!this.boat) return; this.boat = false; if (why) this.say(why); this.sfx.play("dig_wood"); }
+  private sail(dt: number, dir: number, jump: boolean) {
+    const p = this.p, tx = Math.floor((p.x + 6) / TS), surf = this.waterSurface(tx, Math.floor((p.y + 28) / TS), 2, 3);
+    if (surf === null) { this.leaveBoat("The boat runs ashore; you step out."); return; }
+    p.vy = (surf * TS + 6 - 28 - p.y) * 10 + Math.sin(this.clock * 2.4) * 6; // riding the swell
+    p.vx += (dir * 300 - p.vx) * Math.min(1, dt * 2.2); // a boat takes a moment to speed up and to stop
+    if (dir) p.face = dir;
+    p.jumps = 0;
+    const ahead = tx + (Math.sign(p.vx) || p.face);
+    if (dir && this.solid(ahead, surf - 1) && Math.abs(p.x + 6 - (ahead * TS + 8)) < 16) { this.leaveBoat("You reach the shore and step out."); p.vy = -380; return; } // landfall
+    if (jump && !this.jumpHeld) { this.leaveBoat(); p.vy = -430; this.sfx.play("jump"); return; }
+    if (Math.abs(p.vx) > 80 && Math.random() < dt * 14) this.parts.push({ x: p.x + 6 - Math.sign(p.vx) * 14, y: surf * TS + 1, vx: -Math.sign(p.vx) * 30, vy: -20, life: 0.5, color: "#dff4ff", s: 2, g: 60 }); // the wake
+  }
+  /** Breath under water: a bubble every 1.5 seconds; when they are gone, the sea hurts every second. Back in the air,
+   *  breath comes back quickly. Only this player's own state: drawn by drawBreath. */
+  updateBreath(dt: number) {
+    const p = this.p, max = this.breathBubbles() * BREATH_PER_BUBBLE;
+    if (this.pocket || this.deadT > 0 || this.boat && this.realm !== "living") this.boat = false;
+    this.headWet = !this.boat && !this.pocket && this.deadT <= 0 && this.get(Math.floor((p.x + 6) / TS), Math.floor((p.y + 3) / TS)) === WATER;
+    this.breathPops = this.breathPops.filter((q) => (q.t += dt) < 0.4);
+    if (this.headWet) {
+      const before = Math.ceil(this.breath / BREATH_PER_BUBBLE - 1e-6);
+      this.breath = Math.max(0, this.breath - dt);
+      const after = Math.ceil(this.breath / BREATH_PER_BUBBLE - 1e-6);
+      if (after < before) { this.breathPops.push({ i: after, t: 0 }); this.sfx.play("dig_glass"); }
+      if (this.breath <= 0 && (this.drownT -= dt) <= 0) { this.drownT = 1; this.text(p.x + 6, p.y - 16, "Drowning!", "#9fe8ff"); this.hurtPlayer(Math.max(8, Math.round(this.hpMax * 0.08)), p.x + 6, true); }
+    } else { this.breath = Math.min(max, this.breath + dt * 4); this.drownT = 1; }
+    if (this.breath > max) this.breath = max;
+  }
+  /** A small pixel boat under someone's feet (x the middle, y the feet), rocking on the water. */
+  drawBoat(x: number, y: number, face: number, now: number, speed = 0) {
+    const c = this.ctx, rock = Math.sin(now * 2.4 + x * 0.01) * 0.05 + Math.min(0.06, speed / 4000) * -face;
+    c.save(); c.translate(x, y + 2); c.rotate(rock); c.scale(face < 0 ? -1 : 1, 1);
+    const R = (ax: number, ay: number, w: number, h: number, col: string) => { c.fillStyle = col; c.fillRect(ax, ay, w, h); };
+    R(-17, -6, 34, 2, "#3a2414"); // gunwale
+    R(-16, -4, 32, 4, "#a8743f"); R(-14, 0, 28, 3, "#8a5a2f"); R(-11, 3, 22, 2, "#6a4426"); // hull, narrowing to the keel
+    R(-19, -8, 3, 4, "#a8743f"); R(16, -8, 3, 4, "#a8743f"); R(-20, -9, 2, 2, "#c99a63"); R(18, -9, 2, 2, "#c99a63"); // bow and stern
+    for (let k = -12; k <= 12; k += 6) R(k, -4, 1, 6, "#7d5129"); // boards
+    R(-15, -4, 30, 1, "#c99a63"); // a light catching the rail
+    R(-6, -12, 2, 8, "#5a3a20"); R(-10, -13, 10, 2, "#c99a63"); // the oar
+    c.restore();
+  }
+  /** The breath bubbles over the player's head, while under water or until breath is back: pixel bubbles, the one
+   *  being used shrinking and wobbling, each popping into droplets as it runs out. */
+  drawBreath(now: number) {
+    const max = this.breathBubbles(), full = this.breath >= max * BREATH_PER_BUBBLE - 0.01;
+    if ((full && !this.headWet && !this.breathPops.length) || this.pocket) return;
+    const c = this.ctx, p = this.p, n = max, gap = 9, x0 = Math.round(p.x + 6 - ((n - 1) * gap) / 2), y0 = Math.round(p.y) - 14;
+    const bubble = (cx: number, cy: number, r: 0 | 1 | 2) => { // three pixel sizes: full, smaller, nearly gone
+      const P = (dx: number, dy: number, col: string) => { c.fillStyle = col; c.fillRect(cx + dx, cy + dy, 1, 1); };
+      const ring = r === 0 ? [[-2, -3], [-1, -3], [0, -3], [1, -3], [-3, -2], [2, -2], [-3, -1], [2, -1], [-3, 0], [2, 0], [-3, 1], [2, 1], [-2, 2], [-1, 2], [0, 2], [1, 2]]
+        : r === 1 ? [[-1, -2], [0, -2], [-2, -1], [1, -1], [-2, 0], [1, 0], [-1, 1], [0, 1]] : [[-1, -1], [0, -1], [-1, 0], [0, 0]];
+      if (r < 2) { c.fillStyle = "rgba(120,200,255,0.35)"; c.fillRect(cx - (r === 0 ? 2 : 1), cy - (r === 0 ? 2 : 1), r === 0 ? 4 : 2, r === 0 ? 4 : 2); }
+      for (const [dx, dy] of ring) P(dx!, dy!, "#bfe6ff");
+      P(r === 0 ? -2 : -1, r === 0 ? -2 : -1, "#ffffff"); if (r === 0) P(-1, -2, "#ffffff");
+      if (r === 0) P(1, 1, "#5fa8e0");
+    };
+    for (let i = 0; i < n; i++) {
+      const left = this.breath / BREATH_PER_BUBBLE - i; // 1 or more: full; 0..1: being used; 0 or less: gone
+      const cx = x0 + i * gap;
+      if (left >= 1) bubble(cx, y0, 0);
+      else if (left > 0) { const wob = Math.round(Math.sin(now * 18 + i) * (left < 0.35 ? 1 : 0)); bubble(cx + wob, y0, left > 0.6 ? 0 : left > 0.3 ? 1 : 2); }
+    }
+    for (const q of this.breathPops) { // the burst: four droplets flying apart and fading, and a ring for a moment
+      const cx = x0 + q.i * gap, k = q.t / 0.4, d = 2 + k * 6;
+      c.globalAlpha = 1 - k; c.fillStyle = "#dff4ff";
+      if (k < 0.3) { c.fillRect(cx - 3, y0 - 3, 1, 1); c.fillRect(cx + 2, y0 - 3, 1, 1); c.fillRect(cx - 3, y0 + 2, 1, 1); c.fillRect(cx + 2, y0 + 2, 1, 1); }
+      for (const [ax, ay] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) c.fillRect(Math.round(cx + ax * d), Math.round(y0 + ay * d - k * 3), 2, 2);
+      c.globalAlpha = 1;
+    }
+  }
   swap(to: Realm) {
     this.maps[this.realm] = { tiles: this.tiles, walls: this.walls, seen: this.seen, orig: this.orig, top: this.top, skyFloor: this.skyFloor, spawn: this.spawn, bedSet: this.bedSet };
     this.at[this.realm] = [this.p.x, this.p.y];
@@ -4161,6 +4294,15 @@ export class Game {
   dungeon: Dungeon | null = null;
   private breachCache = new Map<string, Breach[]>();
   /** Whether a block was solid as the realm was generated (digging and building never move a breach). */
+  /** The block as the realm was generated. */
+  private origTile(x: number, y: number) {
+    if (y < 0 || y >= WH) return AIR;
+    if (x >= 0 && x < WW) return this.orig[y * WW + x] ?? AIR;
+    if (!this.endless) return AIR;
+    const c = this.chunkAt(x); return c.orig[y * CW + (x - c.x0)] ?? AIR;
+  }
+  /** Water in or just around this block (three columns, the block and two above). */
+  wetNear(x: number, y: number) { for (let dx = -1; dx <= 1; dx++) for (let dy = -2; dy <= 0; dy++) if (this.get(x + dx, y + dy) === WATER) return true; return false; }
   private origSolid(x: number, y: number) {
     if (y < 0 || y >= WH) return true;
     if (x >= 0 && x < WW) return SOLID.has(this.orig[y * WW + x] ?? AIR);
@@ -4178,13 +4320,15 @@ export class Game {
       let list = this.breachCache.get(key);
       if (!list) {
         list = breachesIn(this.seed, this.realm, cell * step, cell * step + step, (cx) => this.origTop(cx), (cx, cy) => !this.origSolid(cx, cy))
-          .filter((b) => b.y > 4 && b.y < WH - 4 && !(this.safe && b.x > this.safe[0] - 6 && b.x < this.safe[1] + 6));
+          .filter((b) => b.y > 4 && b.y < WH - 4 && !(this.safe && b.x > this.safe[0] - 6 && b.x < this.safe[1] + 6) && !this.origWet(b.x, b.y));
         this.breachCache.set(key, list);
       }
       out.push(...list);
     }
     return out;
   }
+  /** A breach mouth never opens in the sea, a lake or a river: water within a few blocks of it, or above it. */
+  private origWet(x: number, y: number) { for (let dx = -3; dx <= 3; dx++) for (let dy = -14; dy <= 1; dy++) if (this.origTile(x + dx, y + dy) === WATER) return true; return false; }
   breachShown(b: Breach) { return !b.hidden || this.prog.breaches.found.includes(b.id); }
   /** The breach mouth the player stands at, if one is in sight. */
   breachNear(): Breach | undefined {
@@ -4265,7 +4409,7 @@ export class Game {
     const d = this.dungeon!, rm = d.rooms[i]!;
     rm.done = true;
     if (rm.gate) {
-      for (let x = rm.gate.x; x < rm.gate.x + 2; x++) { for (let y = rm.gate.y0; y < rm.gate.y1; y++) d.tiles[y * d.w + x] = AIR; this.pocketTop(x); }
+      for (let x = rm.gate.x; x < rm.gate.x + DOOR_W; x++) { for (let y = rm.gate.y0; y < rm.gate.y1; y++) if (d.tiles[y * d.w + x] === d.info.gate) d.tiles[y * d.w + x] = AIR; this.pocketTop(x); }
       this.burst(rm.gate.x * TS + 16, (rm.gate.y0 + 2) * TS, 26, d.info.mote, 200, 0.7, 3, 0); this.sfx.play("portal"); this.text(rm.gate.x * TS + 16, rm.gate.y0 * TS - 6, "The way opens", d.info.mote);
     }
     if (rm.kind === "heart" && !d.done) {
@@ -5117,7 +5261,7 @@ export class Game {
       realm: this.realm, realms, beds, at: { ...this.at, [this.realm]: [Math.round(this.p.x), Math.round(this.p.y)] },
       story: JSON.parse(JSON.stringify(this.story)) as StoryState,
       tablets: this.tablets, chests: JSON.parse(JSON.stringify(this.chests)) as Record<string, Chest>, rpg: JSON.parse(JSON.stringify(this.rpg)) as Rpg, char: this.char,
-      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(), biomeFront: JSON.parse(JSON.stringify(this.biomeFront)) as typeof this.biomeFront, pwalls: JSON.parse(JSON.stringify(this.pwalls)) as typeof this.pwalls, explored: this.exploredSave(),
+      stam: Math.round(this.p.stam), arrow: this.arrow, known: this.revealed(), chunks: this.chunkSave(), biomeFront: JSON.parse(JSON.stringify(this.biomeFront)) as typeof this.biomeFront, seaFront: [this.seaFront[0], this.seaFront[1]], pwalls: JSON.parse(JSON.stringify(this.pwalls)) as typeof this.pwalls, explored: this.exploredSave(),
       hammer: this.hammerCell ? [this.hammerCell.id, this.hammerCell.n] : null,
       prog: JSON.parse(JSON.stringify(this.prog)) as unknown,
     };
@@ -5130,6 +5274,7 @@ export class Game {
     applyDiff(this.tiles, s.diff);
     if (this.legacy && !s.deco) { this.endless = false; this.stamp("living", true, true); this.endless = true; } // an older world: add the new buildings around what the player built
     this.biomeFront = s.biomeFront ? JSON.parse(JSON.stringify(s.biomeFront)) as typeof this.biomeFront : { living: this.frontOf(s) }; // decided once, then saved: explored land never changes
+    this.seaFront = s.seaFront ? [s.seaFront[0], s.seaFront[1]] : this.frontOf(s); // the same for the deep sea
     this.chunks.clear(); this.hot = [null, null]; this.chunkDiffs = JSON.parse(JSON.stringify(s.chunks ?? {})) as typeof this.chunkDiffs; // the land past the edges, as the player left it
     this.pwalls = JSON.parse(JSON.stringify(s.pwalls ?? {})) as typeof this.pwalls; this.placeWalls("living");
     this.explored = {}; for (const [realm, a] of Object.entries(s.explored ?? {}) as [Realm, number[]][]) if (Array.isArray(a) && (realm === "living" || realm === "hueco" || realm === "soul")) this.addExplored(realm, a.slice(0, 200000));
@@ -5170,7 +5315,7 @@ export class Game {
     const inn = this.pocket;
     return {
       realm: this.realm, x: inn ? inn.stash.x : p.x, y: inn ? inn.stash.y : p.y, vx: inn ? 0 : p.vx, vy: inn ? 0 : p.vy, face: (p.face < 0 ? -1 : 1) as 1 | -1, ground: p.ground,
-      ...(inn ? { tr: true } : {}),
+      ...(inn ? { tr: true } : {}), ...(this.boat && !inn ? { bt: true } : {}),
       moving: Math.abs(p.vx) > 25 || Math.abs(p.vy) > 25, swing: p.swing > 0 && p.swingDur > 0 ? Math.min(1, Math.max(0, 1 - p.swing / p.swingDur)) : 0,
       held: slot, form: this.bankai ? this.formId : "", mask: this.hollow > 0, hp: Math.max(0, p.hp), maxHp: Math.max(1, this.hpMax),
       level: this.rpg.level, race: kindName(this.char), look: this.look,
@@ -5431,8 +5576,10 @@ export class Game {
       for (const q of gh.color ? [...b.legs, ...b.upper] : b.upper) c.fillRect(q[0], q[1], q[2], q[3]);
       c.restore(); c.globalAlpha = 1;
     }
-    if (!this.pocket) for (const o of this.others.values()) if (o.realm === this.realm && !o.tr) this.drawRemote(o, now); // someone in their Inner World is not here
+    if (!this.pocket) for (const o of this.others.values()) if (o.realm === this.realm && !o.tr) { this.drawRemote(o, now); if (o.bt) this.drawBoat(Math.round(o.x) + 6, Math.round(o.y) + 28, o.face < 0 ? -1 : 1, now, Math.abs(o.vx ?? 0)); } // someone in their Inner World is not here
     this.drawPlayer(now);
+    if (this.boat && !this.pocket) this.drawBoat(Math.round(this.p.x) + 6, Math.round(this.p.y) + 28, this.p.face, now, Math.abs(this.p.vx));
+    this.drawBreath(now);
     // lighting
     for (const pr of this.projs) lights.push([pr.x / TS, pr.y / TS, 3 + pr.r / 5, 0.8]);
     for (const e of this.enemies) if (isBoss(e)) lights.push([(e.x + e.w / 2) / TS, (e.y + Math.min(60, e.h / 2)) / TS, e.kind === "grande" ? 18 : 7, e.kind === "grande" ? 1 : 0.8]);
@@ -6171,6 +6318,7 @@ export class Game {
       : p.block ? { mode: "block" as const, phase: 0, t: now }
       : p.swing > 0 && weaponOf(slot) && weaponOf(slot)?.type !== "bow" ? { mode: "attack" as const, phase: 1 - p.swing / p.swingDur, t: now }
       : this.castT > 0 || p.aim ? { mode: "ranged" as const, phase: p.aim ? 0.5 : 1 - this.castT / 0.35, t: now }
+      : this.boat ? { mode: "idle" as const, phase: 0, t: now }
       : this.poseOf(p.ground, p.vx, p.vy, p.dash > 0, p.inv > 0.45, p.anim, now);
     const cyc = moving ? Math.sin(p.anim * 13) : !p.ground ? 0.8 : 0;
     // squash on landing, stretch on take-off, pivoting at the feet

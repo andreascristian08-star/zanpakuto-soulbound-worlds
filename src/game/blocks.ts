@@ -10,7 +10,7 @@ export type Pat =
   | "quincy" | "spiritmarble" | "corruptstone"
   // decorations (see-through, no collision)
   | "mushroom" | "flowers" | "tallgrass" | "vine" | "roots" | "leaves" | "bush" | "coral" | "reeds" | "branch" | "hanging" | "spikes" | "bones" | "fern" | "grave" | "slantern"
-  | "torii" | "pole" | "lamp" | "mailbox" | "sign" | "bamboo" | "bambooleaf" | "water" | "window" | "remnant";
+  | "torii" | "pole" | "lamp" | "mailbox" | "sign" | "bamboo" | "bambooleaf" | "water" | "window" | "remnant" | "wreckwood" | "oyster";
 
 export interface BlockDef {
   id: number; key: string; name: string; desc: string; color: string; pat: Pat;
@@ -40,6 +40,8 @@ export const MUSHROOM = id(), FLOWERS = id(), TALLGRASS = id(), VINE = id(), ROO
 export const GRAVESTONE = id(), STONE_LANTERN = id(), TORII = id(), POLE = id(), STREETLAMP = id(), MAILBOX = id(), SIGNPOST = id(), BAMBOO = id(), BAMBOO_LEAF = id(), WATER = id(), WINDOW = id();
 /** Something the land remembers: a broken blade, a mark, a thing left behind. Look closely [T] to learn its story. */
 export const REMNANT = id();
+/** The sea: the sodden planks of a wreck on the sea floor, and oysters that sometimes hold a pearl. */
+export const WRECK_WOOD = id(), OYSTER = id();
 export const LAST_BLOCK = next - 1;
 
 const B = (d: BlockDef) => d;
@@ -113,6 +115,8 @@ export const BLOCKS: BlockDef[] = [
   B({ id: WATER, key: "water", name: "Water", desc: "", color: "#2a6aa8", pat: "water", hard: 1e9, solid: false, drop: "", place: false, sound: "soft" }),
   B({ id: WINDOW, key: "window", name: "House Window", desc: "A window that glows warm at night.", color: "#ffd27a", pat: "window", hard: 0.2, sound: "glass" }),
   B({ id: REMNANT, key: "remnant", name: "Something left behind", desc: "", color: "#9fe8ff", pat: "remnant", hard: 1e9, solid: false, drop: "", place: false, light: ["#9fe8ff", 2], sound: "metal" }),
+  B({ id: WRECK_WOOD, key: "wreck_wood", name: "Waterlogged Planks", desc: "The rotten hull of a ship. Breaks into planks.", color: "#4a3a2c", pat: "wreckwood", hard: 0.5, tool: "axe", drop: "planks", place: false, sound: "wood" }),
+  B({ id: OYSTER, key: "oyster", name: "Oyster", desc: "Clinging to the sea floor. Pry it open for a pearl.", color: "#8a8f9a", pat: "oyster", hard: 0.35, solid: false, drop: "pearl", place: false, sound: "bone" }),
 ];
 export const BLOCK: Record<number, BlockDef> = {};
 for (const b of BLOCKS) BLOCK[b.id] = b;
@@ -399,6 +403,20 @@ export function blockPixels(b: BlockDef, v = 0): Grid {
       rect(g, 7, 3, 2, 11, "#c9ced8"); at(g, 7, 3, "#ffffff"); rect(g, 8, 4, 1, 9, "#8a8e96"); at(g, 8, 2, "#c9ced8");
       rect(g, 5, 13, 6, 1, "#c8a040"); rect(g, 7, 14, 2, 2, "#3a2a1a"); rect(g, 9, 14, 3, 1, "#c8102e"); at(g, 11, 15, "#c8102e");
       rect(g, 3, 15, 10, 1, "#5a4a3a"); at(g, 4, 9, "#9fe8ff"); at(g, 11, 6, "#9fe8ff"); at(g, 12, 11, "#cfefff");
+      break;
+    }
+    case "wreckwood": { // dark, soaked boards with green rot along the seams and rusted nails
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) at(g, x, y, y % 4 === 3 ? "#241a12" : y % 4 === 0 ? "#5e4a36" : (x * 3 + y + v) % 9 === 0 ? "#3e3024" : "#4a3a2c");
+      for (let k = 0; k < 4; k++) { const y = k * 4, j = (k * 7 + v * 3) % 12 + 2; at(g, j, y + 3, "#241a12"); at(g, (j + 7) % 16, y + 1, "#8a4a2a"); at(g, (j + 8) % 16, y + 1, "#6a3a22"); } // board ends and rusted nails
+      for (let x = 0; x < 16; x++) if ((x * 5 + v) % 7 < 2) at(g, x, 15, "#3f5a3a"); // weed along the lowest seam
+      break;
+    }
+    case "oyster": { // a grey-ridged shell, half open, a pearl gleaming inside
+      rect(g, 3, 12, 10, 3, "#6f747e"); rect(g, 4, 11, 8, 1, "#8a8f9a"); rect(g, 2, 14, 12, 2, "#5a5e66");
+      for (let x = 3; x < 13; x += 2) at(g, x, 13, "#a9aeb8");
+      rect(g, 4, 8, 8, 2, "#8a8f9a"); rect(g, 5, 7, 6, 1, "#a9aeb8"); at(g, 4, 10, "#5a5e66"); at(g, 11, 10, "#5a5e66");
+      rect(g, 7, 10, 2, 2, "#f4f0ff"); at(g, 7, 10, "#ffffff"); at(g, 8, 11, "#d8cfee");
+      if (v % 2) at(g, 13, 15, "#ff7a8a");
       break;
     }
     case "window": { rect(g, 0, 0, 16, 16, "#5a4a3a"); rect(g, 2, 2, 12, 12, "#ffd27a"); rect(g, 7, 2, 2, 12, "#5a4a3a"); rect(g, 2, 7, 12, 2, "#5a4a3a"); rect(g, 3, 3, 3, 1, "#fff6cf"); break; }

@@ -1157,3 +1157,24 @@ describe("recurring people in a shared world", () => {
     expect(w.host.g.lbiome(w.host.g.travellerSpot("kaito")!)).toBe("town");
   });
 });
+
+describe("the sea in a shared world", () => {
+  it("a player sailing a boat is seen in it by the others", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    bea.g.boat = true;
+    w.run(800);
+    const seen = [...w.host.g.others.values()].find((o) => o.name === "Bea")!;
+    expect(seen.bt).toBe(true);
+    bea.g.boat = false;
+    w.run(800);
+    expect([...w.host.g.others.values()].find((o) => o.name === "Bea")!.bt).toBeFalsy();
+  });
+  it("guests and host share the same deep-sea frontier, so wrecks are in the same places", () => {
+    const w = world();
+    const bea = w.guest(1, "Bea");
+    w.run(800);
+    expect(bea.g.seaFront).toEqual(w.host.g.seaFront);
+  });
+});

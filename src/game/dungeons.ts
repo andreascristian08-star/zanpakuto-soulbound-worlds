@@ -67,7 +67,8 @@ export function breachesIn(seed: number, realm: Realm, x0: number, x1: number, t
 export type RoomKind = "entry" | "foes" | "trap" | "puzzle" | "treasure" | "hidden" | "guardian" | "heart";
 export interface Room {
   kind: RoomKind; x0: number; x1: number; floor: number; ceil: number;
-  /** The doorway out of this room to the next (its gate closes it until the room is done). */ gate: { x: number; y0: number; y1: number } | null;
+  /** The doorway out of this room to the next (its gate closes it until the room is done): DOOR_W wide, open at
+   *  least DOOR_H above the higher of the two floors, with steps inside when the next floor is higher. */ gate: { x: number; y0: number; y1: number } | null;
   done: boolean; entered: boolean;
   /** Puzzle: lanterns to light within a few seconds of each other. */ lanterns: { x: number; y: number; lit: boolean }[];
   /** Treasure: a chest to open. */ chest: { x: number; y: number; open: boolean } | null;
@@ -84,6 +85,8 @@ export const MODS: Record<ModId, { name: string; desc: string }> = {
   corrupted: { name: "Corrupted environment", desc: "The air itself strikes at you" },
   unstable: { name: "Spiritual instability", desc: "Foes burst when they fall" },
 };
+/** Every doorway is at least this many blocks wide and high above its floor, so anyone fits through. */
+export const DOOR_W = 3, DOOR_H = 4;
 export interface Layout { w: number; tiles: Uint8Array; top: Int16Array; rooms: Room[]; mods: ModId[]; startX: number; startY: number }
 
 /** Lay out one run of a breach: a different chain of rooms, different modifiers, every time (`run` varies it). */
@@ -96,12 +99,13 @@ export function layoutBreach(b: Breach, run: number, wh: number): Layout {
   if (!middle.includes("treasure")) middle[Math.floor(r() * middle.length)] = "treasure";
   const kinds: RoomKind[] = ["entry", ...middle, ...(b.tier >= 2 || n >= 4 ? ["guardian" as const] : []), "heart"];
   const widths = kinds.map((k) => (k === "entry" ? 18 : k === "heart" ? 36 : k === "puzzle" ? 40 : 26 + Math.floor(r() * 10)));
-  const w = widths.reduce((a, b2) => a + b2 + 2, 2) + 2, tiles = new Uint8Array(w * wh).fill(info.wall), top = new Int16Array(w);
+  const w = widths.reduce((a, b2) => a + b2 + 3, 2) + 2, tiles = new Uint8Array(w * wh).fill(info.wall), top = new Int16Array(w);
   const rooms: Room[] = [];
-  let x = 3, floor = 200;
+  let x = 3;
+  const floors: number[] = [];
+  for (let i = 0, f = 200; i < kinds.length; i++) { if (i > 0) f = Math.max(185, Math.min(215, f + Math.floor((r() - 0.5) * 6))); floors.push(f); }
   for (let i = 0; i < kinds.length; i++) {
-    const kind = kinds[i]!, rw = widths[i]!, hgt = kind === "heart" ? 18 : kind === "puzzle" ? 20 : 13;
-    if (i > 0) floor = Math.max(185, Math.min(215, floor + Math.floor((r() - 0.5) * 6)));
+    const kind = kinds[i]!, rw = widths[i]!, hgt = kind === "heart" ? 18 : kind === "puzzle" ? 20 : 13, floor = floors[i]!;
     const ceil = floor - hgt;
     for (let xx = x; xx < x + rw; xx++) for (let y = ceil; y < floor; y++) tiles[y * w + xx] = 0;
     const room: Room = { kind, x0: x, x1: x + rw, floor, ceil, gate: null, done: kind === "entry" || kind === "trap" || kind === "treasure", entered: false, lanterns: [], chest: null, secret: null };
@@ -109,13 +113,16 @@ export function layoutBreach(b: Breach, run: number, wh: number): Layout {
     if (kind === "puzzle") for (let k = 0; k < 2; k++) { const px = x + 10 + k * 14; for (let xx = px; xx < px + 5; xx++) tiles[(floor - 5) * w + xx] = info.wall; } // ledges to climb
     if (kind === "treasure" || kind === "heart") room.chest = { x: x + Math.floor(rw / 2), y: floor - 1, open: false };
     rooms.push(room);
-    // the doorway to the next room: four blocks high at this floor, the next room's floor joined by steps
+    // the doorway to the next room: DOOR_W wide, open DOOR_H above the higher floor, steps up when the next is higher
     if (i < kinds.length - 1) {
-      const dx = x + rw, nextFloor = floor;
-      for (let xx = dx; xx < dx + 2; xx++) for (let y = nextFloor - 4; y < nextFloor; y++) tiles[y * w + xx] = 0;
-      room.gate = { x: dx, y0: nextFloor - 4, y1: nextFloor };
+      const dx = x + rw, nf = floors[i + 1]!, y0 = Math.min(floor, nf) - DOOR_H;
+      for (let k = 0; k < DOOR_W; k++) {
+        const step = nf < floor ? Math.round(floor - ((floor - nf) * (k + 1)) / (DOOR_W + 1)) : floor; // the floor in this column of the doorway
+        for (let y = y0; y < step; y++) tiles[y * w + dx + k] = 0;
+      }
+      room.gate = { x: dx, y0, y1: Math.max(floor, nf) };
     }
-    x += rw + 2;
+    x += rw + DOOR_W;
   }
   // a hidden chamber above one middle room, behind a false ceiling
   const mids = rooms.filter((rm) => rm.kind === "foes" || rm.kind === "trap");
@@ -128,7 +135,7 @@ export function layoutBreach(b: Breach, run: number, wh: number): Layout {
     rooms.push({ kind: "hidden", x0: cx0, x1: cx1, floor: cy - 1, ceil: cy - 9, gate: null, done: true, entered: false, lanterns: [], chest: { x: cx0 + 8, y: cy - 2, open: false }, secret: null });
   }
   // close the gates (opened by the engine as rooms are done)
-  for (const rm of rooms) if (rm.gate && !rm.done) for (let xx = rm.gate.x; xx < rm.gate.x + 2; xx++) for (let y = rm.gate.y0; y < rm.gate.y1; y++) tiles[y * w + xx] = info.gate;
+  for (const rm of rooms) if (rm.gate && !rm.done) for (let xx = rm.gate.x; xx < rm.gate.x + DOOR_W; xx++) for (let y = rm.gate.y0; y < rm.gate.y1; y++) if (tiles[y * w + xx] === 0) tiles[y * w + xx] = info.gate;
   for (let xx = 0; xx < w; xx++) { let y = 0; while (y < wh && tiles[y * w + xx] !== 0) y++; while (y < wh && tiles[y * w + xx] === 0) y++; top[xx] = y; }
   const nm = b.tier >= 2 ? 2 : 1, all = Object.keys(MODS) as ModId[], mods: ModId[] = [];
   while (mods.length < nm) { const m = all[Math.floor(r() * all.length)]!; if (!mods.includes(m)) mods.push(m); }

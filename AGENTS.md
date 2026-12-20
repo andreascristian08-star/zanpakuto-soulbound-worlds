@@ -103,3 +103,9 @@ use the editor.
 - Questlines live in RECURRING_QUESTS. Objective kinds `count` (breach/elite/tablet/remnant via countQuest), `find` (remnant of a biome via discoverRemnant), `biome` (via discover) and `realm`.
 - REMNANT blocks (unmineable) carry REMNANT_TEXT per biome; found ones go in story.found as `rem@<biome>` and show in the journal Knowledge tab.
 - worldEvent() is deterministic by seed, day and place; add new events to WorldEvent and EVENT_TEXT and draw them in render, never in update.
+
+## The sea (boats, breath, deep sea, wrecks)
+- Breach doorways are DOOR_W (3) wide and open DOOR_H (4) above the higher floor, with steps; the dungeon test checks every layout. Gates only fill and clear the open part of a doorway.
+- No breach mouth within a few blocks of original water (origWet), and spawnEnemy skips spots with water (wetNear).
+- Boat: `boat` item, boardBoat/leaveBoat/sail; netState `bt` lets others draw it. Breath: BREATH_PER_BUBBLE seconds per bubble, 6 (9 with a tide_charm), updateBreath in update, drawBreath in render.
+- Deep sea: coast basins, oysters (OYSTER drops pearl) and wrecks (WRECK_WOOD, sunken chests use seaLoot) only in chunks outside `seaFront` (saved; old worlds keep explored coasts as they were).

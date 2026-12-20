@@ -98,6 +98,8 @@ export const StateSchema = z.object({
   lead: z.boolean().optional(),
   /** In their own Inner World (an awakening trial): not drawn in the world meanwhile. */
   tr: z.boolean().optional(),
+  /** Sailing a boat: others draw it under them. */
+  bt: z.boolean().optional(),
   /** Map cells this player explored since their last message: pairs of [column, row bitmask], for the shared map. */
   ex: z.object({ realm, c: z.array(z.number().int().min(-1e9).max(1e9)).max(400) }).optional(),
 });

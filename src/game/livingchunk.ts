@@ -19,6 +19,8 @@ const SOLIDISH = new Set<number>([T.DIRT, T.GRASS, T.STONE, T.SHARD, T.CRYSTAL, 
 
 export interface BiomeOpts {
   /** 0..1: how fully the new land applies at x (0 next to land made the old way, 1 well away from it). */ fade: (x: number) => number;
+  /** The deep sea: the coast drops away into open water up to ~40 blocks deep, with wrecks and oysters on the floor.
+   *  Off for chunks a world had explored before the deep sea came, so their coast stays as it was. */ deep?: boolean;
 }
 
 export function makeLivingChunk(seed: number, ci: number, ww: number, wh: number, edgeTop: (side: -1 | 1) => number, o: BiomeOpts): Chunk {
@@ -29,6 +31,27 @@ export function makeLivingChunk(seed: number, ci: number, ww: number, wh: number
   const get = (x: number, y: number) => (x >= x0 && x < x0 + CW && y >= 0 && y < wh ? tiles[idx(x, y)] ?? 0 : -1);
   const wall = (x: number, y: number, w: number) => { if (inside(x, y)) walls[idx(x, y)] = w; };
   const surfs: number[] = [], kinds: LBiome[] = [], fades: number[] = [];
+  /** A wrecked ship resting on the sea floor (row fy, the deepest floor under it): a broken hull of waterlogged
+   *  planks, a snapped mast, a hole in its side three blocks high to swim through, and one or two chests inside. */
+  const wreck = (lx: number, L: number, fy: number) => {
+    const x = x0 + lx, R = (k: number) => hash(s + 165, x + k, ci), H = 6, hb = fy - 1, deck = hb - H + 1;
+    for (let k = -1; k <= L; k++) {
+      for (let yy = deck - 2; yy <= hb; yy++) put(x + k, yy, K.WATER); // room for the hull: the sea floor dug away under it
+      for (let yy = fy; yy < fy + 3; yy++) if (get(x + k, yy) === K.WATER || get(x + k, yy) === T.AIR) put(x + k, yy, T.SAND); // and sand to rest on
+    }
+    const hole = Math.floor(L / 2) - 1; // the way in: a gap in the deck three blocks wide
+    for (let k = 0; k < L; k++) {
+      const end = Math.min(k, L - 1 - k);
+      put(x + k, hb - Math.max(0, 2 - end), K.WRECK_WOOD); // the bottom boards, rising at bow and stern
+      if (end <= 1) for (let yy = deck - (end === 0 ? 2 : 0); yy <= hb - Math.max(0, 2 - end) - 1; yy++) put(x + k, yy, K.WRECK_WOOD); // bow and stern
+      else if ((k < hole || k >= hole + 3) && R(k + 10) > 0.22) put(x + k, deck, K.WRECK_WOOD); // the deck, rotted through in places
+    }
+    const mast = 4 + Math.floor(R(3) * 3), mh = 4 + Math.floor(R(4) * 6);
+    for (let yy = deck - 1; yy >= deck - mh && yy > SEA + 1; yy--) put(x + mast, yy, K.WRECK_WOOD); // the snapped mast
+    put(x + 3, hb - 1, T.CHEST); if (R(5) < 0.6) put(x + L - 4, hb - 1, T.CHEST);
+    put(x + 5, hb - 1, K.BONES); if (R(6) < 0.5) put(x + L - 6, hb - 1, K.CORAL);
+  };
+
   // ---------- terrain ----------
   for (let lx = 0; lx < CW; lx++) {
     const x = x0 + lx, f = o.fade(x), sh = shapeAt(s, x), ob = outerBiome(seed, "living", x, ww), oldRough = ob === "desert" ? 0.55 : ob === "snow" ? 1.35 : 1;
@@ -37,6 +60,10 @@ export function makeLivingChunk(seed: number, ci: number, ww: number, wh: number
     let nu = 66 + n1 * sh.rough + n2 * Math.max(0.15, Math.min(1.4, sh.rough)) + n3 * Math.min(1, sh.rough) + sh.off;
     if (sh.b === "mountain" || sh.b === "snow") nu -= Math.abs(noise1(s + 40, x / 22) - 0.5) * 2 * (sh.b === "mountain" ? 22 : 10); // peaks and saddles
     nu = nu * (1 - sh.flat * 0.92) + (66 + sh.off) * sh.flat * 0.92; // towns sit on level ground
+    if (o.deep && sh.b === "coast") { // past the beach the sea floor falls away into a deep basin
+      const e = Math.min(x - sh.x0, sh.x1 - 1 - x), k = smooth(Math.max(0, Math.min(1, (e - 22) / 44)));
+      nu += k * (30 + noise1(s + 160, x / 30) * 8) - k * Math.abs(n2) * 0.5;
+    }
     let surf = old * (1 - f) + nu * f;
     const d = x < 0 ? -x : x - ww + 1;
     if (d < 40) { const e = edgeTop(x < 0 ? -1 : 1), k = smooth(d / 40); surf = e * (1 - k) + surf * k; }
@@ -83,6 +110,16 @@ export function makeLivingChunk(seed: number, ci: number, ww: number, wh: number
     if ((b === "plains" || b === "forest") && fades[lx]! > 0.8) { // a lake in some regions
       const r = shapeAt(s, x);
       if (hash(s + 53, r.k) < 0.3) { const mid = Math.round((r.x0 + r.x1) / 2), dx = Math.abs(x - mid); if (dx < 10) { const dd = Math.max(1, Math.round((1 - (dx / 10) ** 2) * 4)); for (let y = sy; y < sy + dd; y++) put(x, y, K.WATER); put(x, sy + dd, K.MUD); } }
+    }
+  }
+  // ---------- the deep sea floor: oysters, and now and then the wreck of a ship with its chests ----------
+  if (o.deep) {
+    for (let lx = 0; lx < CW; lx++) { const x = x0 + lx, sy = surfs[lx]!; if (kinds[lx] === "coast" && sy - SEA > 10 && get(x, sy - 1) === K.WATER && hash(s + 161, x) < 0.06) put(x, sy - 1, K.OYSTER); }
+    if (hash(s + 162, ci) < 0.5) {
+      const L = 18 + Math.floor(hash(s + 163, ci) * 6), a = 4 + Math.floor(hash(s + 164, ci) * (CW - L - 8));
+      let fy = 0, lo = 999, ok = true;
+      for (let k = a - 1; k <= a + L; k++) { if (kinds[k] !== "coast" || (surfs[k] ?? 0) - SEA < 16) ok = false; fy = Math.max(fy, surfs[k] ?? 0); lo = Math.min(lo, surfs[k] ?? 0); }
+      if (ok && fy - lo <= 6) wreck(a, L, fy);
     }
   }
   // waterfalls: water pouring off a mountain cliff into a pool

@@ -272,6 +272,15 @@ const BUILD: Record<IconId, () => Rect[]> = {
     "oWoPPPPkkPPPPoWo", "oWokkkkkkkkkkoWo", "oWoPPPPkkPPPPoWo", "oWoPPPPkkPPPPoWo", "oWoPPPPkkPPPPoWo", "oWokkkkkkkkkkoWo", "oWoPPPPkkPPPPoWo", "oooooooooooooooo",
   ], { R: "#c8102e", P: "#f1ead8", k: "#7d5129", W: "#8a5a2f" }),
   moon: () => gem("#cfd6ff"), whitewall: () => block("#ecebe4", "brick"),
+  boat: () => art([
+    "................", ".......o........", ".......oS.......", ".......oSS......", ".......oSSS.....", ".......oSSSS....", ".......oSSSSS...", ".......o........", "oooooooooooooooo", "oWWWWWWWWWWWWWWo", ".oWDWWDWWDWWDWo.", "..oWWWWWWWWWWo..", "...oooooooooo...",
+  ], { S: "#f1ead8", W: "#a8743f", D: "#7d5129" }, 1),
+  pearl: () => art([
+    ".....oooooo.....", "....oWWWWLLo....", "...oWWWWWWLLo...", "...oWWWWWWWLo...", "...oLWWWWWWWo...", "...oLLWWWWWWo...", "....oLLLWWWo....", ".....oooooo.....",
+  ], { W: "#f4f0ff", L: "#cfc6ea" }, 4),
+  tide_charm: () => art([
+    "......oooo......", ".....o....o.....", "......oooo......", ".....oBBBBo.....", "....oBWBBBBo....", "...oBWBBBBBBo...", "...oBBBBPBBBo...", "...oBBBPPPBBo...", "...oBBBBPBBBo...", "....oBBBBBBo....", ".....oBBBBo.....", "......oooo......",
+  ], { B: "#3aa9d8", W: "#cff4ff", P: "#f4f0ff" }, 2),
   breachshard: () => art([
     "......oo........", ".....oTTo.......", "....oTLTTo......", "....oTLTTo...oo.", "...oTTLTTDo.oTTo", "...oTTTTTDooTLTo", "..oTTLTTTDDoTTDo", "..oTTTTTTTDoTDo.", "..oTTTTTDDo.oo..", "...oTTTDDo......", "....oooooo......",
   ], { T: "#6ae0c8", L: "#e8fff8", D: "#2a8a78" }, 2),

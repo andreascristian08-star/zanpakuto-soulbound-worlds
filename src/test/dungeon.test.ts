@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Game, TS } from "../game/engine";
 import { buildCharacter, type Dice } from "../game/races";
 import { primaryOf } from "../game/roll";
-import { BREACH, KINDS_OF, MODS, breachesIn, layoutBreach, type Breach } from "../game/dungeons";
+import { BREACH, DOOR_W, DOOR_H, KINDS_OF, MODS, breachesIn, layoutBreach, type Breach } from "../game/dungeons";
 import { ELITE_HP } from "../game/combat";
 import { progFrom } from "../game/progress";
 
@@ -69,6 +69,26 @@ describe("breach placement", () => {
     }
     expect(shapes.size).toBeGreaterThan(6);
   });
+  it("every doorway is at least 3 blocks wide and 4 high above its floor, with no step up taller than 2", () => {
+    for (const kind of Object.keys(BREACH) as Breach["kind"][]) for (const tier of [1, 2, 3]) for (let run = 0; run < 25; run++) {
+      const l = layoutBreach({ id: "t", realm: "living", x: 100 + run, y: 50, kind, hidden: false, tier }, run, 260);
+      const air = (x: number, y: number) => l.tiles[y * l.w + x] === 0 || l.tiles[y * l.w + x] === BREACH[kind].gate;
+      const floorAt = (x: number, from: number) => { let y = from; while (air(x, y)) y++; return y; };
+      const rooms = l.rooms.filter((r) => r.kind !== "hidden");
+      for (let i = 0; i < rooms.length - 1; i++) {
+        const r = rooms[i]!, g = r.gate!;
+        expect(g.x).toBe(r.x1);
+        let prev = r.floor;
+        for (let x = g.x - 1; x <= g.x + DOOR_W; x++) {
+          const f = floorAt(x, g.y0);
+          expect(prev - f, `${kind} t${tier} run ${run} door ${i} col ${x}`).toBeLessThanOrEqual(2); // never a climb over 2
+          let open = 0; for (let y = f - 1; y >= 0 && air(x, y); y--) open++;
+          expect(open, `${kind} door ${i} headroom`).toBeGreaterThanOrEqual(DOOR_H);
+          prev = f;
+        }
+      }
+    }
+  });
 });
 
 describe("inside a breach", () => {
@@ -97,11 +117,11 @@ describe("inside a breach", () => {
     const mine = g.enemies.filter((e) => e.room === i);
     expect(mine.length).toBeGreaterThan(0);
     const gate = d.rooms[i]!.gate!;
-    expect(g.get(gate.x, gate.y1 - 1)).not.toBe(0);
+    expect(g.get(gate.x, gate.y0 + 1)).not.toBe(0);
     for (const e of mine) e.hp = 0;
     step(g, 0.2);
     expect(d.rooms[i]!.done).toBe(true);
-    expect(g.get(gate.x, gate.y1 - 1)).toBe(0);
+    expect(g.get(gate.x, gate.y0 + 1)).toBe(0);
     expect(g.enterTrial()).toBe(false);
   });
   it("the lantern puzzle: all three in time opens the door; too slow and they go out", () => {
@@ -117,7 +137,7 @@ describe("inside a breach", () => {
     expect(rm.lanterns[0]!.lit).toBe(false); expect(rm.done).toBe(false);
     for (let li = 0; li < 3; li++) g.dungeonUse("lantern", `${i}:${li}`);
     expect(rm.done).toBe(true);
-    expect(g.get(rm.gate!.x, rm.gate!.y1 - 1)).toBe(0);
+    expect(g.get(rm.gate!.x, rm.gate!.y0 + 1)).toBe(0);
   });
   it("clearing the heart clears the breach: its chest, a title, and the way out with everything found", () => {
     const g = make(); g.enterBreach(someBreach(g));
