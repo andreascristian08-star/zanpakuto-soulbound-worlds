@@ -13,7 +13,7 @@ import { MOVE_XP, AIR_HITS, ARMOUR_OPEN, ARMOUR_OPEN_MULT, ARMOUR_SOAK, BOSS_POS
 import { ABIL_NAME, ABIL_PERKS, ABIL_XP, COMBOS, DEFAULT_SLOTS, MASTERED, MAX_LOADOUTS, SLOTTABLE, SLOT_KEYS, SLOT_LEVEL, SLOT_SHORT, abilCd, abilDmg, abilLevel, type MasteredId, type SlotAbility } from "./abilities";
 import { CHAL_NAME, CHAL_DESC, CHALLENGES, TRAILS, chalAtk, chalHp, chalRewards, chalTitles, difficulty, has as chalHas, REMATCH, maskOf, modsOf, type ChalId } from "./challenges";
 import { COLLECTIONS, INSCRIPTION_CAT } from "./knowledge";
-import { BLOCK, BLOCKS, BLOCK_COLOR, BLOCK_DESC, BLOCK_ITEM_KEYS, BLOCK_NAME, DECO, TURFS, WATER, WINDOW, STREETLAMP, REMNANT, DEATH_CRATE, FUTON_R, MOSS_GRASS as MOSS_GRASS_T, BAMBOO as BAMBOO_T, ASPHALT as ASPHALT_T, PAVING as PAVING_T, blockPixels, turfPixels, type Grid } from "./blocks";
+import { BLOCK, BLOCKS, BLOCK_COLOR, BLOCK_DESC, BLOCK_ITEM_KEYS, BLOCK_NAME, DECO, TURFS, WATER, WINDOW, STREETLAMP, REMNANT, DEATH_CRATE, FUTON_R, TORII as TORII_T, MOSS_GRASS as MOSS_GRASS_T, BAMBOO as BAMBOO_T, ASPHALT as ASPHALT_T, PAVING as PAVING_T, blockPixels, turfPixels, type Grid } from "./blocks";
 import { BREACH, DIFFICULTY_NAME, DOOR_H, DOOR_W, INSCRIPTIONS, MODS, ROOM_NAME, SHRINE_COUNT, breachPower, breachesIn, chestLoot, layoutBreach, layoutSeed, shrineSpot, type Breach, type BreachInfo, type ModId, type Room } from "./dungeons";
 import { newProg, progFrom, type Prog } from "./progress";
 import { HAZARD_NAME, STEP, TRIALS, hashOf, linesFor, personaOf, spiritLook, spiritTitle, themeFor, voiceOf, type Moment, type Theme, type TrialDef } from "./trials";
@@ -6359,6 +6359,7 @@ export class Game {
     }
     if (t === LOG || t === QUARTZ || FOLIAGE.has(t)) return; // trees are drawn whole, by drawTrees()
     if (t === WATER) return this.drawWater(x, y, px, py, now);
+    if (t === TORII_T) return this.drawTorii(x, y, px, py);
     if (DECO.has(t)) { // a decoration: its picture, swaying a little if it is a plant, nothing to stand on
       if (this.get(x, y - 1) === WATER || this.get(x - 1, y) === WATER || this.get(x + 1, y) === WATER) this.drawWater(x, y, px, py, now); // under water: water behind it
       const cv = this.blockCanvas(t, h % 4);
@@ -6620,6 +6621,35 @@ export class Game {
   castT = 0;
   /** Seconds left of the death animation before the soul reforms. */
   deadT = 0;
+  /** A torii built of blocks, drawn as one gate: posts where torii blocks stand in a column, the black-capped lintel
+   *  (kasagi) along the top row with upturned ends, the tie beam (nuki) just under it between the posts. A torii block
+   *  standing alone is a little gate of its own. */
+  drawTorii(x: number, y: number, px: number, py: number) {
+    const c = this.ctx, T2 = TORII_T, is = (dx: number, dy: number) => this.get(x + dx, y + dy) === T2;
+    const up = is(0, -1), down = is(0, 1), left = is(-1, 0), right = is(1, 0);
+    const R = (ax: number, ay: number, w: number, h: number, col: string) => { c.fillStyle = col; c.fillRect(px + ax, py + ay, w, h); };
+    if (!up && !down && !left && !right) { // alone: a small gate
+      R(0, 2, 16, 4, "#c8302e"); R(0, 2, 16, 1, "#e85a4a"); R(0, 0, 16, 2, "#16161a"); R(2, 8, 12, 2, "#c8302e"); R(3, 6, 3, 10, "#c8302e"); R(10, 6, 3, 10, "#c8302e"); R(5, 6, 1, 10, "#8a1a1a"); R(12, 6, 1, 10, "#8a1a1a");
+      return;
+    }
+    if ((left || right) && !up) { // the lintel
+      R(0, 6, 16.5, 6, "#c8302e"); R(0, 6, 16.5, 1, "#e85a4a"); R(0, 11, 16.5, 1, "#8a1a1a");
+      R(0, 3, 16.5, 3, "#16161a"); R(0, 3, 16.5, 1, "#3a3a44");
+      if (!left) { R(-3, 1, 5, 3, "#16161a"); R(-3, 1, 2, 1, "#3a3a44"); R(-1, 6, 2, 5, "#c8302e"); } // the upturned ends
+      if (!right) { R(14, 1, 5, 3, "#16161a"); R(17, 1, 2, 1, "#3a3a44"); R(15, 6, 2, 5, "#c8302e"); }
+      if (down) { R(4, 12, 8, 4.5, "#c8302e"); R(4, 12, 2, 4.5, "#e85a4a"); R(10, 12, 2, 4.5, "#8a1a1a"); } // a post meets it
+      return;
+    }
+    // a post: shaded red, with a black foot on the ground
+    R(4, 0, 8, 16.5, "#c8302e"); R(4, 0, 2, 16.5, "#e85a4a"); R(10, 0, 2, 16.5, "#8a1a1a");
+    if (!down) { R(3, 12, 10, 4, "#16161a"); R(3, 12, 10, 1, "#3a3a44"); }
+    const top = up && (is(-1, -1) || is(1, -1)); // just under the lintel
+    if (top) { // the tie beam: across to the other post, and a little past this one on the outside
+      let gap = 0; for (let k = 1; k < 10; k++) if (this.get(x + k, y) === T2) { gap = k; break; }
+      if (gap) { R(-2, 4, gap * 16 + 4, 4, "#c8302e"); R(-2, 4, gap * 16 + 4, 1, "#e85a4a"); R(-2, 7, gap * 16 + 4, 1, "#8a1a1a"); R(gap * 8 + 6, -2, 4, 6, "#c8302e"); } // and the plaque post
+      else R(-2, 4, 4, 4, "#c8302e");
+    }
+  }
   /** Someone asleep on a futon (x the futon's left block, y its row): head on the pillow, the blanket over them, Zz. */
   drawSleeper(x: number, y: number, look: Look, now: number) {
     const c = this.ctx, px = x * TS, py = y * TS;
