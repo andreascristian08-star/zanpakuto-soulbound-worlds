@@ -219,7 +219,7 @@ describe("race crafting", () => {
     for (const c of ["zanpakuto", "kido", "claws", "masks", "res"] as const) expect(both.has(c)).toBe(true);
     expect(both.has("bows")).toBe(false);
   });
-  it("a Hollow cannot forge a Soul Reaper recipe, even by asking the engine directly", () => {
+  it("a Mukuro cannot forge a Tamamori recipe, even by asking the engine directly", () => {
     const g = make("hollow");
     const zr = recipes(z).find((r) => r.id === "edge1")!;
     g.give("shard", 50); g.give("stone", 50);
@@ -302,9 +302,9 @@ describe("light and caves", () => {
   });
 });
 
-describe("Hollows", () => {
+describe("Mukuro", () => {
   const spawnMany = (g: Game, n: number, under = false, night = true) => { const kinds = new Set<string>(); for (let i = 0; i < n; i++) { g.enemies = []; g.spawnEnemy(night, under, false, under ? 80 : 0, false); for (const e of g.enemies) kinds.add(e.kind); } return kinds; };
-  it("the Living World has many kinds of Hollow, but never Adjuchas, a Menos Grande or a Vasto Lorde", () => {
+  it("the Living World has many kinds of Mukuro, but never Cazador, a Coloso or a Rey Vacío", () => {
     const g = new Game(fakeCanvas(), z, 77);
     g.day = 6;
     const k = new Set([...spawnMany(g, 400), ...spawnMany(g, 300, true)]);
@@ -315,12 +315,12 @@ describe("Hollows", () => {
     expect(g.mkEnemy("grande", 0, 0).kind).toBe("hollow");
     expect(g.mkEnemy("boss", 0, 0).kind).toBe("hollow");
   });
-  it("Adjuchas roam Hueco Mundo", () => {
+  it("Cazador roam Páramo Blanco", () => {
     const g = new Game(fakeCanvas(), z, 77);
     g.swap("hueco");
     expect(spawnMany(g, 200)).toContain("adjuchas");
   });
-  it("the Menos Grande comes only when called, and it towers over the player", () => {
+  it("the Coloso comes only when called, and it towers over the player", () => {
     const g = new Game(fakeCanvas(), z, 77);
     g.time = 0.9; g.story.quests["rift"] = { s: "done", n: 0 };
     g.give("bait", 1);
@@ -330,7 +330,7 @@ describe("Hollows", () => {
     expect(m.h / g.p.h).toBeGreaterThan(14);
     expect(m.max).toBe(500); // its numbers are the boss's own
   });
-  it("a sword Hollow raises its blade before it strikes, so the blow can be seen coming", () => {
+  it("a sword Mukuro raises its blade before it strikes, so the blow can be seen coming", () => {
     const g = new Game(fakeCanvas(), z, 77);
     const e = g.mkEnemy("swordsman", g.p.x + 40, g.p.y - 6, true);
     e.lost = 99; e.ground = true;
@@ -342,26 +342,26 @@ describe("Hollows", () => {
   });
 });
 
-describe("characters and zanpakuto", () => {
-  it("every Soul Reaper's sealed sword looks the same; Shikai, Bankai and True Bankai each change it", async () => {
+describe("characters and reiken", () => {
+  it("every Tamamori's sealed sword looks the same; Kaiho, Shinkai and Zenkai each change it", async () => {
     const { bladePix, bladeStyle } = await import("../game/blades");
     const sealed = (zz: (typeof ZANPAKUTO)[number]) => Array.from(bladePix(bladeStyle(zz).shikai, "sealed", "#ffffff", bladeStyle(zz).bankai).data).join();
     const a = ZANPAKUTO[0]!, b = ZANPAKUTO[3]!;
     expect(sealed(a)).toBe(sealed(b));
     const st = bladeStyle(a), s = (stage: "shikai" | "bankai" | "true") => Array.from(bladePix(st.shikai, stage, "#6b3cff", st.bankai).data).join();
     expect(new Set([sealed(a), s("shikai"), s("bankai"), s("true")]).size).toBe(4);
-    expect(bladeStyle(ZANPAKUTO.find((q) => q.blade === "Zangetsu")!).shikai).toBe("cleaver");
-    expect(bladeStyle(ZANPAKUTO.find((q) => q.blade === "Senbonzakura")!).bankai).toBe("storm");
+    expect(bladeStyle(ZANPAKUTO.find((q) => q.blade === "Kazenagi")!).shikai).toBe("cleaver");
+    expect(bladeStyle(ZANPAKUTO.find((q) => q.blade === "Hanafubuki")!).bankai).toBe("storm");
   });
-  it("Bankai changes how the blade fights, not only how hard it hits", () => {
+  it("Shinkai changes how the blade fights, not only how hard it hits", () => {
     const swing = (blade: string) => {
       const zz = ZANPAKUTO.find((q) => q.blade === blade)!, g = new Game(fakeCanvas(), zz, 77);
       g.unlocked.add("shikai"); g.unlocked.add("bankai"); g.formId = "bankai"; g.bankai = true; g.p.rei = 999; g.sel = 0;
       g.mouse = { x: 400, y: 0, down: true }; g.update(1 / 60);
       return { dur: g.p.swingDur, shots: g.projs.length };
     };
-    const zangetsu = swing("Zangetsu"), sakura = swing("Senbonzakura"), tenken = swing("Tenken");
-    expect(zangetsu.dur).toBeLessThan(tenken.dur); // Tensa Zangetsu is far faster
+    const zangetsu = swing("Kazenagi"), sakura = swing("Hanafubuki"), tenken = swing("Iwakudaki");
+    expect(zangetsu.dur).toBeLessThan(tenken.dur); // the black-blade release is far faster
     expect(sakura.shots).toBeGreaterThanOrEqual(5); // a storm of petals with every swing
   });
   it("a guard facing the blow takes most of it; the player falls, then reforms", () => {
@@ -389,8 +389,8 @@ describe("race stories", () => {
   it("people greet each race in their own words, not the same line with a word swapped", () => {
     const lines = (["reaper", "hollow", "quincy"] as const).map((r) => talk(make(r), "urahara"));
     expect(new Set(lines).size).toBe(3);
-    expect(lines[1]).toMatch(/Hollow|mask/);
-    expect(lines[2]).toMatch(/Quincy/);
+    expect(lines[1]).toMatch(/Mukuro|mask/);
+    expect(lines[2]).toMatch(/Seiyumi/);
     expect(talk(make("reaper", "hollow"), "uryu")).toMatch(/two people|wrong/i);
   });
   it("each race has its own quest giver, quests and forms to awaken", () => {
@@ -403,7 +403,7 @@ describe("race stories", () => {
     expect(questsOffered("rukia", reaper.story).map((q) => q.id)).toContain("patrol");
     expect(questsOffered("rukia", hollow.story)).toHaveLength(0);
     expect(questsOffered("grimmjow", hollow.story).map((q) => q.obj.kind)).toContain("kill");
-    expect(QUESTS.find((q) => q.id === "res_trial")!.obj).toEqual({ kind: "form", form: "res", name: "Resurrección" });
+    expect(QUESTS.find((q) => q.id === "res_trial")!.obj).toEqual({ kind: "form", form: "res", name: "Kaigen" });
   });
   it("the same quest has a different name, words and reward for each race", () => {
     const pride = (r: Race) => { const g = make(r); g.syncStory(); return localQuest(QUESTS.find((q) => q.id === "pride")!, g.story); };

@@ -20,7 +20,7 @@ export const SlotIcon = memo(function SlotIcon({ id, color, size = 30 }: { id: I
   );
 });
 
-export const slotLabel = (s: Slot, blade = "Zanpakuto") => (s === "sword" ? blade : s === "pick" ? "Soul Pick" : ITEM_NAME[s]);
+export const slotLabel = (s: Slot, blade = "Reiken") => (s === "sword" ? blade : s === "pick" ? "Soul Pick" : ITEM_NAME[s]);
 
 /** How an item is made or used, for tooltips (filled in by the screen that knows this character's recipes). */
 export type CraftNote = (s: Slot) => string;

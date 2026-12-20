@@ -46,7 +46,7 @@ describe("falling", () => {
 });
 
 describe("dropping things", () => {
-  it("drop a stack from the inventory; it cannot be picked straight back up; the zanpakuto cannot be dropped", () => {
+  it("drop a stack from the inventory; it cannot be picked straight back up; the reiken cannot be dropped", () => {
     const g = make(); g.give("stone", 12);
     const i = g.bag.cells.findIndex((c) => c?.id === "stone");
     g.hand = g.bag.cells[i]!; g.bag.cells[i] = null; g.bag.touch();

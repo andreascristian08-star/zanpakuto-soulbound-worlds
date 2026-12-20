@@ -37,14 +37,14 @@ describe("ancient knowledge", () => {
     const g = make(); g.p.x += 0;
     const e = g.mkEnemy("grande", g.p.x + 300, g.p.y - 200); e.boss = "menos"; e.hp = e.max = 10000; e.postMax = 1e9; e.post = 1e9;
     g.hurtEnemy(e, 100, 1, false); const plain = 10000 - e.hp;
-    read(g, "Menos Grande sightings", 2);
+    read(g, "Coloso sightings", 2);
     expect(g.prog.know.research).toContain("menos");
     const before = e.hp; g.hurtEnemy(e, 100, 1, false);
     expect(before - e.hp).toBeCloseTo(plain * 1.15, 0);
   });
-  it("insight into Hollows softens awakening trials; the split of the worlds reveals hidden breaches", () => {
+  it("insight into Mukuro softens awakening trials; the split of the worlds reveals hidden breaches", () => {
     const g = make(); while (g.rpg.level < 20) g.addXp(xpNeed(g.rpg.level) - g.rpg.xp);
-    read(g, "Hollow origins", 3);
+    read(g, "Mukuro origins", 3);
     expect(g.prog.know.research).toContain("awaken");
     g.enterTrial(); g.inner!.step = 2; (g as unknown as { startDuel: () => void }).startDuel();
     const sp = g.enemies.find((q) => q.kind === "spirit")!;
@@ -87,7 +87,7 @@ describe("boss rematches", () => {
     expect(chalAtk("fischer", bossById("fischer")!.atk)["ceros"]).toBe((bossById("fischer")!.atk["ceros"] ?? 0) + 2);
     expect(chalAtk("menos", bossById("menos")!.atk)["ceroCharge"]!).toBeLessThan(bossById("menos")!.atk["ceroCharge"]!);
   });
-  it("relentless mends when left alone; unstable reiatsu rains around the players", () => {
+  it("relentless mends when left alone; unstable reiki rains around the players", () => {
     const g = make(), b = bossById("menos")!;
     const e = g.startChallenge(b, maskOf(["relentless", "unstable"]) | REMATCH, g.p);
     e.state = 0; e.hp = e.max / 2; e.lastHit = -99;
@@ -103,7 +103,7 @@ describe("boss rematches", () => {
     e.hp = 0; g.updateEnemies(1 / 60);
     expect(g.inv.frag_menos).toBe(frag);
     expect(g.prog.challenges["menos"]).toEqual({ wins: 1, best: 4 });
-    expect(g.prog.titles).toEqual(expect.arrayContaining(["Menos Grande Challenger", "Menos Grande Conqueror"]));
+    expect(g.prog.titles).toEqual(expect.arrayContaining(["Coloso Challenger", "Coloso Conqueror"]));
     expect(g.prog.cosmetics).toContain("menos");
     expect(g.drops.some((d) => d.item === "breachshard")).toBe(true);
     expect(g.setTrail("menos")).toBe(true); expect(g.trailColor()).toBe("#a45cff");

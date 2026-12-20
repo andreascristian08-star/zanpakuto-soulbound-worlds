@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import type { Game, SaveData } from "./engine";
-import { ZANPAKUTO, ELEMENT_COLOR } from "./zanpakuto";
+import { ZANPAKUTO, ELEMENT_COLOR, bladeOf } from "./zanpakuto";
 import { MpSession, type SessionEvent, type SessionStatus } from "./net/session";
 import { SupabaseTransport } from "./net/supabaseTransport";
 import { charOf, worldOf, type CharSave, type WorldDoc } from "./net/saves";
@@ -130,7 +130,7 @@ export function MultiplayerMenu({ userId, soloWorlds, onAction, onBack }: {
           </label>
           <label className="block text-sm text-muted-foreground">Start from
             <select value={source} onChange={(e) => setSource(e.target.value)} className={`${FIELD} mt-1`}>
-              <option value="new">A brand-new world (roll a zanpakuto)</option>
+              <option value="new">A brand-new world (roll a reiken)</option>
               {soloWorlds.map((w, i) => <option key={w.id} value={w.id}>A copy of my World {soloWorlds.length - i}, day {w.day}</option>)}
             </select>
           </label>
@@ -151,7 +151,7 @@ export function MultiplayerMenu({ userId, soloWorlds, onAction, onBack }: {
             <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} onKeyDown={(e) => { if (e.key === "Enter") void join(); }} maxLength={6} placeholder="ABC234" className={`${FIELD} mt-1 font-mono text-xl tracking-[0.4em]`} aria-label="Join code" />
           </label>
           <button onClick={() => void join()} disabled={busy === "join"} className={PRIMARY}>{busy === "join" ? "Joining…" : "Join world"}</button>
-          <p className="text-xs text-muted-foreground">The first time you join, you roll your own zanpakuto and shape your own character. They are saved in that world.</p>
+          <p className="text-xs text-muted-foreground">The first time you join, you roll your own reiken and shape your own character. They are saved in that world.</p>
         </div>
       )}
 
@@ -161,7 +161,7 @@ export function MultiplayerMenu({ userId, soloWorlds, onAction, onBack }: {
           {worlds?.length === 0 && <p className="text-sm text-muted-foreground">No shared worlds yet. Host one, or join a friend's with their code.</p>}
           <ul className="space-y-2">
             {worlds?.map((w) => {
-              const owner = w.owner_id === userId, wz = ZANPAKUTO.find((q) => q.wielder === w.wielder);
+              const owner = w.owner_id === userId, wz = bladeOf(w.wielder);
               const live = !!w.host_seen && Date.now() - new Date(w.host_seen).getTime() < 30000;
               return (
                 <li key={w.id} className="rounded-sm border border-border p-2">

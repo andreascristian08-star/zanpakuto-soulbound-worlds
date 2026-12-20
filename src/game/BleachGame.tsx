@@ -9,7 +9,7 @@ import { iconRects, iconUrl, type IconId } from "./icons";
 import { HeartBar, ReiatsuBar, XpBar } from "./Vitals";
 import { ACCESSORIES, HAIR_COLORS, HAIR_STYLES, OUTFITS, ROBES, SASHES, SKINS, defaultLook, randomLook, type Look } from "./look";
 import { AnimatedSprite } from "./Sprite";
-import { ELEMENT_COLOR, ELEMENT_EFFECT, ZANPAKUTO, type Zanpakuto } from "./zanpakuto";
+import { ELEMENT_COLOR, ELEMENT_EFFECT, ZANPAKUTO, bladeOf, type Zanpakuto } from "./zanpakuto";
 import { condText, holds } from "./story";
 import { RACES, RACE_BLURB, RACE_COLOR, RACE_NAME, buildCharacter, type Character, type Dice, type Race } from "./races";
 import { peekDice, primaryOf, primaryOfSave, useDice } from "./roll";
@@ -24,29 +24,29 @@ import type { MpSession } from "./net/session";
 
 /** The action bar. Q and F use the power of the race whose weapon is in hand; R transforms; Ctrl dodges. */
 const ABILITY_KEYS: { id: AbilityId | "q" | "f" | "form" | "dodge"; key: string; label: string }[] = [
-  { id: "q", key: "Q", label: "Power" }, { id: "byakurai", key: "X", label: "Byakurai" }, { id: "shakkaho", key: "Z", label: "Shakkaho" },
-  { id: "rikujo", key: "C", label: "Bind" }, { id: "shunpo", key: "⇧", label: "Shunpo" }, { id: "kaido", key: "H", label: "Heal" },
+  { id: "q", key: "Q", label: "Power" }, { id: "byakurai", key: "X", label: "Hakuden" }, { id: "shakkaho", key: "Z", label: "Kaen" },
+  { id: "rikujo", key: "C", label: "Bind" }, { id: "shunpo", key: "⇧", label: "Shunsoku" }, { id: "kaido", key: "H", label: "Heal" },
   { id: "form", key: "R", label: "Transform" }, { id: "hollow", key: "V", label: "Mask" }, { id: "f", key: "F", label: "Final" }, { id: "dodge", key: "Ctrl", label: "Dodge" },
 ];
 const Q_ABILITY: Record<Race, AbilityId> = { reaper: "wave", hollow: "cero", quincy: "regen" };
 const F_ABILITY: Record<Race, AbilityId> = { reaper: "final", hollow: "lanza", quincy: "sstrike" };
 const PASSIVES: { id: AbilityId; label: string }[] = [
-  { id: "shikai", label: "Shikai" }, { id: "pick2", label: "Digger's Gloves" }, { id: "armor", label: "Reinforced Shihakusho" }, { id: "haori", label: "Captain's Haori" },
+  { id: "shikai", label: "Kaiho" }, { id: "pick2", label: "Digger's Gloves" }, { id: "armor", label: "Reinforced Kuroshozoku" }, { id: "haori", label: "Captain's Haori" },
   { id: "charm", label: "Soul Charm" }, { id: "edge1", label: "Tempered Edge I" }, { id: "edge2", label: "Tempered Edge II" }, { id: "edge3", label: "Tempered Edge III" },
-  { id: "edge4", label: "Spirit King's Edge" }, { id: "royal", label: "Royal Guard Shihakusho" },
+  { id: "edge4", label: "Spirit King's Edge" }, { id: "royal", label: "Royal Guard Kuroshozoku" },
 ];
 /** Crafting tabs: everyone's first, then each race's own. Only tabs this character has recipes in are shown. */
 const TABS: { id: RecipeCat | "all"; label: string }[] = [
   { id: "all", label: "All" }, { id: "basics", label: "Basics" }, { id: "tools", label: "Tools" }, { id: "blocks", label: "Blocks" }, { id: "furniture", label: "Doors, chests & furniture" },
   { id: "weapons", label: "Weapons" }, { id: "gear", label: "Gear" },
-  { id: "zanpakuto", label: "Zanpakuto & Shikai" }, { id: "kido", label: "Kido" }, { id: "reaper_gear", label: "Shihakusho & armour" }, { id: "bankai", label: "Bankai" },
-  { id: "hollow_arts", label: "Hollow arts" }, { id: "claws", label: "Claws" }, { id: "masks", label: "Masks" }, { id: "hollow_gear", label: "Hierro & armour" }, { id: "res", label: "Evolution & Resurrección" },
-  { id: "bows", label: "Bows & blades" }, { id: "arrows", label: "Arrows & reishi" }, { id: "quincy_gear", label: "Quincy arts & armour" }, { id: "voll", label: "Vollständig & Schrift" },
+  { id: "zanpakuto", label: "Reiken & Kaiho" }, { id: "kido", label: "Jushiki" }, { id: "reaper_gear", label: "Kuroshozoku & armour" }, { id: "bankai", label: "Shinkai" },
+  { id: "hollow_arts", label: "Mukuro arts" }, { id: "claws", label: "Claws" }, { id: "masks", label: "Masks" }, { id: "hollow_gear", label: "Coraza & armour" }, { id: "res", label: "Evolution & Kaigen" },
+  { id: "bows", label: "Bows & blades" }, { id: "arrows", label: "Arrows & seirei" }, { id: "quincy_gear", label: "Seiyumi arts & armour" }, { id: "voll", label: "Seikō & Sigil" },
   { id: "realms", label: "Realms & bosses" },
 ];
 const TAB_STYLE: Record<Race, string> = { reaper: "border-[#e8e8ee] text-[#e8e8ee]", hollow: "border-[#ff5468] text-[#ff9aa6]", quincy: "border-[#5fd4ff] text-[#bfefff]" };
 
-const slotName = (s: Slot) => (s === "sword" ? "Zanpakuto" : s === "pick" ? "Soul Pick" : ITEM_NAME[s]);
+const slotName = (s: Slot) => (s === "sword" ? "Reiken" : s === "pick" ? "Soul Pick" : ITEM_NAME[s]);
 const STATION_MARK: Record<Station, string> = { bench: "🛠", furnace: "🔥", shrine: "⛩", altar: "◈" };
 const recipeIcon = (r: Recipe): IconId => (r.item ? r.item.item : r.cat === "zanpakuto" || r.cat === "bankai" ? "sword" : r.cat === "kido" || r.cat === "hollow_arts" || r.cat === "arrows" ? "scroll" : r.cat === "masks" ? "mask" : r.cat === "claws" ? "claws" : r.cat === "bows" || r.cat === "voll" ? "kojaku" : "robe");
 const BTN = "rounded-md border border-white/20 bg-black/55 px-3 py-1 text-sm backdrop-blur-sm transition-colors hover:border-[#a45cff] hover:bg-[#a45cff]/15";
@@ -177,6 +177,26 @@ function Customizer({ look, onChange }: { look: Look; onChange: (l: Look) => voi
   );
 }
 
+/** The copyright line and the credits on the title screen. */
+function Credits() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-8 font-pixel text-xs text-muted-foreground" data-testid="credits">
+      <p>© 2026 the Soulbound Worlds team. All rights reserved.</p>
+      <button onClick={() => setOpen((v) => !v)} className="mt-1 underline hover:text-foreground">{open ? "Hide credits" : "Credits"}</button>
+      {open && (
+        <div className="mx-auto mt-3 max-w-md space-y-1 rounded-sm border-2 border-border bg-card p-4 text-left">
+          <p className="text-sm text-foreground">Soulbound Worlds</p>
+          <p>Game design, story and world: the Soulbound Worlds team</p>
+          <p>Characters, races, powers and places are original to this game. Any likeness to real people or other works is coincidental.</p>
+          <p>Fonts: Pixelify Sans and Shippori Mincho (SIL Open Font License); Pixel Digits, made for this game</p>
+          <p>Built with React, TanStack Start and Supabase</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function BleachGame() {
   const qc = useQueryClient();
   const [phase, setPhase] = useState<"title" | "roll" | "play" | "mp">("title");
@@ -275,9 +295,9 @@ export function BleachGame() {
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4 py-10 text-foreground">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_30%,var(--glow),transparent_60%)]" />
       <div className="relative w-full max-w-xl text-center">
-        <p className="font-display text-sm tracking-[0.5em] text-primary">死神</p>
-        <h1 className="mt-2 font-display text-6xl font-bold tracking-tight sm:text-7xl">Soul Reaper</h1>
-        <p className="mt-1 font-pixel text-lg text-muted-foreground">a 2D sandbox of Hollows and Zanpakuto</p>
+        <p className="font-display text-sm tracking-[0.5em] text-primary">魂の世界</p>
+        <h1 className="mt-2 font-display text-6xl font-bold tracking-tight sm:text-7xl">Soulbound Worlds</h1>
+        <p className="mt-1 font-pixel text-lg text-muted-foreground">a 2D sandbox of spirit blades, masks and bows</p>
         {phase === "title" && (
           <div className="mt-10 space-y-3">
             <button onClick={start} className="w-64 rounded-sm border-2 border-primary bg-primary px-6 py-3 font-pixel text-xl text-primary-foreground transition hover:brightness-110">
@@ -289,7 +309,7 @@ export function BleachGame() {
                 Multiplayer
               </button>
             </div>
-            <p className="font-pixel text-sm text-muted-foreground">Choose Soul Reaper, Hollow or Quincy. Your power stays hidden until it awakens at level 20.</p>
+            <p className="font-pixel text-sm text-muted-foreground">Choose Tamamori, Mukuro or Seiyumi. Your power stays hidden until it awakens at level 20.</p>
             <div className="mx-auto mt-6 max-w-md rounded-sm border-2 border-border bg-card p-4 text-left font-pixel">
               {user.isLoading ? <p className="text-sm text-muted-foreground">Checking your account…</p> : userId ? (
                 <>
@@ -301,7 +321,7 @@ export function BleachGame() {
                   {worlds.data?.length === 0 && <p className="text-sm text-muted-foreground">No saved worlds yet. Create one and it saves as you play.</p>}
                   <ul className="space-y-2">
                     {worlds.data?.map((w) => {
-                      const wz = ZANPAKUTO.find((q) => q.wielder === w.wielder), at = worlds.data?.indexOf(w) ?? 0;
+                      const wz = bladeOf(w.wielder), at = worlds.data?.indexOf(w) ?? 0;
                       return (
                         <li key={w.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-sm border border-border p-2">
                           <div className="min-w-0">
@@ -365,6 +385,7 @@ export function BleachGame() {
           <span>A/D · move</span><span>Space · jump (twice in air)</span><span>1–0 / wheel · hotbar</span>
           <span>Click · attack / use</span><span>Right click · aim bow, open chest</span><span>E · inventory &amp; forge</span><span>K · character &amp; attributes</span><span>B · recipe book</span><span>J · journal &amp; quests</span><span>T · talk, read, use portals</span><span>Ctrl · dodge</span><span>R · transform</span><span>Q / F · race powers</span><span>S · drop through platforms</span>
         </div>
+        <Credits />
       </div>
     </div>
   );
@@ -534,7 +555,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
   const g = gameRef.current;
   const col = ELEMENT_COLOR[z.element];
   const swordCol = snap?.unlocked.includes("shikai") ? col : "#d8dde6";
-  const blade = snap?.revealed ? z.blade : "Zanpakuto";
+  const blade = snap?.revealed ? z.blade : "Reiken";
   const clickHotbar = (i: number) => { if (g) { g.sel = i; refresh(); } };
   const quit = async () => { if (mpPlan) { await mp.leave(); return; } await save(); onQuit(); };
   const ready = snap ? recs.filter((r) => r.ability && info(r, snap).have).length : 0;
@@ -586,7 +607,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
           <div className="absolute right-3 top-3 w-64 space-y-1 text-right text-sm">
             <div>Life {Math.ceil(snap.hp)}/{snap.maxHp}</div>
             <HeartBar hp={snap.hp} max={snap.maxHp} />
-            <div>Reiatsu {Math.floor(snap.rei)}/{snap.maxRei}</div>
+            <div>Reiki {Math.floor(snap.rei)}/{snap.maxRei}</div>
             <ReiatsuBar rei={snap.rei} max={snap.maxRei} color={col} />
             <div className="h-1.5 w-full rounded-sm bg-black/60" title={`Stamina ${Math.floor(snap.stam)}/${snap.maxStam}`} data-testid="stamina"><div className="h-full rounded-sm bg-[#f0c04a]" style={{ width: `${(snap.stam / Math.max(1, snap.maxStam)) * 100}%` }} /></div>
             <div className="flex items-center justify-end gap-1.5 text-xs" data-testid="move-chip" title={`${snap.move.name} mastery ${snap.move.lvl}: ${snap.move.perk}${snap.move.nextPerk ? `\nNext: ${snap.move.nextPerk}` : ""}`}>
@@ -596,7 +617,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
               <span className="rounded-sm bg-black/50 px-1 text-[10px] text-white/70">M{snap.move.lvl}{snap.move.next ? ` ${snap.move.xp}/${snap.move.next}` : ""}</span>
             </div>
             <button type="button" onClick={() => g?.sense()} data-testid="sense-btn" disabled={snap.sense.on || snap.sense.cd > 0}
-              title={`Spiritual Pressure Detection: feel foes, hidden breaches and chambers, treasure and people nearby (${snap.sense.cost} reiatsu)`}
+              title={`Spiritual Pressure Detection: feel foes, hidden breaches and chambers, treasure and people nearby (${snap.sense.cost} reiki)`}
               className={`ml-auto flex items-center gap-1 rounded-sm px-1.5 text-xs ${snap.sense.on ? "bg-[#9fe8ff]/30 text-white" : snap.sense.cd > 0 ? "bg-black/40 text-white/40" : "bg-black/50 text-white/85 hover:bg-white/15"}`}>
               <span className="text-white/60">[U]</span> Sense{snap.sense.on ? " · active" : snap.sense.cd > 0 ? ` · ${Math.ceil(snap.sense.cd)}s` : ""}
             </button>
@@ -604,7 +625,7 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
               {snap.points > 0 && <span className="rounded-sm bg-primary px-1.5 text-xs text-primary-foreground">+{snap.points} points · K</span>}
               <XpBar level={snap.level} xp={snap.xp} need={snap.xpNeed} points={snap.points} />
             </button>
-            <div className="pt-1 text-white/70">Day {snap.day} · {snap.time} {snap.invasion ? "☠ Hollow Invasion" : snap.night ? "☾ Night" : "☀ Day"}{snap.season ? ` · ${snap.season}` : ""}{snap.weather.kind !== "clear" ? ` · ${snap.weather.name}` : ""}</div>
+            <div className="pt-1 text-white/70">Day {snap.day} · {snap.time} {snap.invasion ? "☠ Mukuro Invasion" : snap.night ? "☾ Night" : "☀ Day"}{snap.season ? ` · ${snap.season}` : ""}{snap.weather.kind !== "clear" ? ` · ${snap.weather.name}` : ""}</div>
             {snap.event && <div className="text-[#c9a7ff]" title={snap.event.text} data-testid="world-event">✦ {snap.event.name}</div>}
             <div className="text-white/70">{snap.place}{snap.depth > 0 ? ` · depth ${snap.depth}` : ""}</div>
             <div className="font-display text-lg" style={{ color: col }}>{snap.revealed ? z.blade : snap.char.races.map((r) => RACE_NAME[r]).join(" + ")}{snap.bankai ? ` · ${(snap.forms.find((f) => f.id === snap.form)?.name ?? "Released").toUpperCase()}` : ""}{snap.hollow > 0 ? ` · MASK ${Math.ceil(snap.hollow)}s` : ""}</div>
@@ -943,7 +964,7 @@ function ChallengePanel({ snap, game, onClose }: { snap: Snapshot; game: Game; o
   const ch = snap.challenge, [pick, setPick] = useState<string>(ch.bosses.find((b) => b.beaten)?.id ?? ""), [mods, setMods] = useState<string[]>([]), [, redraw] = useState(0);
   const boss = ch.bosses.find((b) => b.id === pick), n = mods.length;
   const diff = game.challengeDifficulty(mods as never);
-  const pays = [`${4 + 3 * n} Breach Shards`, `${4 + 4 * n} Spirit Crystals`, ...(n >= 2 ? [`${1 + Math.floor(n / 3)} Mastery Ember`] : []), ...(n >= 3 ? [`${n - 2} Menos Core`] : []), ...(n >= 5 ? ["an Ancient Inscription"] : [])];
+  const pays = [`${4 + 3 * n} Breach Shards`, `${4 + 4 * n} Spirit Crystals`, ...(n >= 2 ? [`${1 + Math.floor(n / 3)} Mastery Ember`] : []), ...(n >= 3 ? [`${n - 2} Coloso Core`] : []), ...(n >= 5 ? ["an Ancient Inscription"] : [])];
   return (
     <div className="absolute left-1/2 top-1/2 z-30 max-h-[86%] w-[42rem] max-w-[96%] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border border-[#ff5468]/40 bg-[#0b0508]/95 p-4 text-sm shadow-2xl" data-testid="challenge-panel"
       onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>

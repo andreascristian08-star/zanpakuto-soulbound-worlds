@@ -6,7 +6,7 @@ import type { WType } from "./rpg";
 // ---------- race movement ----------
 export type MoveStyle = "shunpo" | "sonido" | "hirenkyaku";
 export const MOVE_OF: Record<Race, MoveStyle> = { reaper: "shunpo", hollow: "sonido", quincy: "hirenkyaku" };
-export const MOVE_NAME: Record<MoveStyle, string> = { shunpo: "Shunpo", sonido: "Sonido", hirenkyaku: "Hirenkyaku" };
+export const MOVE_NAME: Record<MoveStyle, string> = { shunpo: "Shunsoku", sonido: "Zumbido", hirenkyaku: "Kosoku" };
 export const MOVE_COLOR: Record<MoveStyle, string> = { shunpo: "#e8f0ff", sonido: "#7a2bd6", hirenkyaku: "#5fd4ff" };
 /** Movement mastery: experience for each level (0..5). Each use gives 1, an attack slipped by moving gives 4. */
 export const MOVE_XP = [0, 15, 50, 120, 240, 420];
@@ -30,9 +30,9 @@ export function moveStats(style: MoveStyle, lvl: number): MoveStats {
 }
 /** What the next mastery level brings, for the character screen. */
 export const MOVE_PERKS: Record<MoveStyle, string[]> = {
-  shunpo: ["Flash step along the ground", "Shunpo in the air", "Two steps in a row", "A swing right after becomes a dash strike", "Three steps in a row", "Longest reach, shortest wait"],
-  sonido: ["A sharp burst, any direction", "Sonido in the air", "A hit soon after brings it back; dash strike", "Two bursts in a row", "Further and faster", "Three bursts in a row"],
-  hirenkyaku: ["Glide on reishi, any direction, even in the air", "Further, cheaper", "Further, cheaper", "Two glides in a row", "Draw the bow at once after a glide", "Three glides in a row"],
+  shunpo: ["Flash step along the ground", "Shunsoku in the air", "Two steps in a row", "A swing right after becomes a dash strike", "Three steps in a row", "Longest reach, shortest wait"],
+  sonido: ["A sharp burst, any direction", "Zumbido in the air", "A hit soon after brings it back; dash strike", "Two bursts in a row", "Further and faster", "Three bursts in a row"],
+  hirenkyaku: ["Glide on seirei, any direction, even in the air", "Further, cheaper", "Further, cheaper", "Two glides in a row", "Draw the bow at once after a glide", "Three glides in a row"],
 };
 
 // ---------- guard and parry ----------
@@ -73,7 +73,7 @@ export type EliteId = (typeof ELITES)[number];
 export const ELITE_NAME: Record<EliteId, string> = { swift: "Swift", armoured: "Armoured", corrupted: "Corrupted", hunter: "Hunter", elite: "Elite", ancient: "Ancient" };
 export const ELITE_COLOR: Record<EliteId, string> = { swift: "#7ff0ff", armoured: "#b9c0cc", corrupted: "#a43cff", hunter: "#ff4a3a", elite: "#ffd23c", ancient: "#e8e4dc" };
 export const ELITE_DESC: Record<EliteId, string> = {
-  swift: "moves and attacks far faster", armoured: "wears heavy plates: break them with heavy blows", corrupted: "drains life and reiatsu near it and bursts when it falls",
+  swift: "moves and attacks far faster", armoured: "wears heavy plates: break them with heavy blows", corrupted: "drains life and reiki near it and bursts when it falls",
   hunter: "always knows where you are", elite: "throws its power in a spread", ancient: "very strong, and hides its presence: sense it to see it",
 };
 /** Life and damage multipliers by variant. */

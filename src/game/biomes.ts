@@ -7,7 +7,7 @@
 export type LBiome = "forest" | "plains" | "town" | "mountain" | "bamboo" | "coast" | "village" | "cemetery" | "corruption" | "river" | "snow" | "desert";
 export const LBIOMES: LBiome[] = ["forest", "plains", "town", "mountain", "bamboo", "coast", "village", "cemetery", "corruption", "river", "snow", "desert"];
 export const LBIOME_NAME: Record<LBiome, string> = {
-  forest: "Dense Forest", plains: "Flower Fields", town: "Karakura Town", mountain: "The Mountains", bamboo: "Bamboo Forest", coast: "The Coast",
+  forest: "Dense Forest", plains: "Flower Fields", town: "Hoshimiya Town", mountain: "The Mountains", bamboo: "Bamboo Forest", coast: "The Coast",
   village: "Abandoned Village", cemetery: "Old Cemetery", corruption: "Spiritual Corruption", river: "River Valley", snow: "Frozen Peaks", desert: "Pale Dunes",
 };
 export type Rarity = "common" | "uncommon" | "rare" | "very rare";

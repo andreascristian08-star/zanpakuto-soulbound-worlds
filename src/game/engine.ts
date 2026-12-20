@@ -98,7 +98,7 @@ const TILE_COLOR: Record<number, string> = {
   47: "#8d8a7a", 48: "#3b1a5a", 49: "#f1ead8", 50: "#8f8ca8", 51: "#ecebe4", 52: "#d9b44a",
 };
 /** The colour of the dark underground, and how much light a cave holds near the surface, by realm. */
-const MAP_SITE_NAME: Record<SiteKind, string> = { house: "House", sky: "Sky island", cave: "Cave", ruin: "Ruins", deepruin: "Deep ruins", rift: "Rift", camp: "Camp", village: "Village", gate: "Gate", hall: "Hall", barracks: "Barracks", lab: "Laboratory", arrival: "Arrival", senkaimon: "Senkaimon" };
+const MAP_SITE_NAME: Record<SiteKind, string> = { house: "House", sky: "Sky island", cave: "Cave", ruin: "Ruins", deepruin: "Deep ruins", rift: "Rift", camp: "Camp", village: "Village", gate: "Gate", hall: "Hall", barracks: "Barracks", lab: "Laboratory", arrival: "Arrival", senkaimon: "Kamimon" };
 /** A teammate's colour on the map, the same on every screen. */
 export function teamColor(id: string) { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return `hsl(${h % 360} 85% 62%)`; }
 /** Bow draw: three stages, each with its own damage and arrow speed. */
@@ -164,25 +164,25 @@ export const ITEMS = ["dirt", "stone", "wood", "planks", "torch", "shrine", "sha
   "breachshard", "ember", "inscription", ...BLOCK_ITEM_KEYS, "boat", "pearl", "tide_charm"] as const;
 export type Item = (typeof ITEMS)[number];
 export const ITEM_NAME: Record<Item, string> = {
-  dirt: "Dirt", stone: "Stone", wood: "Oak Wood", planks: "Planks", torch: "Torch", shrine: "Zanpakuto Shrine",
-  shard: "Reishi Shard", crystal: "Spirit Crystal", mask: "Hollow Mask Fragment", core: "Menos Core", sekki: "Sekkiseki",
-  sand: "White Sand", snow: "Snow", bait: "Hollow Bait", hogyoku: "Hogyoku Fragment",
-  lantern: "Reishi Lantern", brick: "Stone Brick", elixir: "Healing Elixir", candy: "Soul Candy",
+  dirt: "Dirt", stone: "Stone", wood: "Oak Wood", planks: "Planks", torch: "Torch", shrine: "Reiken Shrine",
+  shard: "Seirei Shard", crystal: "Spirit Crystal", mask: "Mukuro Mask Fragment", core: "Coloso Core", sekki: "Fuseki",
+  sand: "White Sand", snow: "Snow", bait: "Mukuro Bait", hogyoku: "Negai Orb Fragment",
+  lantern: "Seirei Lantern", brick: "Stone Brick", elixir: "Healing Elixir", candy: "Soul Candy",
   coal: "Coal", iron: "Iron Ore", ironbar: "Iron Bar", clay: "Clay", sandstone: "Sandstone", ice: "Ice", deepstone: "Deepstone", quartz: "Quartz",
   glass: "Glass", sandbrick: "Sandstone Brick", snowbrick: "Snow Brick", icebrick: "Ice Brick", claybrick: "Red Brick", deepbrick: "Deepstone Brick", ironblock: "Iron Plating",
-  shardblock: "Reishi Block", crystalblock: "Crystal Block", rooftile: "Roof Tile", shoji: "Shoji Wall", quartzblock: "Quartz Pillar", platform: "Wood Platform", fence: "Fence",
+  shardblock: "Seirei Block", crystalblock: "Crystal Block", rooftile: "Roof Tile", shoji: "Shoji Wall", quartzblock: "Quartz Pillar", platform: "Wood Platform", fence: "Fence",
   bench: "Workbench", furnace: "Furnace", bed: "Futon", campfire: "Campfire", bookshelf: "Bookshelf", paperlamp: "Paper Lantern",
-  door: "Wooden Door", irondoor: "Iron Door", shojidoor: "Shoji Door", bomb: "Kido Bomb",
-  pick_stone: "Stone Pickaxe", pick_iron: "Iron Pickaxe", pick_reishi: "Reishi Pickaxe", pick_crystal: "Crystal Pickaxe",
-  axe_stone: "Stone Axe", axe_iron: "Iron Axe", axe_reishi: "Reishi Axe", shovel_stone: "Stone Shovel", shovel_iron: "Iron Shovel", shovel_reishi: "Reishi Shovel",
-  garganta: "Garganta", senkaimon: "Senkaimon", moon: "Moonstone", whitewall: "Seireitei Wall", relic: "Lost Memento", gillian: "Gillian Mask", horn: "Hollow King's Horn",
-  sigil: "Garganta Sigil", butterfly: "Hell Butterfly", thread: "Reishi Thread", seal: "Court Seal", parcel: "Wrapped Parcel",
-  claws: "Hollow Claws", boneclaws: "Bone Claws", adjuclaws: "Adjuchas Talons", vastoclaws: "Vasto Lorde Talons", kojaku: "Kojaku Spirit Bow", ginrei: "Ginrei Kojaku", heilig: "Heilig Bogen", kingbow: "Bow of the Lichtreich",
-  seele: "Seele Schneider", knife: "Iron Knife", dagger: "Reishi Dagger", fangblade: "Arrancar Fang", ironsword: "Iron Katana", reishiblade: "Reishi Blade", shortbow: "Short Bow", longbow: "Long Bow", arrow: "Arrow",
-  chest: "Wooden Chest", beacon: "Arrancar Beacon", fang: "Kyoru's Fang", lure: "Angler's Lure", respec: "Kikanshinki",
-  frag_menos: "Menos Grande Fragment", frag_kyoru: "Kyoru Fragment", frag_fischer: "Grand Fischer Fragment", frag_living4: "Fourth Shadow Fragment", gkey: "Garganta Key", altar: "Rift Altar",
+  door: "Wooden Door", irondoor: "Iron Door", shojidoor: "Shoji Door", bomb: "Jushiki Bomb",
+  pick_stone: "Stone Pickaxe", pick_iron: "Iron Pickaxe", pick_reishi: "Seirei Pickaxe", pick_crystal: "Crystal Pickaxe",
+  axe_stone: "Stone Axe", axe_iron: "Iron Axe", axe_reishi: "Seirei Axe", shovel_stone: "Stone Shovel", shovel_iron: "Iron Shovel", shovel_reishi: "Seirei Shovel",
+  garganta: "Grieta", senkaimon: "Kamimon", moon: "Moonstone", whitewall: "Seiten Court Wall", relic: "Lost Memento", gillian: "Coloso Mask", horn: "Mukuro King's Horn",
+  sigil: "Grieta Sigil", butterfly: "Guide Butterfly", thread: "Seirei Thread", seal: "Court Seal", parcel: "Wrapped Parcel",
+  claws: "Mukuro Claws", boneclaws: "Bone Claws", adjuclaws: "Cazador Talons", vastoclaws: "Rey Vacío Talons", kojaku: "Hoshiyumi Spirit Bow", ginrei: "Gekko Hoshiyumi", heilig: "Hiya Bogen", kingbow: "Bow of the Lichtreich",
+  seele: "Tamakiri", knife: "Iron Knife", dagger: "Seirei Dagger", fangblade: "Rotos Fang", ironsword: "Iron Katana", reishiblade: "Seirei Blade", shortbow: "Short Bow", longbow: "Long Bow", arrow: "Arrow",
+  chest: "Wooden Chest", beacon: "Rotos Beacon", fang: "Kyoru's Fang", lure: "Angler's Lure", respec: "Kioku Charm",
+  frag_menos: "Coloso Fragment", frag_kyoru: "Kyoru Fragment", frag_fischer: "El Pescador Fragment", frag_living4: "Fourth Shadow Fragment", gkey: "Grieta Key", altar: "Rift Altar",
   chest2: "Reinforced Chest", chest3: "Iron Chest", chest4: "Advanced Chest", chest5: "Legendary Chest",
-  essence: "Hollow Essence", ginto: "Gintō Tube",
+  essence: "Mukuro Essence", ginto: "Gin Vial Tube",
   pine_wood: "Pine Wood", birch_wood: "Birch Wood", dark_wood: "Dark Wood", ancient_wood: "Ancient Wood", dead_wood: "Dead Wood", sakura_wood: "Sakura Wood",
   pine_planks: "Pine Planks", birch_planks: "Birch Planks", dark_planks: "Dark Planks", ancient_planks: "Ancient Planks", sakura_planks: "Sakura Planks", ancientbow: "Ancient Bow", hammer: "Builder's Hammer",
   breachshard: "Breach Shard", ember: "Mastery Ember", inscription: "Ancient Inscription", ...BLOCK_NAME,
@@ -223,7 +223,7 @@ export const TOOLS: Partial<Record<Item, Tool>> = {
 const SOUL_PICK: Tool = { kind: "pick", power: 1, tier: 0, all: true };
 export const toolOf = (s: Slot | null | undefined): Tool | undefined => (s === "pick" ? SOUL_PICK : s && s !== "sword" ? TOOLS[s] : undefined);
 export type Station = "bench" | "furnace" | "shrine" | "altar";
-export const STATION_NAME: Record<Station, string> = { bench: "Workbench", furnace: "Furnace", shrine: "Zanpakuto Shrine", altar: "Rift Altar" };
+export const STATION_NAME: Record<Station, string> = { bench: "Workbench", furnace: "Furnace", shrine: "Reiken Shrine", altar: "Rift Altar" };
 const DROP: Record<number, Item> = { 1: "dirt", 2: "dirt", 3: "stone", 4: "wood", 6: "shard", 7: "crystal", 8: "sekki", 9: "planks", 10: "shrine", 11: "torch", 12: "sand", 13: "sandstone", 14: "snow", 15: "ice", 18: "quartz", 20: "deepstone", 22: "lantern", 23: "brick",
   24: "bench", 25: "furnace", 26: "glass", 27: "sandbrick", 28: "snowbrick", 29: "icebrick", 30: "claybrick", 31: "deepbrick", 32: "ironblock", 33: "shardblock", 34: "crystalblock",
   35: "rooftile", 36: "shoji", 37: "quartzblock", 38: "platform", 39: "fence", 40: "door", 41: "irondoor", 42: "shojidoor", 43: "bed", 44: "campfire", 45: "bookshelf", 46: "paperlamp", 48: "garganta", 49: "senkaimon", 50: "moon", 51: "whitewall", 52: "relic", 53: "chest", 54: "altar", 55: "chest2", 56: "chest3", 57: "chest4", 58: "chest5" };
@@ -253,60 +253,60 @@ const REPLACE = new Set<number>([...FOLIAGE, ...DECO]);
 
 export type Slot = "sword" | "pick" | Item;
 export const ITEM_DESC: Record<Slot, string> = {
-  sword: "Your zanpakuto. Click to slash; three hits make a combo.", pick: "Digs anything at a steady pace. Crafted pickaxes, axes and shovels are faster at their own job.",
+  sword: "Your reiken. Click to slash; three hits make a combo.", pick: "Digs anything at a steady pace. Crafted pickaxes, axes and shovels are faster at their own job.",
   dirt: "A block you can place.", stone: "A sturdy block you can place.", wood: "Place it as a log, or turn it into planks and torches.", planks: "A building block.",
   torch: "Place it to light up the dark.", shrine: "Place it, then stand near it to forge abilities.",
   shard: "Blue ore from caves. Used for most abilities.", crystal: "Purple ore from deep below. Used for strong abilities.",
-  mask: "Dropped by Hollows.", core: "Dropped by Menos.", sekki: "Almost unbreakable stone.",
-  sand: "White sand from the pale dunes and Hueco Mundo.", snow: "Snow from the Frozen Peaks.",
-  bait: "Crush it above ground at night to draw out the Menos Grande.", hogyoku: "Left behind by the Vasto Lorde. Unlocks your final technique.",
+  mask: "Dropped by Mukuro.", core: "Dropped by Coloso.", sekki: "Almost unbreakable stone.",
+  sand: "White sand from the pale dunes and Páramo Blanco.", snow: "Snow from the Frozen Peaks.",
+  bait: "Crush it above ground at night to draw out the Coloso.", hogyoku: "Left behind by the Rey Vacío. Unlocks your final technique.",
   lantern: "A bright light that reaches further than a torch.", brick: "A tough, tidy building block.",
-  elixir: "Click to drink: restores 60 life.", candy: "Click to eat: refills your reiatsu.",
+  elixir: "Click to drink: restores 60 life.", candy: "Click to eat: refills your reiki.",
   coal: "Sometimes falls out of stone. Fuel for torches, bars and bombs.", iron: "Sometimes falls out of stone, more often from Deepstone. Smelt it into bars.",
   ironbar: "Smelted at a Furnace. Makes strong tools.", clay: "Sometimes found when digging dirt. Fire it into bricks and roof tiles.",
-  sandstone: "Hard-packed sand from under the dunes.", ice: "Clear ice from the Frozen Peaks.", deepstone: "Dark stone from far below.", quartz: "Cut from the white trees of the dunes and Hueco Mundo.",
+  sandstone: "Hard-packed sand from under the dunes.", ice: "Clear ice from the Frozen Peaks.", deepstone: "Dark stone from far below.", quartz: "Cut from the white trees of the dunes and Páramo Blanco.",
   glass: "A see-through block, smelted from sand.", sandbrick: "A warm desert building block.", snowbrick: "A bright building block.", icebrick: "A frosty building block.",
   claybrick: "A classic red building block.", deepbrick: "A dark, heavy building block.", ironblock: "Riveted metal plating.",
-  shardblock: "A softly glowing blue block.", crystalblock: "A softly glowing purple block.", rooftile: "Blue-grey tiles for Seireitei roofs.", shoji: "A light paper wall.",
+  shardblock: "A softly glowing blue block.", crystalblock: "A softly glowing purple block.", rooftile: "Blue-grey tiles for Seiten Court roofs.", shoji: "A light paper wall.",
   quartzblock: "A white fluted pillar.", platform: "Jump up through it, stand on it, hold S to drop down.", fence: "A decorative fence you can walk past.",
   bench: "Place it, then stand near it to craft tools, doors and blocks.", furnace: "Place it, then stand near it to smelt bars, glass and bricks.",
   bed: "Place it to make that spot your respawn point.", campfire: "Lights the area and heals you while you stand close.", bookshelf: "Makes a room feel lived in.",
-  paperlamp: "A warm hanging light.", door: "Opens for you, keeps Hollows out. Two blocks tall.", irondoor: "A heavy door that opens only for you.", shojidoor: "A sliding paper door.",
-  bomb: "Click to throw. Blows up blocks and Hollows.",
-  pick_stone: "Mines stone and ore faster than the Soul Pick.", pick_iron: "Mines stone and ore much faster.", pick_reishi: "Very fast, and can break Sekkiseki.", pick_crystal: "The fastest pickaxe there is.",
+  paperlamp: "A warm hanging light.", door: "Opens for you, keeps Mukuro out. Two blocks tall.", irondoor: "A heavy door that opens only for you.", shojidoor: "A sliding paper door.",
+  bomb: "Click to throw. Blows up blocks and Mukuro.",
+  pick_stone: "Mines stone and ore faster than the Soul Pick.", pick_iron: "Mines stone and ore much faster.", pick_reishi: "Very fast, and can break Fuseki.", pick_crystal: "The fastest pickaxe there is.",
   axe_stone: "Chops trees and wooden things twice as fast.", axe_iron: "Chops trees and wooden things very fast.", axe_reishi: "Fells a tree in a blink.",
   shovel_stone: "Digs dirt, sand and snow twice as fast.", shovel_iron: "Digs dirt, sand and snow very fast.", shovel_reishi: "Tunnels through soft ground in a blink.",
-  garganta: "A tear between worlds. Place it, stand beside it and press T to cross to Hueco Mundo.", senkaimon: "The gate of souls. Place it, stand beside it and press T to cross to Soul Society.",
-  moon: "Pale ore found only under Hueco Mundo.", whitewall: "The white plaster blocks of the Seireitei.", relic: "Left behind in old ruins. Some people would like one.",
-  gillian: "The mask of the Menos Grande. It still remembers the tear it came through.", horn: "Blow it in Hueco Mundo to challenge the Vasto Lorde.",
-  sigil: "Only earned from a quest. Set into a Rift Altar, it lets a Garganta Key be fused there.", butterfly: "Only earned from quests. Hold it and click: it flutters towards the nearest Senkaimon gate.",
-  thread: "Only earned from quests. Woven into the finest shihakusho.", seal: "Only earned from quests. Marks you as trusted by the court.", parcel: "Someone is waiting for this. Carry it to them.",
-  claws: "A Hollow's own claws. Fast, short, and every hit feeds you.", boneclaws: "Claws layered in bone. Still feed you.", adjuclaws: "Talons of an Adjuchas. Wounds keep bleeding.", vastoclaws: "Talons fit for a Vasto Lorde.",
-  kojaku: "A Quincy's bow of gathered spirit. Hold right click to aim, hold left click to draw, release to fire. Spends reiatsu, never arrows.", ginrei: "A finer spirit bow: stronger, faster arrows.",
+  garganta: "A tear between worlds. Place it, stand beside it and press T to cross to Páramo Blanco.", senkaimon: "The gate of souls. Place it, stand beside it and press T to cross to Takamahara.",
+  moon: "Pale ore found only under Páramo Blanco.", whitewall: "The white plaster blocks of the Seiten Court.", relic: "Left behind in old ruins. Some people would like one.",
+  gillian: "The mask of the Coloso. It still remembers the tear it came through.", horn: "Blow it in Páramo Blanco to challenge the Rey Vacío.",
+  sigil: "Only earned from a quest. Set into a Rift Altar, it lets a Grieta Key be fused there.", butterfly: "Only earned from quests. Hold it and click: it flutters towards the nearest Kamimon gate.",
+  thread: "Only earned from quests. Woven into the finest kuroshozoku.", seal: "Only earned from quests. Marks you as trusted by the court.", parcel: "Someone is waiting for this. Carry it to them.",
+  claws: "A Mukuro's own claws. Fast, short, and every hit feeds you.", boneclaws: "Claws layered in bone. Still feed you.", adjuclaws: "Talons of an Cazador. Wounds keep bleeding.", vastoclaws: "Talons fit for a Rey Vacío.",
+  kojaku: "A Seiyumi's bow of gathered spirit. Hold right click to aim, hold left click to draw, release to fire. Spends reiki, never arrows.", ginrei: "A finer spirit bow: stronger, faster arrows.",
   heilig: "A great bow of holy light. Its arrows pass through enemies.", kingbow: "The bow carried before the hidden empire's king.",
-  seele: "A humming blade of reishi. Quincy call it an arrow. Each hit restores your reiatsu.", knife: "Small and very quick. Anyone can use it.", dagger: "A quick blade that leaves bleeding wounds.",
-  fangblade: "Forged from Kyoru's Fang. You move faster while holding it.", ironsword: "A plain, honest sword. Anyone can use it.", reishiblade: "A sword edged with reishi. Its hits slow the target.",
+  seele: "A humming blade of seirei. Seiyumi call it an arrow. Each hit restores your reiki.", knife: "Small and very quick. Anyone can use it.", dagger: "A quick blade that leaves bleeding wounds.",
+  fangblade: "Forged from Kyoru's Fang. You move faster while holding it.", ironsword: "A plain, honest sword. Anyone can use it.", reishiblade: "A sword edged with seirei. Its hits slow the target.",
   shortbow: "A wooden bow. Hold right click to aim, left click to draw and release. Uses arrows.", longbow: "A longer bow: harder hits, flatter flight. Uses arrows.", arrow: "Ammunition for wooden bows.",
   chest: "Place it, then right click it (or press T beside it) to store items: 20 slots. It can be renamed.", beacon: "Light it at the scorched crater. Something with a sword will answer.",
-  fang: "The broken sword-tip of the Arrancar Kyoru. A smith could use it.", lure: "What is left of Grand Fischer's lure. It still looks a little like someone.", respec: "A memory replacer. Use it to take back every attribute point you have spent.",
-  frag_menos: "A shard of the giant's mask, still humming. Only Menos Grande leaves one. One of the fragments of a Garganta Key.",
-  frag_kyoru: "A splinter of Kyoru's blade that will not stop vibrating. Only he leaves one. One of the fragments of a Garganta Key.",
-  frag_fischer: "A scale from the angler's lure, warm to the touch. Only Grand Fischer leaves one. One of the fragments of a Garganta Key.",
-  frag_living4: "A fragment of the fourth shadow. Nobody has seen it yet. One of the fragments of a Garganta Key.",
-  gkey: "Forged from the fragments of every great Hollow of the Living World. Use it to tear the sky open: to Hueco Mundo, and back. It never wears out. It cannot open Soul Society's gates.",
-  altar: "A stone that remembers the shape of the sky. Place it: Garganta Keys are fused at it.",
+  fang: "The broken sword-tip of the Rotos Kyoru. A smith could use it.", lure: "What is left of El Pescador's lure. It still looks a little like someone.", respec: "A memory replacer. Use it to take back every attribute point you have spent.",
+  frag_menos: "A shard of the giant's mask, still humming. Only Coloso leaves one. One of the fragments of a Grieta Key.",
+  frag_kyoru: "A splinter of Kyoru's blade that will not stop vibrating. Only he leaves one. One of the fragments of a Grieta Key.",
+  frag_fischer: "A scale from the angler's lure, warm to the touch. Only El Pescador leaves one. One of the fragments of a Grieta Key.",
+  frag_living4: "A fragment of the fourth shadow. Nobody has seen it yet. One of the fragments of a Grieta Key.",
+  gkey: "Forged from the fragments of every great Mukuro of the Living World. Use it to tear the sky open: to Páramo Blanco, and back. It never wears out. It cannot open Takamahara's gates.",
+  altar: "A stone that remembers the shape of the sky. Place it: Grieta Keys are fused at it.",
   chest2: "Oak boards bound with iron bands. Place it and right click it: 30 slots.",
-  chest3: "A riveted iron box that shrugs off Hollow claws. Place it and right click it: 40 slots.",
-  chest4: "Reishi-sealed plating, cold to the touch. Place it and right click it: 50 slots.",
-  chest5: "Gold and spirit crystal, with a Hogyoku shard set in its lock. Place it and right click it: 60 slots.",
-  essence: "What is left when a Hollow devours enough of its kind. The stuff a Hollow evolves from.",
-  ginto: "A silver tube of stored reishi. Use it to refill your reiatsu.",
+  chest3: "A riveted iron box that shrugs off Mukuro claws. Place it and right click it: 40 slots.",
+  chest4: "Seirei-sealed plating, cold to the touch. Place it and right click it: 50 slots.",
+  chest5: "Gold and spirit crystal, with a Negai Orb shard set in its lock. Place it and right click it: 60 slots.",
+  essence: "What is left when a Mukuro devours enough of its kind. The stuff a Mukuro evolves from.",
+  ginto: "A silver tube of stored seirei. Use it to refill your reiki.",
   pine_wood: "Resinous wood from evergreens. Place it as a log, make pine planks, or torches that burn long.",
   birch_wood: "Pale, papery wood. Place it as a log, make birch planks, or shoji paper walls.",
   dark_wood: "Near-black wood from the dark groves. Place it as a log, or make dark planks and sturdy chests.",
   ancient_wood: "Wood from a tree older than the town. Place it as a log, make ancient planks, or a bow.",
   dead_wood: "Dry, grey and brittle. Place it as a log, or burn it into charcoal and torches.",
-  sakura_wood: "Pink-hearted cherry wood. Place it as a log, or make sakura planks and Soul Reaper gear.",
+  sakura_wood: "Pink-hearted cherry wood. Place it as a log, or make sakura planks and Tamamori gear.",
   pine_planks: "A warm golden building block.", birch_planks: "A pale, clean building block.", dark_planks: "A dark, elegant building block.",
   ancient_planks: "A deep brown building block, heavy with age.", sakura_planks: "A soft pink building block.",
   ancientbow: "A bow carved from ancient wood. Right click to aim, left click to shoot. Uses arrows.",
@@ -470,14 +470,14 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "birchshoji", cat: "blocks", name: "Shoji Wall ×6 (birch)", desc: "Birch bark makes the best paper", cost: { birch_wood: 1, birch_planks: 1 }, station: "bench", item: { item: "shoji", n: 6 } },
     { id: "pineplatform", cat: "blocks", name: "Wood Platform ×4 (pine)", desc: "Jump up through it, hold S to drop down", cost: { pine_planks: 1 }, station: "bench", item: { item: "platform", n: 4 } },
     { id: "darkchest", cat: "furniture", name: "Reinforced Chest (dark wood)", desc: "30 slots. Dark wood needs less iron", cost: { chest: 1, dark_planks: 10, ironbar: 2 }, station: "bench", item: { item: "chest2", n: 1 } },
-    { id: "darkdoor", cat: "furniture", name: "Wooden Door (dark wood)", desc: "Opens for you, keeps Hollows out", cost: { dark_planks: 6 }, station: "bench", item: { item: "door", n: 1 } },
+    { id: "darkdoor", cat: "furniture", name: "Wooden Door (dark wood)", desc: "Opens for you, keeps Mukuro out", cost: { dark_planks: 6 }, station: "bench", item: { item: "door", n: 1 } },
     { id: "sakurashelf", cat: "furniture", name: "Bookshelf (sakura)", desc: "Makes a room feel lived in", cost: { sakura_planks: 6 }, station: "bench", item: { item: "bookshelf", n: 1 } },
     { id: "ancientbench", cat: "furniture", name: "Workbench (ancient wood)", desc: "Place it to craft tools, doors and blocks", cost: { ancient_planks: 4 }, item: { item: "bench", n: 1 } },
     { id: "ancientbow", cat: "weapons", name: "Ancient Bow", desc: "Upgrade of the long bow, strung on ancient wood", cost: { longbow: 1, ancient_wood: 4, crystal: 2 }, station: "bench", item: { item: "ancientbow", n: 1 } },
     { id: "torch", cat: "basics", name: "Torch ×3", desc: "Lights up caves", cost: { wood: 1 }, item: { item: "torch", n: 3 } },
     { id: "brick", cat: "basics", name: "Stone Brick ×4", desc: "A tough, tidy building block", cost: { stone: 2 }, item: { item: "brick", n: 4 } },
-    { id: "lantern", cat: "basics", name: "Reishi Lantern ×2", desc: "Much brighter than a torch", cost: { shard: 2, planks: 1 }, item: { item: "lantern", n: 2 } },
-    { id: "shrine", cat: "basics", name: "Zanpakuto Shrine", desc: "Place it to forge abilities", cost: { stone: 15, planks: 10 }, item: { item: "shrine", n: 1 } },
+    { id: "lantern", cat: "basics", name: "Seirei Lantern ×2", desc: "Much brighter than a torch", cost: { shard: 2, planks: 1 }, item: { item: "lantern", n: 2 } },
+    { id: "shrine", cat: "basics", name: "Reiken Shrine", desc: "Place it to forge abilities", cost: { stone: 15, planks: 10 }, item: { item: "shrine", n: 1 } },
     { id: "torch2", cat: "basics", name: "Torch ×8", desc: "Coal burns longer than bare wood", cost: { coal: 1, wood: 1 }, item: { item: "torch", n: 8 } },
     { id: "bench", cat: "basics", name: "Workbench", desc: "Place it to craft tools, doors and blocks", cost: { planks: 8 }, item: { item: "bench", n: 1 } },
     { id: "hammer", cat: "basics", name: "Builder's Hammer", desc: "Place blocks as background walls behind the world, and take back the ones you placed", cost: { wood: 6, stone: 4 }, item: { item: "hammer", n: 1 } },
@@ -490,11 +490,11 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "pick_iron", cat: "tools", name: "Iron Pickaxe", desc: "Mines stone and ore 2.4× faster", cost: { ironbar: 5, wood: 3 }, station: "bench", item: { item: "pick_iron", n: 1 } },
     { id: "axe_iron", cat: "tools", name: "Iron Axe", desc: "Chops trees and wood 3.5× faster", cost: { ironbar: 4, wood: 3 }, station: "bench", item: { item: "axe_iron", n: 1 } },
     { id: "shovel_iron", cat: "tools", name: "Iron Shovel", desc: "Digs dirt, sand and snow 3.5× faster", cost: { ironbar: 3, wood: 3 }, station: "bench", item: { item: "shovel_iron", n: 1 } },
-    { id: "pick_reishi", cat: "tools", name: "Reishi Pickaxe", desc: "3.4× faster, and breaks Sekkiseki", cost: { shard: 12, ironbar: 3 }, station: "bench", item: { item: "pick_reishi", n: 1 } },
-    { id: "axe_reishi", cat: "tools", name: "Reishi Axe", desc: "Chops trees and wood 5× faster", cost: { shard: 10, ironbar: 2 }, station: "bench", item: { item: "axe_reishi", n: 1 } },
-    { id: "shovel_reishi", cat: "tools", name: "Reishi Shovel", desc: "Digs dirt, sand and snow 5× faster", cost: { shard: 8, ironbar: 2 }, station: "bench", item: { item: "shovel_reishi", n: 1 } },
+    { id: "pick_reishi", cat: "tools", name: "Seirei Pickaxe", desc: "3.4× faster, and breaks Fuseki", cost: { shard: 12, ironbar: 3 }, station: "bench", item: { item: "pick_reishi", n: 1 } },
+    { id: "axe_reishi", cat: "tools", name: "Seirei Axe", desc: "Chops trees and wood 5× faster", cost: { shard: 10, ironbar: 2 }, station: "bench", item: { item: "axe_reishi", n: 1 } },
+    { id: "shovel_reishi", cat: "tools", name: "Seirei Shovel", desc: "Digs dirt, sand and snow 5× faster", cost: { shard: 8, ironbar: 2 }, station: "bench", item: { item: "shovel_reishi", n: 1 } },
     { id: "pick_crystal", cat: "tools", name: "Crystal Pickaxe", desc: "The fastest pickaxe: 5× faster", cost: { crystal: 12, ironbar: 4 }, station: "shrine", item: { item: "pick_crystal", n: 1 } },
-    { id: "bomb", cat: "tools", name: "Kido Bomb ×3", desc: "Throw it to blow up blocks and Hollows", cost: { coal: 2, shard: 1 }, station: "bench", item: { item: "bomb", n: 3 } },
+    { id: "bomb", cat: "tools", name: "Jushiki Bomb ×3", desc: "Throw it to blow up blocks and Mukuro", cost: { coal: 2, shard: 1 }, station: "bench", item: { item: "bomb", n: 3 } },
     { id: "glass", cat: "blocks", name: "Glass ×2", desc: "A see-through block", cost: { sand: 2 }, station: "furnace", item: { item: "glass", n: 2 } },
     { id: "bamboo_planks", cat: "blocks", name: "Bamboo Planks ×4", desc: "Light planks split from bamboo", cost: { bamboo: 1 }, item: { item: "bamboo_planks", n: 4 } },
     { id: "moss_brick", cat: "blocks", name: "Mossy Bricks ×2", desc: "Old-looking bricks for ruins and shrines", cost: { brick: 2, vine: 1 }, station: "bench", item: { item: "moss_brick", n: 2 } },
@@ -514,16 +514,16 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "mailbox", cat: "furniture", name: "Mailbox", desc: "A red postbox", cost: { ironbar: 1, flower: 1 }, station: "furnace", item: { item: "mailbox", n: 1 } },
     { id: "signpost", cat: "furniture", name: "Sign", desc: "A shop or street sign", cost: { planks: 2 }, station: "bench", item: { item: "signpost", n: 1 } },
     { id: "gravestone", cat: "furniture", name: "Gravestone", desc: "A stone for the dead", cost: { stone: 3 }, station: "bench", item: { item: "gravestone", n: 1 } },
-    { id: "bone_block", cat: "blocks", name: "Hollow Bone Block", desc: "Bones fused into a block", cost: { bone: 4 }, station: "bench", item: { item: "bone_block", n: 1 } },
+    { id: "bone_block", cat: "blocks", name: "Mukuro Bone Block", desc: "Bones fused into a block", cost: { bone: 4 }, station: "bench", item: { item: "bone_block", n: 1 } },
     { id: "bones_from_fossil", cat: "basics", name: "Bones ×3", desc: "Chip the bones out of a fossil", cost: { fossil: 1 }, item: { item: "bone", n: 3 } },
     { id: "shoji_reed", cat: "blocks", name: "Shoji ×2 (reeds)", desc: "Paper screens from riverside reeds", cost: { reed: 3, planks: 1 }, station: "bench", item: { item: "shoji", n: 2 } },
     { id: "ironbar_mineral", cat: "basics", name: "Iron Bar (from Spirit Mineral)", desc: "Smelt green-veined rock", cost: { mineral: 2 }, station: "furnace", item: { item: "ironbar", n: 1 } },
-    { id: "condensed_stone", cat: "blocks", name: "Condensed Spiritual Stone ×2", desc: "Stone packed with reiatsu", cost: { stone: 4, shard: 2 }, station: "shrine", item: { item: "condensed_stone", n: 2 } },
+    { id: "condensed_stone", cat: "blocks", name: "Condensed Spiritual Stone ×2", desc: "Stone packed with reiki", cost: { stone: 4, shard: 2 }, station: "shrine", item: { item: "condensed_stone", n: 2 } },
     { id: "spirit_marble", cat: "blocks", name: "Spiritual Marble ×2", desc: "Marble threaded with light", cost: { marble: 2, reishi_crystal: 1 }, station: "shrine", item: { item: "spirit_marble", n: 2 } },
-    { id: "quincy_crystal_arrows", cat: "arrows", races: ["quincy"], name: "Arrows ×20 (Quincy Crystal)", desc: "Ancient crystal shaped into arrowheads", cost: { quincy_crystal: 1, wood: 1 }, station: "bench", item: { item: "arrow", n: 20 } },
-    { id: "breachshard_corrupt", cat: "gear", name: "Breach Shard (from Corrupted Reishi)", desc: "Purify corrupted reishi into a shard", cost: { corrupt_reishi: 3 }, station: "shrine", item: { item: "breachshard", n: 1 } },
+    { id: "quincy_crystal_arrows", cat: "arrows", races: ["quincy"], name: "Arrows ×20 (Seiyumi Crystal)", desc: "Ancient crystal shaped into arrowheads", cost: { quincy_crystal: 1, wood: 1 }, station: "bench", item: { item: "arrow", n: 20 } },
+    { id: "breachshard_corrupt", cat: "gear", name: "Breach Shard (from Corrupted Seirei)", desc: "Purify corrupted seirei into a shard", cost: { corrupt_reishi: 3 }, station: "shrine", item: { item: "breachshard", n: 1 } },
     { id: "claybrick", cat: "blocks", name: "Red Brick ×4", desc: "A classic red building block", cost: { clay: 2 }, station: "furnace", item: { item: "claybrick", n: 4 } },
-    { id: "rooftile", cat: "blocks", name: "Roof Tile ×4", desc: "Blue-grey Seireitei roofing", cost: { clay: 2, coal: 1 }, station: "furnace", item: { item: "rooftile", n: 4 } },
+    { id: "rooftile", cat: "blocks", name: "Roof Tile ×4", desc: "Blue-grey Seiten Court roofing", cost: { clay: 2, coal: 1 }, station: "furnace", item: { item: "rooftile", n: 4 } },
     { id: "sandbrick", cat: "blocks", name: "Sandstone Brick ×4", desc: "A warm desert building block", cost: { sandstone: 2 }, station: "bench", item: { item: "sandbrick", n: 4 } },
     { id: "snowbrick", cat: "blocks", name: "Snow Brick ×4", desc: "A bright building block", cost: { snow: 2 }, station: "bench", item: { item: "snowbrick", n: 4 } },
     { id: "icebrick", cat: "blocks", name: "Ice Brick ×4", desc: "A frosty building block", cost: { ice: 2 }, station: "bench", item: { item: "icebrick", n: 4 } },
@@ -531,74 +531,74 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "quartzblock", cat: "blocks", name: "Quartz Pillar ×2", desc: "A white fluted pillar", cost: { quartz: 1 }, station: "bench", item: { item: "quartzblock", n: 2 } },
     { id: "shoji", cat: "blocks", name: "Shoji Wall ×4", desc: "A light paper wall", cost: { planks: 1, wood: 1 }, station: "bench", item: { item: "shoji", n: 4 } },
     { id: "ironblock", cat: "blocks", name: "Iron Plating ×2", desc: "Riveted metal plating", cost: { ironbar: 1 }, station: "bench", item: { item: "ironblock", n: 2 } },
-    { id: "shardblock", cat: "blocks", name: "Reishi Block", desc: "A softly glowing blue block", cost: { shard: 2 }, station: "bench", item: { item: "shardblock", n: 1 } },
+    { id: "shardblock", cat: "blocks", name: "Seirei Block", desc: "A softly glowing blue block", cost: { shard: 2 }, station: "bench", item: { item: "shardblock", n: 1 } },
     { id: "crystalblock", cat: "blocks", name: "Crystal Block", desc: "A softly glowing purple block", cost: { crystal: 2 }, station: "bench", item: { item: "crystalblock", n: 1 } },
     { id: "platform", cat: "blocks", name: "Wood Platform ×4", desc: "Jump up through it, hold S to drop down", cost: { planks: 1 }, station: "bench", item: { item: "platform", n: 4 } },
     { id: "fence", cat: "furniture", name: "Fence ×4", desc: "A decorative fence", cost: { planks: 1 }, station: "bench", item: { item: "fence", n: 4 } },
-    { id: "door", cat: "furniture", name: "Wooden Door", desc: "Opens for you, keeps Hollows out", cost: { planks: 6 }, station: "bench", item: { item: "door", n: 1 } },
+    { id: "door", cat: "furniture", name: "Wooden Door", desc: "Opens for you, keeps Mukuro out", cost: { planks: 6 }, station: "bench", item: { item: "door", n: 1 } },
     { id: "shojidoor", cat: "furniture", name: "Shoji Door", desc: "A sliding paper door", cost: { planks: 3, wood: 2 }, station: "bench", item: { item: "shojidoor", n: 1 } },
     { id: "irondoor", cat: "furniture", name: "Iron Door", desc: "A heavy door that opens only for you", cost: { ironbar: 4 }, station: "bench", item: { item: "irondoor", n: 1 } },
     { id: "bed", cat: "furniture", name: "Futon", desc: "Place it to move your respawn point", cost: { planks: 6, snow: 4 }, station: "bench", item: { item: "bed", n: 1 } },
     { id: "bookshelf", cat: "furniture", name: "Bookshelf", desc: "Makes a room feel lived in", cost: { planks: 6 }, station: "bench", item: { item: "bookshelf", n: 1 } },
     { id: "paperlamp", cat: "furniture", name: "Paper Lantern ×2", desc: "A warm hanging light", cost: { planks: 1, torch: 1 }, station: "bench", item: { item: "paperlamp", n: 2 } },
     { id: "pick2", cat: "gear", name: "Digger's Gloves", desc: "Passive: every tool digs twice as fast", cost: { shard: 6, wood: 4 }, ability: "pick2" },
-    { id: "candy", cat: "gear", name: "Soul Candy ×2", desc: "Eat to refill your reiatsu", cost: { shard: 3 }, item: { item: "candy", n: 2 } },
+    { id: "candy", cat: "gear", name: "Soul Candy ×2", desc: "Eat to refill your reiki", cost: { shard: 3 }, item: { item: "candy", n: 2 } },
     { id: "elixir", cat: "gear", name: "Healing Elixir", desc: "Drink to restore 60 life", cost: { shard: 3, mask: 2 }, station: "shrine", item: { item: "elixir", n: 1 } },
-    { id: "armor", cat: "gear", cats: { reaper: "reaper_gear", hollow: "hollow_gear", quincy: "quincy_gear" }, name: "Reinforced Shihakusho", names: { hollow: "Hierro", quincy: "Blut Vene" }, desc: "Passive: take 25% less damage", cost: { shard: 12, mask: 5 }, station: "shrine", ability: "armor" },
+    { id: "armor", cat: "gear", cats: { reaper: "reaper_gear", hollow: "hollow_gear", quincy: "quincy_gear" }, name: "Reinforced Kuroshozoku", names: { hollow: "Coraza", quincy: "Ketsumyaku Ward" }, desc: "Passive: take 25% less damage", cost: { shard: 12, mask: 5 }, station: "shrine", ability: "armor" },
     { id: "charm", cat: "gear", name: "Soul Charm", desc: "Passive: pull items from far away, heal faster", cost: { shard: 20, crystal: 4 }, station: "shrine", ability: "charm" },
-    { id: "haori", cat: "gear", cats: { reaper: "reaper_gear", hollow: "hollow_gear", quincy: "quincy_gear" }, name: "Captain's Haori", names: { hollow: "Bone Armour", quincy: "Sanrei Glove" }, desc: "Passive: take 45% less damage, faster reiatsu", cost: { crystal: 15, mask: 15 }, station: "shrine", requires: "armor", ability: "haori" },
-    { id: "bait", cat: "realms", name: "Hollow Bait", desc: "Crush it above ground at night to draw out the Menos Grande", cost: { mask: 10, shard: 8 }, station: "shrine", needs: { quest: "rift" }, item: { item: "bait", n: 1 } },
-    { id: "altar", cat: "realms", name: "Rift Altar", desc: "Place it: fuse boss fragments into a Garganta Key here", cost: { sigil: 1, sekki: 12, crystal: 8, mask: 6 }, station: "shrine", needs: { boss: "menos" }, item: { item: "altar", n: 1 } },
-    { id: "gkey", cat: "realms", name: "Garganta Key", desc: `Fuses one fragment from each great Hollow of the Living World. Use it to travel to Hueco Mundo and back, as often as you like`, cost: Object.fromEntries(KEY_BOSSES.map((b) => [b.fragment, 1])) as Partial<Record<Item, number>>, station: "altar", needs: REALMS.hueco.needs ?? { boss: "fischer" }, item: { item: "gkey", n: 1 } },
-    { id: "horn", cat: "realms", name: "Hollow King's Horn", desc: "Blow it in Hueco Mundo to challenge the Vasto Lorde", cost: { mask: 15, core: 2, moon: 8 }, station: "shrine", needs: { realm: "hueco" }, item: { item: "horn", n: 1 } },
-    { id: "royal", cat: "gear", cats: { reaper: "reaper_gear", hollow: "hollow_gear", quincy: "quincy_gear" }, name: "Royal Guard Shihakusho", names: { hollow: "Vasto Lorde Carapace", quincy: "Schutzstaffel Mantle" }, desc: "Passive: take 65% less damage", cost: { thread: 3, seal: 1, crystal: 30 }, station: "shrine", requires: "haori", ability: "royal" },
-    { id: "whitewall", cat: "blocks", name: "Seireitei Wall ×4", desc: "The white plaster blocks of the Seireitei", cost: { quartz: 1, stone: 1 }, station: "bench", item: { item: "whitewall", n: 4 } },
-    { id: "edge4", cat: "zanpakuto", name: "Spirit King's Edge", desc: "Passive: +30% damage. Reforged with reishi thread and a court seal", cost: { seal: 1, thread: 2, moon: 12 }, station: "shrine", requires: "edge3", ability: "edge4" },
-    { id: "byakurai", cat: "kido", races: RACES, names: { hollow: "Bala", quincy: "Heizen" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Hado #4: Byakurai", desc: "[X] Piercing lightning beam", cost: { shard: 8, stone: 10 }, station: "shrine", ability: "byakurai" },
-    { id: "shakkaho", cat: "kido", races: RACES, names: { hollow: "Cero Cornea", quincy: "Gint: Volcore" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Hado #31: Shakkaho", desc: "[Z] Exploding ball of red fire", cost: { shard: 14, mask: 5 }, station: "shrine", ability: "shakkaho" },
+    { id: "haori", cat: "gear", cats: { reaper: "reaper_gear", hollow: "hollow_gear", quincy: "quincy_gear" }, name: "Captain's Haori", names: { hollow: "Bone Armour", quincy: "Seirei Glove" }, desc: "Passive: take 45% less damage, faster reiki", cost: { crystal: 15, mask: 15 }, station: "shrine", requires: "armor", ability: "haori" },
+    { id: "bait", cat: "realms", name: "Mukuro Bait", desc: "Crush it above ground at night to draw out the Coloso", cost: { mask: 10, shard: 8 }, station: "shrine", needs: { quest: "rift" }, item: { item: "bait", n: 1 } },
+    { id: "altar", cat: "realms", name: "Rift Altar", desc: "Place it: fuse boss fragments into a Grieta Key here", cost: { sigil: 1, sekki: 12, crystal: 8, mask: 6 }, station: "shrine", needs: { boss: "menos" }, item: { item: "altar", n: 1 } },
+    { id: "gkey", cat: "realms", name: "Grieta Key", desc: `Fuses one fragment from each great Mukuro of the Living World. Use it to travel to Páramo Blanco and back, as often as you like`, cost: Object.fromEntries(KEY_BOSSES.map((b) => [b.fragment, 1])) as Partial<Record<Item, number>>, station: "altar", needs: REALMS.hueco.needs ?? { boss: "fischer" }, item: { item: "gkey", n: 1 } },
+    { id: "horn", cat: "realms", name: "Mukuro King's Horn", desc: "Blow it in Páramo Blanco to challenge the Rey Vacío", cost: { mask: 15, core: 2, moon: 8 }, station: "shrine", needs: { realm: "hueco" }, item: { item: "horn", n: 1 } },
+    { id: "royal", cat: "gear", cats: { reaper: "reaper_gear", hollow: "hollow_gear", quincy: "quincy_gear" }, name: "Royal Guard Kuroshozoku", names: { hollow: "Rey Vacío Carapace", quincy: "Guard Corps Mantle" }, desc: "Passive: take 65% less damage", cost: { thread: 3, seal: 1, crystal: 30 }, station: "shrine", requires: "haori", ability: "royal" },
+    { id: "whitewall", cat: "blocks", name: "Seiten Court Wall ×4", desc: "The white plaster blocks of the Seiten Court", cost: { quartz: 1, stone: 1 }, station: "bench", item: { item: "whitewall", n: 4 } },
+    { id: "edge4", cat: "zanpakuto", name: "Spirit King's Edge", desc: "Passive: +30% damage. Reforged with seirei thread and a court seal", cost: { seal: 1, thread: 2, moon: 12 }, station: "shrine", requires: "edge3", ability: "edge4" },
+    { id: "byakurai", cat: "kido", races: RACES, names: { hollow: "Bala", quincy: "Heizen" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Hajutsu I: Hakuden", desc: "[X] Piercing lightning beam", cost: { shard: 8, stone: 10 }, station: "shrine", ability: "byakurai" },
+    { id: "shakkaho", cat: "kido", races: RACES, names: { hollow: "Rayo Cornea", quincy: "Gint: Volcore" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Hajutsu III: Kaen", desc: "[Z] Exploding ball of red fire", cost: { shard: 14, mask: 5 }, station: "shrine", ability: "shakkaho" },
     { id: "kaido", cat: "kido", races: ["reaper", "hollow"], names: { hollow: "Instant Regeneration" }, cats: { reaper: "kido", hollow: "hollow_arts" }, name: "Kaido", desc: "[H] Heal 40 health", cost: { shard: 12, mask: 4 }, station: "shrine", ability: "kaido" },
-    { id: "shunpo", cat: "kido", races: RACES, names: { hollow: "Sonido", quincy: "Hirenkyaku" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Shunpo", desc: "[Tap Shift] Training in your race's own movement: your first mastery level at once", cost: { shard: 15, mask: 6 }, station: "shrine", ability: "shunpo" },
-    { id: "rikujo", cat: "kido", races: ["reaper", "quincy"], names: { quincy: "Gritz" }, cats: { reaper: "kido", quincy: "quincy_gear" }, name: "Bakudo #61: Rikujokoro", desc: "[C] Six rods of light bind enemies near your cursor", cost: { crystal: 6, shard: 10 }, station: "shrine", ability: "rikujo" },
+    { id: "shunpo", cat: "kido", races: RACES, names: { hollow: "Zumbido", quincy: "Kosoku" }, cats: { reaper: "kido", hollow: "hollow_arts", quincy: "quincy_gear" }, name: "Shunsoku", desc: "[Tap Shift] Training in your race's own movement: your first mastery level at once", cost: { shard: 15, mask: 6 }, station: "shrine", ability: "shunpo" },
+    { id: "rikujo", cat: "kido", races: ["reaper", "quincy"], names: { quincy: "Gritz" }, cats: { reaper: "kido", quincy: "quincy_gear" }, name: "Shibari VI: Rokko", desc: "[C] Six rods of light bind enemies near your cursor", cost: { crystal: 6, shard: 10 }, station: "shrine", ability: "rikujo" },
     { id: "edge1", cat: "zanpakuto", name: "Tempered Edge I", desc: "Passive: +15% damage", cost: { shard: 12, stone: 20 }, station: "shrine", requires: "shikai", ability: "edge1" },
     { id: "edge2", cat: "zanpakuto", name: "Tempered Edge II", desc: "Passive: another +15% damage", cost: { crystal: 8, mask: 8 }, station: "shrine", requires: "edge1", ability: "edge2" },
     { id: "edge3", cat: "zanpakuto", name: "Tempered Edge III", desc: "Passive: another +15% damage", cost: { crystal: 20, core: 2 }, station: "shrine", requires: "edge2", ability: "edge3" },
-    { id: "wave", cat: "zanpakuto", name: z.technique, desc: "[Q] Your zanpakuto's signature technique", cost: { crystal: 10, mask: 10 }, station: "shrine", requires: "shikai", ability: "wave" },
-    { id: "hollow", cat: "zanpakuto", name: "Hollowfication", desc: "[V] Mask on for 15s: ×1.6 damage, infinite reiatsu", cost: { mask: 30, core: 1 }, station: "shrine", requires: "shikai", ability: "hollow" },
-    { id: "final", cat: "bankai", name: `Final ${z.technique}`, desc: "[F] A world-splitting blast. Costs 80 reiatsu", cost: { hogyoku: 1, crystal: 30 }, station: "shrine", requires: "bankai", ability: "final" },
+    { id: "wave", cat: "zanpakuto", name: z.technique, desc: "[Q] Your reiken's signature technique", cost: { crystal: 10, mask: 10 }, station: "shrine", requires: "shikai", ability: "wave" },
+    { id: "hollow", cat: "zanpakuto", name: "Mukuro-taint", desc: "[V] Mask on for 15s: ×1.6 damage, infinite reiki", cost: { mask: 30, core: 1 }, station: "shrine", requires: "shikai", ability: "hollow" },
+    { id: "final", cat: "bankai", name: `Final ${z.technique}`, desc: "[F] A world-splitting blast. Costs 80 reiki", cost: { hogyoku: 1, crystal: 30 }, station: "shrine", requires: "bankai", ability: "final" },
     // ---- Hollow
-    { id: "cero", cat: "hollow_arts", races: ["hollow"], name: "Cero", desc: "[Q] A blast of red spirit. In Resurrección it takes your own element and shape", cost: { mask: 8, shard: 6 }, station: "shrine", ability: "cero" },
+    { id: "cero", cat: "hollow_arts", races: ["hollow"], name: "Rayo", desc: "[Q] A blast of red spirit. In Kaigen it takes your own element and shape", cost: { mask: 8, shard: 6 }, station: "shrine", ability: "cero" },
     { id: "boneclaws", cat: "claws", races: ["hollow"], name: "Bone Claws", desc: "Upgrade: stronger claws that still feed you", cost: { claws: 1, mask: 12, stone: 20 }, station: "shrine", item: { item: "boneclaws", n: 1 } },
-    { id: "adjuclaws", cat: "claws", races: ["hollow"], name: "Adjuchas Talons", desc: "Upgrade: wounds keep bleeding", cost: { boneclaws: 1, moon: 10, core: 2 }, station: "shrine", item: { item: "adjuclaws", n: 1 } },
-    { id: "vastoclaws", cat: "claws", races: ["hollow"], name: "Vasto Lorde Talons", desc: "Upgrade: the finest claws there are", cost: { adjuclaws: 1, hogyoku: 1, crystal: 25, essence: 3 }, station: "shrine", item: { item: "vastoclaws", n: 1 } },
+    { id: "adjuclaws", cat: "claws", races: ["hollow"], name: "Cazador Talons", desc: "Upgrade: wounds keep bleeding", cost: { boneclaws: 1, moon: 10, core: 2 }, station: "shrine", item: { item: "adjuclaws", n: 1 } },
+    { id: "vastoclaws", cat: "claws", races: ["hollow"], name: "Rey Vacío Talons", desc: "Upgrade: the finest claws there are", cost: { adjuclaws: 1, hogyoku: 1, crystal: 25, essence: 3 }, station: "shrine", item: { item: "vastoclaws", n: 1 } },
     // ---- Quincy
-    { id: "ginrei", cat: "bows", races: ["quincy"], name: "Ginrei Kojaku", desc: "Upgrade: a stronger, faster spirit bow", cost: { kojaku: 1, shard: 15, ironbar: 4 }, station: "shrine", item: { item: "ginrei", n: 1 } },
-    { id: "heilig", cat: "bows", races: ["quincy"], name: "Heilig Bogen", desc: "Upgrade: arrows pass through enemies", cost: { ginrei: 1, crystal: 18, core: 2 }, station: "shrine", item: { item: "heilig", n: 1 } },
+    { id: "ginrei", cat: "bows", races: ["quincy"], name: "Gekko Hoshiyumi", desc: "Upgrade: a stronger, faster spirit bow", cost: { kojaku: 1, shard: 15, ironbar: 4 }, station: "shrine", item: { item: "ginrei", n: 1 } },
+    { id: "heilig", cat: "bows", races: ["quincy"], name: "Hiya Bogen", desc: "Upgrade: arrows pass through enemies", cost: { ginrei: 1, crystal: 18, core: 2 }, station: "shrine", item: { item: "heilig", n: 1 } },
     { id: "kingbow", cat: "bows", races: ["quincy"], name: "Bow of the Lichtreich", desc: "Upgrade: the finest bow there is", cost: { heilig: 1, hogyoku: 1, crystal: 25 }, station: "shrine", item: { item: "kingbow", n: 1 } },
-    { id: "seele", cat: "bows", races: ["quincy"], name: "Seele Schneider", desc: "A reishi blade for close range. Hits restore reiatsu", cost: { shard: 20, ironbar: 6, crystal: 6 }, station: "shrine", item: { item: "seele", n: 1 } },
-    { id: "arrow2", cat: "arrows", races: ["quincy"], name: "Arrow: Licht Zweig", desc: "[Y] to switch arrows. Three arrows in a fan", cost: { shard: 14, crystal: 4 }, station: "shrine", ability: "arrow2" },
+    { id: "seele", cat: "bows", races: ["quincy"], name: "Tamakiri", desc: "A seirei blade for close range. Hits restore reiki", cost: { shard: 20, ironbar: 6, crystal: 6 }, station: "shrine", item: { item: "seele", n: 1 } },
+    { id: "arrow2", cat: "arrows", races: ["quincy"], name: "Arrow: Hikari Zweig", desc: "[Y] to switch arrows. Three arrows in a fan", cost: { shard: 14, crystal: 4 }, station: "shrine", ability: "arrow2" },
     { id: "arrow3", cat: "arrows", races: ["quincy"], name: "Arrow: Durchbohren", desc: "[Y] to switch arrows. A heavy arrow that passes through everything", cost: { crystal: 12, core: 1 }, station: "shrine", requires: "arrow2", ability: "arrow3" },
     // ---- Soul Reaper gear
-    { id: "zanjutsu", cat: "zanpakuto", races: ["reaper"], name: "Zanjutsu Scroll", desc: "Passive: +10% damage with your zanpakuto's swings. The first of the four arts", cost: { shard: 10, planks: 6, mask: 4 }, station: "shrine", requires: "shikai", ability: "zanjutsu" },
-    { id: "badge", cat: "reaper_gear", races: ["reaper"], name: "Lieutenant's Badge", desc: "Passive: +15% maximum reiatsu. Worn on the arm, with the division's flower", cost: { ironbar: 4, crystal: 6, shard: 8, sakura_wood: 2 }, station: "shrine", ability: "badge" },
-    { id: "tenshintai", cat: "bankai", races: ["reaper"], name: "Tenshintai", desc: "Passive: +15% damage while in Bankai. The doll that forces a spirit into the world", cost: { crystal: 18, core: 2, mask: 10 }, station: "shrine", requires: "bankai", ability: "tenshintai" },
+    { id: "zanjutsu", cat: "zanpakuto", races: ["reaper"], name: "Zanjutsu Scroll", desc: "Passive: +10% damage with your reiken's swings. The first of the four arts", cost: { shard: 10, planks: 6, mask: 4 }, station: "shrine", requires: "shikai", ability: "zanjutsu" },
+    { id: "badge", cat: "reaper_gear", races: ["reaper"], name: "Lieutenant's Badge", desc: "Passive: +15% maximum reiki. Worn on the arm, with the division's flower", cost: { ironbar: 4, crystal: 6, shard: 8, sakura_wood: 2 }, station: "shrine", ability: "badge" },
+    { id: "tenshintai", cat: "bankai", races: ["reaper"], name: "Kaishin Cloth", desc: "Passive: +15% damage while in Shinkai. The doll that forces a spirit into the world", cost: { crystal: 18, core: 2, mask: 10 }, station: "shrine", requires: "bankai", ability: "tenshintai" },
     // ---- Hollow gear
-    { id: "essence", cat: "res", races: ["hollow"], name: "Hollow Essence", desc: "Devour what is left of other Hollows. The material a Hollow evolves from", cost: { mask: 8, core: 1 }, station: "shrine", item: { item: "essence", n: 1 } },
+    { id: "essence", cat: "res", races: ["hollow"], name: "Mukuro Essence", desc: "Devour what is left of other Mukuro. The material a Mukuro evolves from", cost: { mask: 8, core: 1 }, station: "shrine", item: { item: "essence", n: 1 } },
     { id: "bonemask", cat: "masks", races: ["hollow"], name: "Bone Mask", desc: "Passive: +10% maximum life. A thicker mask over your face", cost: { mask: 20, stone: 15 }, station: "shrine", ability: "bonemask" },
     { id: "predator", cat: "masks", races: ["hollow"], name: "Predator's Mask", desc: "Passive: +10% damage with claws. Its jaw never closes", cost: { mask: 25, essence: 1, crystal: 6 }, station: "shrine", requires: "bonemask", ability: "predator" },
-    { id: "resseal", cat: "res", races: ["hollow"], name: "Resurrección Seal", desc: "Passive: +15% damage while released. Sealed into your blade, waiting", cost: { essence: 2, crystal: 18, moon: 6 }, station: "shrine", requires: "res", ability: "resseal" },
+    { id: "resseal", cat: "res", races: ["hollow"], name: "Kaigen Seal", desc: "Passive: +15% damage while released. Sealed into your blade, waiting", cost: { essence: 2, crystal: 18, moon: 6 }, station: "shrine", requires: "res", ability: "resseal" },
     // ---- Quincy gear
-    { id: "ginto", cat: "arrows", races: ["quincy"], name: "Gintō Tube ×2", desc: "Silver tubes of stored reishi: use one to refill your reiatsu", cost: { shard: 3, ironbar: 1 }, station: "bench", item: { item: "ginto", n: 2 } },
-    { id: "cross", cat: "quincy_gear", races: ["quincy"], name: "Quincy Cross", desc: "Passive: +15% maximum reiatsu. The pentacle that gathers reishi", cost: { ironbar: 4, shard: 12, crystal: 4 }, station: "shrine", ability: "cross" },
-    { id: "halo", cat: "voll", races: ["quincy"], name: "Vollständig Halo", desc: "Passive: +15% damage while in Vollständig", cost: { crystal: 18, core: 2, quartz: 10 }, station: "shrine", requires: "voll", ability: "halo" },
-    { id: "ink", cat: "voll", races: ["quincy"], name: "Schrift Ink", desc: "Passive: +6% critical chance. Your letter, burned deeper", cost: { crystal: 12, seal: 1 }, station: "shrine", requires: "schrift", ability: "ink" },
+    { id: "ginto", cat: "arrows", races: ["quincy"], name: "Gin Vial Tube ×2", desc: "Silver tubes of stored seirei: use one to refill your reiki", cost: { shard: 3, ironbar: 1 }, station: "bench", item: { item: "ginto", n: 2 } },
+    { id: "cross", cat: "quincy_gear", races: ["quincy"], name: "Seiyumi Cross", desc: "Passive: +15% maximum reiki. The pentacle that gathers seirei", cost: { ironbar: 4, shard: 12, crystal: 4 }, station: "shrine", ability: "cross" },
+    { id: "halo", cat: "voll", races: ["quincy"], name: "Seikō Halo", desc: "Passive: +15% damage while in Seikō", cost: { crystal: 18, core: 2, quartz: 10 }, station: "shrine", requires: "voll", ability: "halo" },
+    { id: "ink", cat: "voll", races: ["quincy"], name: "Sigil Ink", desc: "Passive: +6% critical chance. Your letter, burned deeper", cost: { crystal: 12, seal: 1 }, station: "shrine", requires: "schrift", ability: "ink" },
     // ---- hybrids only
-    { id: "blend", cat: "gear", hybrid: true, name: "Twin-Soul Sigil", desc: "Passive: every ability costs 20% less reiatsu. Only a soul with two natures can bind it", cost: { mask: 15, shard: 15, crystal: 10 }, station: "shrine", ability: "blend" },
+    { id: "blend", cat: "gear", hybrid: true, name: "Twin-Soul Sigil", desc: "Passive: every ability costs 20% less reiki. Only a soul with two natures can bind it", cost: { mask: 15, shard: 15, crystal: 10 }, station: "shrine", ability: "blend" },
     // ---- weapons anyone can make
     { id: "knife", cat: "weapons", name: "Iron Knife", desc: "Small and very quick", cost: { ironbar: 2, wood: 1 }, station: "bench", item: { item: "knife", n: 1 } },
-    { id: "dagger", cat: "weapons", name: "Reishi Dagger", desc: "Upgrade of the knife: wounds bleed", cost: { knife: 1, ironbar: 3, shard: 6 }, station: "bench", item: { item: "dagger", n: 1 } },
-    { id: "fangblade", cat: "weapons", name: "Arrancar Fang", desc: "Upgrade of the dagger, forged from Kyoru's Fang", cost: { dagger: 1, fang: 1, crystal: 10 }, station: "shrine", item: { item: "fangblade", n: 1 } },
+    { id: "dagger", cat: "weapons", name: "Seirei Dagger", desc: "Upgrade of the knife: wounds bleed", cost: { knife: 1, ironbar: 3, shard: 6 }, station: "bench", item: { item: "dagger", n: 1 } },
+    { id: "fangblade", cat: "weapons", name: "Rotos Fang", desc: "Upgrade of the dagger, forged from Kyoru's Fang", cost: { dagger: 1, fang: 1, crystal: 10 }, station: "shrine", item: { item: "fangblade", n: 1 } },
     { id: "ironsword", cat: "weapons", name: "Iron Katana", desc: "A plain, honest sword", cost: { ironbar: 5, wood: 2 }, station: "bench", item: { item: "ironsword", n: 1 } },
-    { id: "reishiblade", cat: "weapons", name: "Reishi Blade", desc: "Upgrade of the katana: hits slow the target", cost: { ironsword: 1, shard: 20, crystal: 4 }, station: "shrine", item: { item: "reishiblade", n: 1 } },
+    { id: "reishiblade", cat: "weapons", name: "Seirei Blade", desc: "Upgrade of the katana: hits slow the target", cost: { ironsword: 1, shard: 20, crystal: 4 }, station: "shrine", item: { item: "reishiblade", n: 1 } },
     { id: "boat", cat: "tools", name: "Wooden Boat", desc: "Launch it at the water's edge and sail the sea", cost: { planks: 20, wood: 4 }, station: "bench", item: { item: "boat", n: 1 } },
     { id: "tide_charm", cat: "gear", name: "Tide Charm", desc: "Carried: three more breath bubbles under water", cost: { pearl: 4, crystal: 2 }, station: "shrine", item: { item: "tide_charm", n: 1 } },
     { id: "shortbow", cat: "weapons", name: "Short Bow", desc: "Right click to aim, left click to shoot. Uses arrows", cost: { wood: 6, planks: 2 }, station: "bench", item: { item: "shortbow", n: 1 } },
@@ -607,13 +607,13 @@ export function recipes(z: Zanpakuto, c: Character = legacyCharacter(z.wielder))
     { id: "chest", cat: "furniture", name: "Wooden Chest", desc: "20 slots. Right click it to store items", cost: { planks: 8, ironbar: 1 }, station: "bench", item: { item: "chest", n: 1 } },
     { id: "chest2", cat: "furniture", name: "Reinforced Chest", desc: "30 slots. Oak bound in iron", cost: { chest: 1, planks: 10, ironbar: 4, coal: 2 }, station: "bench", item: { item: "chest2", n: 1 } },
     { id: "chest3", cat: "furniture", name: "Iron Chest", desc: "40 slots. Riveted iron plates", cost: { chest2: 1, ironbar: 10, ironblock: 4 }, station: "furnace", item: { item: "chest3", n: 1 } },
-    { id: "chest4", cat: "furniture", name: "Advanced Chest", desc: "50 slots. Sealed with reishi", cost: { chest3: 1, shard: 20, crystal: 10, sekki: 4 }, station: "shrine", item: { item: "chest4", n: 1 } },
-    { id: "chest5", cat: "furniture", name: "Legendary Chest", desc: "60 slots. Gold, moonstone and a sliver of the Hogyoku", cost: { chest4: 1, hogyoku: 1, moon: 12, crystal: 20 }, station: "shrine", needs: { realm: "hueco" }, item: { item: "chest5", n: 1 } },
-    { id: "beacon", cat: "realms", name: "Arrancar Beacon", desc: "Light it at the scorched crater to call out Kyoru", cost: { mask: 10, shard: 15, core: 1 }, station: "shrine", needs: { boss: "menos" }, item: { item: "beacon", n: 1 } },
-    { id: "respec", cat: "gear", name: "Kikanshinki", desc: "Use it to take back every spent attribute point", cost: { crystal: 20, core: 2 }, station: "shrine", item: { item: "respec", n: 1 } },
+    { id: "chest4", cat: "furniture", name: "Advanced Chest", desc: "50 slots. Sealed with seirei", cost: { chest3: 1, shard: 20, crystal: 10, sekki: 4 }, station: "shrine", item: { item: "chest4", n: 1 } },
+    { id: "chest5", cat: "furniture", name: "Legendary Chest", desc: "60 slots. Gold, moonstone and a sliver of the Negai Orb", cost: { chest4: 1, hogyoku: 1, moon: 12, crystal: 20 }, station: "shrine", needs: { realm: "hueco" }, item: { item: "chest5", n: 1 } },
+    { id: "beacon", cat: "realms", name: "Rotos Beacon", desc: "Light it at the scorched crater to call out Kyoru", cost: { mask: 10, shard: 15, core: 1 }, station: "shrine", needs: { boss: "menos" }, item: { item: "beacon", n: 1 } },
+    { id: "respec", cat: "gear", name: "Kioku Charm", desc: "Use it to take back every spent attribute point", cost: { crystal: 20, core: 2 }, station: "shrine", item: { item: "respec", n: 1 } },
     { id: "ember_forge", cat: "gear", name: "Mastery Ember", desc: "Ancient knowledge (Blades and Arts): breach shards burned into mastery", cost: { breachshard: 8, crystal: 2 }, station: "shrine", item: { item: "ember", n: 1 }, know: "ember" },
-    { id: "respec_shards", cat: "gear", name: "Kikanshinki (from shards)", desc: "Ancient knowledge (The Archers' Account): the old way to unmake a choice", cost: { breachshard: 12, core: 1 }, station: "shrine", item: { item: "respec", n: 1 }, know: "respec" },
-    { id: "lurecharm", cat: "gear", name: "Angler's Charm", desc: "Passive: +8% critical chance. Made from Grand Fischer's lure", cost: { lure: 1, crystal: 10 }, station: "shrine", ability: "lurecharm" },
+    { id: "respec_shards", cat: "gear", name: "Kioku Charm (from shards)", desc: "Ancient knowledge (The Archers' Account): the old way to unmake a choice", cost: { breachshard: 12, core: 1 }, station: "shrine", item: { item: "respec", n: 1 }, know: "respec" },
+    { id: "lurecharm", cat: "gear", name: "Angler's Charm", desc: "Passive: +8% critical chance. Made from El Pescador's lure", cost: { lure: 1, crystal: 10 }, station: "shrine", ability: "lurecharm" },
   ];
   // a recipe several races share is shown once, in the way of the race the character chose (or their other one)
   const order: Race[] = [c.pick, ...c.races.filter((q) => q !== c.pick)].filter((q) => c.races.includes(q));
@@ -1666,7 +1666,7 @@ export class Game {
     const chain = this.moveChain.t > 0 && this.moveChain.n < st.chains;
     if ((this.cds["move"] ?? 0) > 0 && !chain) return false;
     if (!p.ground && !st.aerial) { if ((this.cds["moveSay"] ?? 0) <= 0) { this.say(`${MOVE_NAME[style]} in the air opens at mastery 1.`); this.cds["moveSay"] = 3; } return false; }
-    if (this.hollow <= 0 && p.rei < st.rei) { this.say("Not enough reiatsu."); return false; }
+    if (this.hollow <= 0 && p.rei < st.rei) { this.say("Not enough reiki."); return false; }
     if (this.hollow <= 0) p.rei -= st.rei;
     let dx = (k.has("d") || k.has("arrowright") ? 1 : 0) - (k.has("a") || k.has("arrowleft") ? 1 : 0);
     let dy = (k.has("s") || k.has("arrowdown") ? 1 : 0) - (k.has("w") || k.has("arrowup") ? 1 : 0);
@@ -1834,7 +1834,7 @@ export class Game {
     if (id !== "kaido" && id !== "hollow" && id !== "pick2") this.castT = 0.35; // the casting pose: a hand thrown out at the target
     const p = this.p, a = this.aim(), el = this.z.element, col = ELEMENT_COLOR[el];
     const sp = this.st.spirit;
-    const pay = (c0: number) => { const c = c0 * this.st.cost * this.costMod() * (this.unlocked.has("blend") ? 0.8 : 1); if (this.hollow > 0) return true; if (p.rei < c) { this.say("Not enough reiatsu."); return false; } p.rei -= c; return true; };
+    const pay = (c0: number) => { const c = c0 * this.st.cost * this.costMod() * (this.unlocked.has("blend") ? 0.8 : 1); if (this.hollow > 0) return true; if (p.rei < c) { this.say("Not enough reiki."); return false; } p.rei -= c; return true; };
     const cx = p.x + p.w / 2, cy = p.y + 12, base = Math.atan2(a.dy, a.dx);
     if (id === "wave" && pay(25)) {
       const w = WAVE[el], wn = w.n + (lvl >= 2 ? 1 : 0), spread = w.spread || 0.12;
@@ -1855,7 +1855,7 @@ export class Game {
         e.bind = (isBoss(e) ? 1.5 : e.kind === "menos" ? 2.5 : 4.5) * (lvl >= 2 ? 1.5 : 1); n++; this.burst(e.x + e.w / 2, e.y + e.h / 2, 10, "#ffe680", 160, 0.5, 3, 0);
         if (lvl >= 4 && !isBoss(e) && e.kind !== "menos") { const nx = a.wx - e.w / 2 + (n % 3 - 1) * 10, ny = a.wy - e.h / 2; if (!this.hits({ ...e, x: nx, y: ny })) { e.x = nx; e.y = ny; } } // pulled together
       }
-      this.cds[id] = n ? 7 : 1; this.say(n ? "Bakudo #61: Rikujokoro!" : "No enemy near your cursor."); if (n) this.sfx.play("heal");
+      this.cds[id] = n ? 7 : 1; this.say(n ? "Shibari VI: Rokko!" : "No enemy near your cursor."); if (n) this.sfx.play("heal");
     } else if (id === "kaido" && pay(lvl >= 3 ? 20 : 40)) {
       const heal = 40 + (lvl >= 1 ? 20 : 0);
       p.hp = Math.min(this.hpMax, p.hp + heal); this.cds[id] = 6; this.text(cx, p.y - 6, `+${heal}`, "#7dffa0"); this.sfx.play("heal");
@@ -1871,23 +1871,23 @@ export class Game {
       else for (const o of lvl >= 2 ? [0, 0.08] : [0]) this.shoot({ x: cx, y: cy, vx: Math.cos(base + o) * 700, vy: Math.sin(base + o) * 700, life: 1.1, dmg: 30 * this.mult() * sp, color: "#ff2347", r: 10, shape: "orb" });
       this.cds[id] = 1; p.face = Math.sign(a.dx) || 1; this.sfx.play("cero"); this.shake = Math.min(10, this.shake + 4);
     } else if (id === "lanza") {
-      if (!(this.bankai && this.formId === "segunda")) { this.say("The Lanza only forms in Segunda Etapa."); return; }
+      if (!(this.bankai && this.formId === "segunda")) { this.say("The Lanza only forms in Nidan Kaigen."); return; }
       if (!pay(60)) return;
       this.shoot({ x: cx, y: cy, vx: a.dx * 900, vy: a.dy * 900, life: 1.4, dmg: 150 * this.mult() * sp, color: "#39ff8a", r: 9, pierce: false, explode: 110, shape: "beam", elemental: true });
-      this.cds[id] = 14; this.shake = 14; this.flash = 0.4; this.say("Lanza del Relámpago!"); this.sfx.play("big");
+      this.cds[id] = 14; this.shake = 14; this.flash = 0.4; this.say("Lanza de Trueno!"); this.sfx.play("big");
     } else if (id === "regen") {
-      if (!(this.bankai && this.formId === "voll")) { this.say("Licht Regen needs the wings of Vollständig."); return; }
+      if (!(this.bankai && this.formId === "voll")) { this.say("Hikari no Ame needs the wings of Seikō."); return; }
       if (!pay(35)) return;
       const nr = lvl >= 2 ? 16 : 12;
       for (let i = 0; i < nr; i++) this.shoot({ x: a.wx + (i - (nr - 1) / 2) * 14 + (Math.random() - 0.5) * 10, y: a.wy - 260 - Math.random() * 60, vx: (Math.random() - 0.5) * 40, vy: 640, life: 0.9, dmg: 14 * this.mult() * sp, color: "#8fd8ff", r: 4, pierce: false, thru: true, shape: "arrow", elemental: this.unlocked.has("schrift"), wt: "bow" });
-      this.cds[id] = 6; this.say("Licht Regen!"); this.sfx.play("wave");
+      this.cds[id] = 6; this.say("Hikari no Ame!"); this.sfx.play("wave");
     } else if (id === "sstrike" && pay(50)) {
       // the Schrift itself: three volleys in the shape of the player's letter
       const qp = this.power("quincy"), qe = qp?.element ?? el, w = WAVE[qe], n = w.n * 3;
       for (let i = 0; i < n; i++) { const ang = base + (i - (n - 1) / 2) * Math.max(0.09, w.spread * 0.6); this.shoot({ x: cx, y: cy, vx: Math.cos(ang) * w.speed, vy: Math.sin(ang) * w.speed, life: w.life * 1.2, dmg: 150 / n * this.mult() * sp, color: ELEMENT_COLOR[qe], r: w.r, explode: w.explode, home: w.home, shape: "wave", elemental: true, wt: "bow" }); }
       this.cds[id] = 12; this.shake = 12; this.flash = 0.4; this.say(`${qp?.name ?? "Schrift"}: ${qp?.technique ?? "release"}!`); this.sfx.play("big");
     } else if (id === "hollow") {
-      this.hollow = 15 + (lvl >= 1 ? 3 : 0) + (lvl >= 2 ? 3 : 0); this.cds[id] = 45; this.say("Your inner Hollow takes over!"); this.burst(cx, cy, 50, "#1a0005", 300, 0.8, 5, 0); this.burst(cx, cy, 20, "#ff2347", 300, 0.6, 3, 0); this.shake = 10; this.sfx.play("cero");
+      this.hollow = 15 + (lvl >= 1 ? 3 : 0) + (lvl >= 2 ? 3 : 0); this.cds[id] = 45; this.say("Your inner Mukuro takes over!"); this.burst(cx, cy, 50, "#1a0005", 300, 0.8, 5, 0); this.burst(cx, cy, 20, "#ff2347", 300, 0.6, 3, 0); this.shake = 10; this.sfx.play("cero");
     } else if (id === "final" && pay(80)) {
       this.shoot({ x: cx, y: cy, vx: a.dx * 760, vy: a.dy * 760, life: 1.6, dmg: 160 * this.mult() * sp, color: col, r: 60, shape: "wave", elemental: true });
       this.cds[id] = 20; this.shake = 16; this.flash = 0.7; this.hitstop = 0.3; this.say(`FINAL ${this.z.technique.toUpperCase()}!`); this.sfx.play("big");
@@ -2090,10 +2090,10 @@ export class Game {
     if (this.cine && (this.cine.t -= dt) <= 0) this.endCine();
     const prev = this.time;
     this.time = (this.time + dt / 600) % 1;
-    if (prev < 0.25 && this.time >= 0.25) { this.day++; if (this.invasion) { this.invasion = false; this.say("The Hollow Invasion is over."); } this.say(`Day ${this.day} dawns.`); }
+    if (prev < 0.25 && this.time >= 0.25) { this.day++; if (this.invasion) { this.invasion = false; this.say("The Mukuro Invasion is over."); } this.say(`Day ${this.day} dawns.`); }
     if (prev < 0.75 && this.time >= 0.75) {
-      if (this.day >= 2 && this.realm === "living" && this.r() < 0.3) { this.invasion = true; this.say("The sky bleeds red... a Hollow Invasion!"); this.sfx.play("cero"); }
-      else this.say("Night falls. Hollows roam.");
+      if (this.day >= 2 && this.realm === "living" && this.r() < 0.3) { this.invasion = true; this.say("The sky bleeds red... a Mukuro Invasion!"); this.sfx.play("cero"); }
+      else this.say("Night falls. Mukuro roam.");
     }
     for (const id in this.cds) this.cds[id] = Math.max(0, (this.cds[id] ?? 0) - dt);
     p.inv = Math.max(0, p.inv - dt); p.dash = Math.max(0, p.dash - dt); p.comboT = Math.max(0, p.comboT - dt);
@@ -2102,7 +2102,7 @@ export class Game {
     if (this.combo && (this.combo.t -= dt) <= 0) this.combo = null;
     const maxRei = this.maxRei();
     const form = this.bankai ? formById(this.formId) : undefined;
-    if (this.bankai) { p.rei -= (this.formId === "true" ? 2.5 : this.formId === "segunda" || this.formId === "voll" ? 5 : 4) * this.st.drain * dt; if (p.rei <= 0) { p.rei = 0; this.bankai = false; this.say(`Out of reiatsu: ${form?.name ?? "Bankai"} fades.`); } }
+    if (this.bankai) { p.rei -= (this.formId === "true" ? 2.5 : this.formId === "segunda" || this.formId === "voll" ? 5 : 4) * this.st.drain * dt; if (p.rei <= 0) { p.rei = 0; this.bankai = false; this.say(`Out of reiki: ${form?.name ?? "Bankai"} fades.`); } }
     else p.rei = Math.min(maxRei, p.rei + 7 * (this.unlocked.has("haori") ? 1.5 : 1) * this.st.reiRegen * dt);
     p.hp = Math.min(this.hpMax, p.hp + ((this.unlocked.has("charm") ? 2 : 0.8) + (this.warm ? 2.5 : 0) + this.st.hpRegen + (form?.race === "hollow" ? 1.5 : 0)) * dt);
     const held = this.hotbar[this.sel] ?? null, heldW = weaponOf(held);
@@ -2216,7 +2216,7 @@ export class Game {
           this.inv[slot]--; this.cds["potion"] = slot === "elixir" ? 8 : 4; this.sfx.play("heal");
           if (slot === "ginto") this.burst(p.x + 6, p.y + 4, 20, "#bfe9ff", 180, 0.5, 2, -40);
           if (slot === "elixir") { p.hp = Math.min(this.hpMax, p.hp + 60); this.text(p.x + 6, p.y - 6, "+60", "#ff7aa5"); }
-          else { p.rei = maxRei; this.text(p.x + 6, p.y - 6, "reiatsu full", "#7dffa0"); }
+          else { p.rei = maxRei; this.text(p.x + 6, p.y - 6, "reiki full", "#7dffa0"); }
           this.burst(p.x + 6, p.y + 12, 16, ITEM_COLOR[slot], 140, 0.6, 3, -80);
         }
       } else if (slot === "bomb") {
@@ -2250,7 +2250,7 @@ export class Game {
           const t = this.get(tx, ty);
           const need = BLOCK[t]?.tier ?? 0;
           if (t === SEKKI && tool.tier < 3) {
-            if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 4; this.say("Sekkiseki only yields to a Reishi Pickaxe or better."); }
+            if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 4; this.say("Fuseki only yields to a Seirei Pickaxe or better."); }
           } else if (need && tool.tier < need && !tool.all) {
             if ((this.cds["hint"] ?? 0) <= 0) { this.cds["hint"] = 4; this.say(`${BLOCK[t]!.name} needs ${need >= 3 ? "a Reishi" : need >= 2 ? "an Iron" : "a Stone"} Pickaxe or better.`); }
           } else if (t !== AIR && t !== TABLET && t !== WATER && ty >= 0 && ty < WH - 2) {
@@ -2719,11 +2719,11 @@ export class Game {
       this.say(b?.defeat ?? "It is purified."); this.shake = 16; this.flash = 0.8; this.hitstop = 0.4; this.sfx.play("big");
       this.pillar = { x: ex, y: e.y + e.h, t: 2.4 }; this.hazards = [];
       if (b) this.bossDown(b);
-    } else if (e.kind === "menos") { drop("core", 1); drop("mask", 6); this.say("A Menos was purified!"); this.shake = 12; }
+    } else if (e.kind === "menos") { drop("core", 1); drop("mask", 6); this.say("A Coloso was purified!"); this.shake = 12; }
     else if (e.kind === "adjuchas" || e.kind === "brute") { drop("mask", 3); if (this.r() < 0.4) drop(e.kind === "adjuchas" ? "moon" : "crystal", 1); }
     else if (e.kind === "leaper" || e.kind === "caster" || e.kind === "swordsman") { drop("mask", 2 + Math.floor(this.r() * 2)); if (this.r() < 0.3) drop("shard", 2); }
     else if (e.kind === "fishbone") { drop("mask", 4); if (this.r() < 0.25) drop("core", 1); }
-    else if (e.kind === "rift") { drop("shard", 3); if (this.r() < 0.5) drop("crystal", 1); this.say("The Garganta seals itself."); }
+    else if (e.kind === "rift") { drop("shard", 3); if (this.r() < 0.5) drop("crystal", 1); this.say("The Grieta seals itself."); }
     else if (this.r() < 0.75) drop("mask", 1 + Math.floor(this.r() * 2));
   }
   /** The pillar of light a boss leaves as it comes apart. */
@@ -3106,7 +3106,7 @@ export class Game {
         const pool = ELITES.filter((v) => v !== "ancient" || this.day >= 3 || depth > 60 || this.realm !== "living");
         this.makeElite(e, pool[Math.floor(this.r() * pool.length)] ?? "swift");
       }
-      if (big) { this.say("You feel a heavy reiatsu... a Menos is wandering close."); this.sfx.play("cero"); }
+      if (big) { this.say("You feel a heavy reiki... a Coloso is wandering close."); this.sfx.play("cero"); }
       return;
     }
   }
@@ -3258,7 +3258,7 @@ export class Game {
         // spread out (when the world has room), so every part of the map has a gate within reach
         const apart = i < 400 ? Math.floor(WW / (lore.length + 2)) : 30;
         if (!free(x, 9) || sp.lo - sp.hi > 3 + Math.floor(i / 100) || (realm === "living" && Math.abs(x - mid) < 40) || gates.some((o) => Math.abs(o - x) < apart)) continue;
-        gates.push(x); taken.push([x, x + 9]); add("senkaimon", { x, y: sp.lo }, 9, { lore: lr, name: "A Senkaimon" }); break;
+        gates.push(x); taken.push([x, x + 9]); add("senkaimon", { x, y: sp.lo }, 9, { lore: lr, name: "A Kamimon" }); break;
       }
     }
     // homes of the people who come only to one race: also last, with their own dice. Every world has them
@@ -3682,7 +3682,7 @@ export class Game {
     const br = this.breachNear();
     if (br) return { kind: "breach", id: br.id, label: br.name ? `Enter ${br.name} ${"★".repeat(br.stars ?? 1)} (${DIFFICULTY_NAME[br.stars ?? 1]})${this.prog.breaches.inside[br.id] ? " · as you left it" : ""}` : `Enter the breach: ${BREACH[br.kind].name}` };
     const via = this.portalNear();
-    if (via) return { kind: "portal", id: via === GARGANTA ? "hueco" : "soul", label: via === GARGANTA ? "Step up to the Garganta" : "Step up to the Senkaimon" };
+    if (via) return { kind: "portal", id: via === GARGANTA ? "hueco" : "soul", label: via === GARGANTA ? "Step up to the Grieta" : "Step up to the Kamimon" };
     return null;
   }
   interact() {
@@ -3746,9 +3746,9 @@ export class Game {
   }
   /** How far the player is towards a Garganta Key. */
   keyProgress() {
-    if (this.inv.gkey > 0) return "You already hold a Garganta Key.";
+    if (this.inv.gkey > 0) return "You already hold a Grieta Key.";
     const have = KEY_BOSSES.filter((b) => b.fragment && this.inv[b.fragment] > 0).length;
-    return have >= KEY_BOSSES.length ? "Every fragment is yours: fuse them at a Rift Altar." : `${have} of ${KEY_BOSSES.length} fragments for a Garganta Key.`;
+    return have >= KEY_BOSSES.length ? "Every fragment is yours: fuse them at a Rift Altar." : `${have} of ${KEY_BOSSES.length} fragments for a Grieta Key.`;
   }
   /** Boss damage per player for the fight in progress, by enemy id ("" is this game's own player). */
   bossDmg = new Map<number, Map<string, number>>();
@@ -3768,7 +3768,7 @@ export class Game {
   private bossBar(e: Enemy) {
     const b = e.boss ? bossById(e.boss) : undefined, now = performance.now() / 1000;
     return {
-      id: e.id ?? 0, hp: Math.max(0, Math.round(e.hp)), max: Math.max(1, Math.round(e.max)), name: e.kind === "fischer" && (e.ph ?? 1) >= 2 ? "Awakened Grand Fischer" : b?.name ?? "Vasto Lorde", title: b?.title ?? "", ph: Math.floor(e.ph ?? 1),
+      id: e.id ?? 0, hp: Math.max(0, Math.round(e.hp)), max: Math.max(1, Math.round(e.max)), name: e.kind === "fischer" && (e.ph ?? 1) >= 2 ? "Awakened El Pescador" : b?.name ?? "Rey Vacío", title: b?.title ?? "", ph: Math.floor(e.ph ?? 1),
       hits: this.bossHits.filter((h) => now - h.t < 1.5).map((h) => ({ id: h.id, dmg: h.dmg, crit: h.crit })),
       mods: modsOf(e.ch ?? 0).map((m) => CHAL_NAME[m]),
     };
@@ -3828,12 +3828,12 @@ export class Game {
     else if (b.kind === "kyoru") {
       e.x = p.x + side * 170; e.y = ground(e.x + e.w / 2) - e.h; e.face = -side;
       const dur = b.atk["entrance"] ?? 3.6; e.state = 9; e.st = dur;
-      this.cine = { x: e.x + e.w / 2, y: e.y + e.h / 2, t: dur, dur, kind: "kyoru", title: "KYORU – ARRANCAR" };
+      this.cine = { x: e.x + e.w / 2, y: e.y + e.h / 2, t: dur, dur, kind: "kyoru", title: "KYORU – ROTOS" };
       this.bossVoice(e, "intro");
     } else if (b.kind === "fischer") {
       e.x = (at?.x ?? p.x + side * 120) - e.w / 2; e.y = (at ? at.y + 28 : ground(e.x + e.w / 2)) - e.h; e.ph = 1; e.face = Math.sign(p.x - e.x) || 1;
       const dur = b.atk["girlCine"] ?? 4.8; e.state = 9; e.st = dur;
-      this.cine = { x: e.x + e.w / 2, y: e.y + e.h / 2, t: dur, dur, kind: "girl", title: "GRAND FISCHER – THE TRUE FORM REVEALED" };
+      this.cine = { x: e.x + e.w / 2, y: e.y + e.h / 2, t: dur, dur, kind: "girl", title: "EL PESCADOR – THE TRUE FORM REVEALED" };
       this.bossVoice(e, "change1");
     }
     if (b.kind !== "kyoru" && b.kind !== "fischer") { this.say(b.intro); this.banner(b.name, b.title); } else this.say(b.intro);
@@ -3854,15 +3854,15 @@ export class Game {
   travelBlock(to: Realm, byKey = false): string | null {
     if (to === this.realm) return "You are here.";
     if (byKey) {
-      if (this.inv.gkey <= 0) return "You need a Garganta Key.";
-      if (this.realm === "soul" || to === "soul") return "No key opens Soul Society. Its gates, the Senkaimon, are the only way in or out.";
+      if (this.inv.gkey <= 0) return "You need a Grieta Key.";
+      if (this.realm === "soul" || to === "soul") return "No key opens Takamahara. Its gates, the Kamimon, are the only way in or out.";
     } else {
       const via = this.portalNear();
       if (!via) return "Stand beside a portal.";
       const farSide: Realm = via === GARGANTA ? "hueco" : "soul", dest: Realm = this.realm === farSide ? "living" : farSide;
       if (dest !== to) return `This ${via === GARGANTA ? "Garganta" : "Senkaimon"} does not lead there.`;
-      if (via === GARGANTA && to === "hueco" && this.inv.gkey <= 0) return "The tear is sealed. Only a Garganta Key can force it open.";
-      if (via === SENKAIMON && !this.gateNear()) return "This gate was not raised by Soul Society. It will not open.";
+      if (via === GARGANTA && to === "hueco" && this.inv.gkey <= 0) return "The tear is sealed. Only a Grieta Key can force it open.";
+      if (via === SENKAIMON && !this.gateNear()) return "This gate was not raised by Takamahara. It will not open.";
     }
     if (!holds(this.story, REALMS[to].needs)) return condText(REALMS[to].needs);
     return null;
@@ -3882,7 +3882,7 @@ export class Game {
     if (!best) return "The butterfly circles once and settles. No gate stands in this realm.";
     const d = best.x + 4 - px, far = Math.abs(d);
     this.parts.push(...Array.from({ length: 12 }, (_, i) => ({ x: this.p.x + 6, y: this.p.y + 4, vx: Math.sign(d || 1) * (60 + i * 12), vy: -20 - i * 3, life: 0.9, color: "#b45cff", s: 2, g: -10 })));
-    return far < 6 ? "The butterfly settles on the gate in front of you." : `The butterfly flutters ${d > 0 ? "east" : "west"}: a Senkaimon stands about ${far} blocks that way.`;
+    return far < 6 ? "The butterfly settles on the gate in front of you." : `The butterfly flutters ${d > 0 ? "east" : "west"}: a Kamimon stands about ${far} blocks that way.`;
   }
   /** Use a Garganta Key: tear the sky open to the other side, then step through. */
   useKey() {
@@ -4769,7 +4769,7 @@ export class Game {
     if (this.senseT > 0 || this.deadT > 0) return false;
     if ((this.cds["sense"] ?? 0) > 0) { this.say("Your senses are still settling."); return false; }
     const cost = Math.round(15 * this.costMod());
-    if (this.hollow <= 0 && this.p.rei < cost) { this.say("Not enough reiatsu to sense."); return false; }
+    if (this.hollow <= 0 && this.p.rei < cost) { this.say("Not enough reiki to sense."); return false; }
     if (this.hollow <= 0) this.p.rei -= cost;
     this.senseT = 3 + Math.min(4, Math.max(0, (this.st.spirit - 1) * 6)); this.cds["sense"] = 10;
     if (this.realm === "living" && !this.pocket) { // the nearest Corrupted Shrine, felt from afar
@@ -4791,7 +4791,7 @@ export class Game {
         sc.open = true;
         for (let x = sc.x0; x < sc.x1; x++) { d.tiles[(sc.y - 1) * d.w + x] = AIR; this.pocketTop(x); }
         this.burst((sc.x0 + 2) * TS, (sc.y - 1) * TS, 20, d.info.mote, 160, 0.6, 2, 0);
-        this.banner(ROOM_NAME.hidden, "Your senses find a hollow above");
+        this.banner(ROOM_NAME.hidden, "Your senses find a mukuro above");
       }
     }
     return true;
@@ -5008,10 +5008,10 @@ export class Game {
     let f: FormDef | undefined = pick(first);
     for (const r of this.char.races) f ??= pick(r);
     if (!f) { const next = FORMS.find((q) => q.toggle && this.char.races.includes(q.race) && !this.unlocked.has(q.id)); this.say(next ? `${next.name} awakens at level ${next.level}. You are level ${this.rpg.level}.` : "Nothing answers."); this.cds["form"] = 1; return; }
-    if (p.rei < 30) { this.say("Not enough reiatsu."); return; }
+    if (p.rei < 30) { this.say("Not enough reiki."); return; }
     p.rei -= 30; this.bankai = true; this.formId = f.id; this.cds["form"] = 1;
     const pw = this.power(f.race), col = ELEMENT_COLOR[pw?.element ?? this.z.element];
-    this.say(f.race === "reaper" ? `${f.name.toUpperCase()}! ${pw?.name ?? "Your blade"} unleashed!` : f.race === "hollow" ? `${f.id === "segunda" ? "Resurrección: Segunda Etapa" : `${pw?.name ?? "Return"}. Resurrección`}!` : `Quincy: Vollständig! ${pw?.name ?? ""}`);
+    this.say(f.race === "reaper" ? `${f.name.toUpperCase()}! ${pw?.name ?? "Your blade"} unleashed!` : f.race === "hollow" ? `${f.id === "segunda" ? "Resurrección: Segunda Etapa" : `${pw?.name ?? "Return"}. Resurrección`}!` : `Seiyumi: Seikō! ${pw?.name ?? ""}`);
     this.morph = { t: 1.4, race: f.race }; this.shake = 14; this.flash = 0.5; this.hitstop = 0.25; this.sfx.play("big");
     // each race changes in its own way: a pillar of the blade's element, a closing storm of black and red, or rising light and feathers
     if (f.race === "reaper") this.burst(cx, cy, 80, col, 420, 0.9, 4, 0);
@@ -5079,7 +5079,7 @@ export class Game {
     const type = ARROWS[w.rei ? this.arrow : 0] ?? ARROWS[0];
     if (w.rei) {
       const cost = w.rei * type.cost * (1 + charge) * this.st.cost * this.costMod() * (this.unlocked.has("blend") ? 0.8 : 1);
-      if (p.rei < cost) { this.say("Not enough reiatsu to form an arrow."); return; }
+      if (p.rei < cost) { this.say("Not enough reiki to form an arrow."); return; }
       p.rei -= cost;
     } else if (w.ammo) {
       if (this.inv[w.ammo] <= 0) { this.say("Out of arrows."); return; }
@@ -5130,7 +5130,7 @@ export class Game {
     if (this.pocket || this.deadT > 0 || this.deadWait) return;
     this.spawn = { x: x * TS + 4, y: (y + 1) * TS - 28.1 }; this.bedSet = true;
     if (!this.isNight() || this.realm !== "living") { this.say("This futon is now your spawn point. You can sleep in it at night."); this.sfx.play("talk"); return; }
-    if (this.enemies.some((e) => e.aggro && e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) < 420) || this.enemies.some(isBoss)) { this.say("You cannot sleep with Hollows nearby. (Spawn point set.)"); return; }
+    if (this.enemies.some((e) => e.aggro && e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) < 420) || this.enemies.some(isBoss)) { this.say("You cannot sleep with Mukuro nearby. (Spawn point set.)"); return; }
     this.sleeping = { x, y }; this.sleepT = 0; this.boat = false;
     p.x = x * TS + 4; p.y = (y + 1) * TS - 28.1; p.vx = p.vy = 0;
     this.say(this.party > 1 ? "You lie down. The night passes when everyone is asleep." : "You lie down and close your eyes...");
@@ -5482,8 +5482,8 @@ export class Game {
     const dur = bossById("fischer")?.atk["cine"] ?? 5.2;
     e.hp = 1; e.ph = 1.5; e.state = 8; e.st = dur; e.vx = 0; e.hurt = 0;
     this.hazards = []; this.projs = this.projs.filter((q) => q.friendly);
-    this.cine = { x: e.x + e.w / 2, y: e.y + e.h / 2, t: dur, dur, kind: "mask", title: "GRAND FISCHER – AWAKENED FORM" };
-    this.say("Grand Fischer stops. His claws close on the edge of his own mask."); this.sfx.play("cero"); this.shake = 6;
+    this.cine = { x: e.x + e.w / 2, y: e.y + e.h / 2, t: dur, dur, kind: "mask", title: "EL PESCADOR – AWAKENED FORM" };
+    this.say("El Pescador stops. His claws close on the edge of his own mask."); this.sfx.play("cero"); this.shake = 6;
     this.bossVoice(e, "change2");
   }
   endCine() {
@@ -7420,8 +7420,8 @@ export class Game {
     for (const s of this.sites[this.realm] ?? []) { const d: [number, number] = [s.x + (s.w >> 1) - px, s.y - py], o = where[s.tag]; if (!o || Math.abs(d[0]) + Math.abs(d[1]) < Math.abs(o[0]) + Math.abs(o[1])) where[s.tag] = d; }
     const safe = !!this.safe && px > this.safe[0] && px < this.safe[1];
     const lbHere = this.lbiome(ptx);
-    const place = this.pocket ? this.pocket.label : lbHere && depth <= 12 ? LBIOME_NAME[lbHere] : this.realm === "hueco" ? (depth > 12 ? "Menos Forest" : "Hueco Mundo") : depth > 90 ? "The Depths" : depth > 12 ? "Underground"
-      : this.realm === "soul" ? (safe ? "Seireitei" : "Rukongai") : depth < -14 ? "Above the clouds" : b === "desert" ? "Pale Dunes" : b === "snow" ? "Frozen Peaks" : "Karakura Woods";
+    const place = this.pocket ? this.pocket.label : lbHere && depth <= 12 ? LBIOME_NAME[lbHere] : this.realm === "hueco" ? (depth > 12 ? "Coloso Forest" : "Páramo Blanco") : depth > 90 ? "The Depths" : depth > 12 ? "Underground"
+      : this.realm === "soul" ? (safe ? "Seiten Court" : "the Outer Streets") : depth < -14 ? "Above the clouds" : b === "desert" ? "Pale Dunes" : b === "snow" ? "Frozen Peaks" : "Hoshimiya Woods";
     return {
       hp: this.p.hp, maxHp: this.hpMax, rei: this.p.rei, maxRei: this.maxRei(), inv: { ...this.inv }, sel: this.sel, hotbar: [...this.hotbar],
       unlocked: [...this.unlocked], cds: { ...this.cds }, bankai: this.bankai, hollow: this.hollow,
@@ -7448,7 +7448,7 @@ export class Game {
       breach: this.breachSnap(),
       powers: this.char.races.flatMap((r) => { const pw = this.power(r); return pw ? [{ race: r, name: known ? pw.name : "???", wielder: known ? pw.wielder : "???", technique: known ? pw.technique : "???", element: pw.element, second: this.unlocked.has("schrift") || r !== "quincy" ? pw.second ?? "" : "" }] : []; }),
       forms: FORMS.filter((f) => this.char.races.includes(f.race)).map((f) => ({ id: f.id, race: f.race, name: f.name, level: f.level, unlocked: this.unlocked.has(f.id), blurb: f.blurb })),
-      form: this.bankai ? formById(this.formId)?.name ?? "Bankai" : "", aiming: this.p.aim, charge: this.p.charge, arrow: this.arrow, arrows: this.arrowsKnown(),
+      form: this.bankai ? formById(this.formId)?.name ?? "Shinkai" : "", aiming: this.p.aim, charge: this.p.charge, arrow: this.arrow, arrows: this.arrowsKnown(),
       reading: this.dialog?.kind === "lore" ? this.tabletAt(this.dialog.id) : null,
       tablets: this.story.tabs.flatMap((k) => (this.tablets[k] ? [this.tablets[k]] : [])), tabletCount: Object.keys(this.tablets).length,
       chest: chest && this.dialog ? { key: this.dialog.id, name: chest.name, cells: chest.cells.map((c) => (c ? { ...c } : null)), tier: CHEST_SIZE[this.tileAtKey(this.dialog.id)] ?? 20 } : null,

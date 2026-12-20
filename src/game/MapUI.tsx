@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Game } from "./engine";
 
-const REALM_NAME = { living: "Living World", hueco: "Hueco Mundo", soul: "Soul Society" } as const;
+const REALM_NAME = { living: "Living World", hueco: "Páramo Blanco", soul: "Takamahara" } as const;
 const ZOOMS = [0.5, 1, 1.5, 2, 3, 4, 6];
 
 export function WorldMap({ game, onClose }: { game: Game; onClose: () => void }) {

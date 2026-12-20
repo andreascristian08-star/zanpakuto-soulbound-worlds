@@ -6,7 +6,7 @@ import type { Item } from "./engine";
 
 export const CHALLENGES = ["aggressive", "swift", "unstable", "reinforced", "relentless", "enhanced"] as const;
 export type ChalId = (typeof CHALLENGES)[number];
-export const CHAL_NAME: Record<ChalId, string> = { aggressive: "Aggressive", swift: "Swift", unstable: "Unstable Reiatsu", reinforced: "Reinforced", relentless: "Relentless", enhanced: "Enhanced" };
+export const CHAL_NAME: Record<ChalId, string> = { aggressive: "Aggressive", swift: "Swift", unstable: "Unstable Reiki", reinforced: "Reinforced", relentless: "Relentless", enhanced: "Enhanced" };
 export const CHAL_DESC: Record<ChalId, string> = {
   aggressive: "Attacks far more often", swift: "Moves and recovers faster", unstable: "Its pressure rains down around you",
   reinforced: "More life and armour plates to break", relentless: "Hard to stagger, and mends when left alone", enhanced: "Every blow hits harder",
@@ -34,7 +34,7 @@ export function chalAtk(boss: BossId, A: Record<string, number>): Record<string,
 
 /** Movement-trail cosmetics, one per boss, won in a challenge with two modifiers or more. */
 export const TRAILS: Partial<Record<BossId, { name: string; color: string }>> = {
-  menos: { name: "Gillian's Shadow", color: "#a45cff" }, kyoru: { name: "Arrancar White", color: "#f4f2ee" },
+  menos: { name: "Coloso's Shadow", color: "#a45cff" }, kyoru: { name: "Rotos White", color: "#f4f2ee" },
   fischer: { name: "Angler's Lure", color: "#ff7a2b" }, living4: { name: "Rift Ember", color: "#ff3b3b" }, vasto: { name: "Lanza Green", color: "#39ff8a" },
 };
 /** What a challenge win pays, by how many modifiers were on. */

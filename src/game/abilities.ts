@@ -13,11 +13,11 @@ export const SLOTTABLE = ["power", "final", "wave", "cero", "regen", "lanza", "s
 export type SlotAbility = (typeof SLOTTABLE)[number];
 export const DEFAULT_SLOTS: string[] = ["power", "byakurai", "shakkaho", "rikujo", "kaido", "hollow", "final", "", ""];
 export const SLOT_NAME: Record<SlotAbility, string> = {
-  power: "Race power", final: "Final move", wave: "Getsuga wave", cero: "Cero", regen: "Licht Regen", lanza: "Lanza", sstrike: "Schrift strike",
-  byakurai: "Byakurai", shakkaho: "Shakkaho", rikujo: "Rikujokoro", kaido: "Kaido", hollow: "Hollow mask",
+  power: "Race power", final: "Final move", wave: "Tsukikage wave", cero: "Rayo", regen: "Hikari no Ame", lanza: "Lanza", sstrike: "Sigil strike",
+  byakurai: "Hakuden", shakkaho: "Kaen", rikujo: "Rokko", kaido: "Kaido", hollow: "Mukuro mask",
 };
 export const SLOT_SHORT: Record<SlotAbility, string> = {
-  power: "Power", final: "Final", wave: "Wave", cero: "Cero", regen: "Regen", lanza: "Lanza", sstrike: "Schrift", byakurai: "Byakurai", shakkaho: "Shakkaho", rikujo: "Bind", kaido: "Heal", hollow: "Mask",
+  power: "Power", final: "Final", wave: "Wave", cero: "Rayo", regen: "Regen", lanza: "Lanza", sstrike: "Sigil", byakurai: "Hakuden", shakkaho: "Kaen", rikujo: "Bind", kaido: "Heal", hollow: "Mask",
 };
 
 /** Ability mastery: experience to reach each level (0..4). */
@@ -32,13 +32,13 @@ export const ABIL_PERKS: Record<MasteredId, string[]> = {
   kaido: ["Heals 40 at once", "Heals 20 more", "Keeps healing for a few seconds after", "Costs far less", "Also restores your stamina"],
   hollow: ["15 seconds of the mask", "3 seconds longer", "6 seconds longer", "Comes back sooner", "The mask mends your body while it lasts"],
   wave: ["A wave of your power", "Harder hitting", "One more wave", "Comes back sooner", "Bigger and harder"],
-  cero: ["A Cero", "Harder hitting", "A second Cero follows the first", "Comes back sooner", "Bigger and harder"],
+  cero: ["A Rayo", "Harder hitting", "A second Rayo follows the first", "Comes back sooner", "Bigger and harder"],
   regen: ["A rain of arrows", "Harder hitting", "Four more arrows", "Comes back sooner", "Bigger and harder"],
   lanza: ["The spear of lightning", "Harder hitting", "Comes back sooner", "Comes back sooner still", "Bigger and harder"],
   sstrike: ["Three volleys of your letter", "Harder hitting", "Comes back sooner", "Comes back sooner still", "Bigger and harder"],
 };
 export const ABIL_NAME: Record<MasteredId, string> = {
-  byakurai: "Byakurai", shakkaho: "Shakkaho", rikujo: "Rikujokoro", kaido: "Kaido", hollow: "Hollow mask", wave: "Getsuga wave", cero: "Cero", regen: "Licht Regen", lanza: "Lanza del Relámpago", sstrike: "Schrift strike",
+  byakurai: "Hakuden", shakkaho: "Kaen", rikujo: "Rokko", kaido: "Kaido", hollow: "Mukuro mask", wave: "Tsukikage wave", cero: "Rayo", regen: "Hikari no Ame", lanza: "Lanza de Trueno", sstrike: "Sigil strike",
 };
 export const MASTERED = Object.keys(ABIL_PERKS) as MasteredId[];
 /** Damage and cooldown multipliers from mastery (the plain ones; the rest is in useAbility). */
@@ -59,7 +59,7 @@ export function abilCd(id: string, lvl: number) {
 /** One combination per race: three moves on one foe, in order, each soon after the last. */
 export interface ComboDef { race: Race; name: string; steps: [string, string, string]; window: number }
 export const COMBOS: Record<Race, ComboDef> = {
-  reaper: { race: "reaper", name: "Heaven's Fall", steps: ["Launch a foe (W + finisher)", "Hit it with kido or your wave while it is in the air", "Strike it in the air"], window: 2.5 },
-  hollow: { race: "hollow", name: "Gran Rey Fang", steps: ["Sonido past a foe", "Claw it from behind", "Fire a Cero"], window: 1.6 },
-  quincy: { race: "quincy", name: "Heilig Mark", steps: ["Mark a foe with an arrow", "Hit the marked foe with a fully drawn arrow", "The mark bursts"], window: 4 },
+  reaper: { race: "reaper", name: "Heaven's Fall", steps: ["Launch a foe (W + finisher)", "Hit it with jushiki or your wave while it is in the air", "Strike it in the air"], window: 2.5 },
+  hollow: { race: "hollow", name: "Gran Rey Fang", steps: ["Zumbido past a foe", "Claw it from behind", "Fire a Rayo"], window: 1.6 },
+  quincy: { race: "quincy", name: "Hiya Mark", steps: ["Mark a foe with an arrow", "Hit the marked foe with a fully drawn arrow", "The mark bursts"], window: 4 },
 };

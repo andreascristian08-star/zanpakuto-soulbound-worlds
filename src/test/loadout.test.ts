@@ -46,7 +46,7 @@ describe("loadouts", () => {
   });
   it("several loadouts are saved and switched; they survive saving and loading", () => {
     const g = make(); g.unlocked.add("byakurai");
-    g.newLoadout("Kido");
+    g.newLoadout("Jushiki");
     g.setSlot(0, "byakurai");
     expect(g.prog.active).toBe(1);
     g.cds["loadout"] = 0; expect(g.selectLoadout(0)).toBe(true);
@@ -57,7 +57,7 @@ describe("loadouts", () => {
     expect(g.prog.loadouts.length).toBe(4);
     g.cds["loadout"] = 0; g.selectLoadout(1);
     const back = progFrom(JSON.parse(JSON.stringify(g.serialize().prog)));
-    expect(back.loadouts[1]!.name).toBe("Kido"); expect(back.loadouts[1]!.slots[0]).toBe("byakurai"); expect(back.active).toBe(1);
+    expect(back.loadouts[1]!.name).toBe("Jushiki"); expect(back.loadouts[1]!.slots[0]).toBe("byakurai"); expect(back.active).toBe(1);
     expect(g.deleteLoadout(1)).toBe(true); expect(g.prog.loadouts.length).toBe(3);
   });
 });
@@ -69,7 +69,7 @@ describe("ability mastery changes how abilities work", () => {
     expect(g.abilLevelOf("byakurai")).toBe(1);
     expect(g.snapshot().abil.find((a) => a.id === "byakurai")!.lvl).toBe(1);
   });
-  it("Byakurai: pierces at 1, two beams at 2, barely waits at 4", () => {
+  it("Hakuden: pierces at 1, two beams at 2, barely waits at 4", () => {
     const g = make(); g.unlocked.add("byakurai");
     const cast = () => { ready(g, "byakurai"); const n = g.projs.length; g.useAbility("byakurai"); return g.projs.slice(n); };
     expect(cast()[0]!.pierce).toBe(false);
@@ -79,7 +79,7 @@ describe("ability mastery changes how abilities work", () => {
     g.prog.abil["byakurai"] = ABIL_XP[4]!; ready(g, "byakurai"); g.useAbility("byakurai");
     expect(g.cds["byakurai"]!).toBeLessThan(slow);
   });
-  it("Shakkaho: a wider blast, then a V of two, then seeking", () => {
+  it("Kaen: a wider blast, then a V of two, then seeking", () => {
     const g = make(); g.unlocked.add("shakkaho");
     const cast = () => { ready(g, "shakkaho"); const n = g.projs.length; g.useAbility("shakkaho"); return g.projs.slice(n); };
     expect(cast()[0]!.explode).toBe(62);
@@ -104,7 +104,7 @@ describe("ability mastery changes how abilities work", () => {
 });
 
 describe("race combinations", () => {
-  it("Soul Reaper, Heaven's Fall: launch, kido while airborne, an aerial strike", () => {
+  it("Tamamori, Heaven's Fall: launch, jushiki while airborne, an aerial strike", () => {
     const g = make(); g.unlocked.add("byakurai");
     const e = g.mkEnemy("hollow", g.p.x + 20, g.p.y); e.hp = e.max = 5000;
     (g as unknown as { comboStart: (r: string, e: unknown) => void }).comboStart("reaper", e); e.air = 1.5;
@@ -115,7 +115,7 @@ describe("race combinations", () => {
     expect(g.prog.abil["combo:reaper"]).toBe(1);
     expect(e.hp).toBeLessThan(5000);
   });
-  it("Hollow, Gran Rey Fang: Sonido past a foe, claw it from behind, Cero", () => {
+  it("Mukuro, Gran Rey Fang: Zumbido past a foe, claw it from behind, Rayo", () => {
     const g = make("hollow"); g.unlocked.add("cero"); g.prog.move.sonido = 15;
     const e = g.mkEnemy("brute", g.p.x + 70, g.p.y); e.hp = e.max = 5000; e.lost = 99;
     g.p.face = 1; expect(g.raceMove()).toBe(true);
@@ -135,7 +135,7 @@ describe("race combinations", () => {
     (g as unknown as { comboMelee: (e: unknown, wt: string, air: boolean, d: number) => void }).comboMelee(e, "claw", false, 20);
     expect(g.combo?.step).toBe(1);
   });
-  it("Quincy, Heilig Mark: an arrow marks, a full draw on the mark bursts it", () => {
+  it("Seiyumi, Hiya Mark: an arrow marks, a full draw on the mark bursts it", () => {
     const g = make("quincy");
     const e = g.mkEnemy("flyer", g.p.x + 100, g.p.y - 260); e.hp = e.max = 5000;
     const arrow = (charged: boolean) => g.shoot({ x: e.x + e.w / 2, y: e.y + e.h / 2, vx: 1, vy: 0, dmg: 5, wt: "bow", shape: "arrow", pierce: false, charged });

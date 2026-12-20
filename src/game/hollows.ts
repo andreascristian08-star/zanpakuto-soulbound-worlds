@@ -1,4 +1,4 @@
-// Pixel art for the Hollows, after the "Bleach – Hollow Collection" and Menos Grande reference sheets:
+// Pixel art for the Mukuro, drawn for this game.
 // each Hollow has its own body, mask, proportions and weapon, and its own frames for idle, moving,
 // attacking and (for the Menos Grande) charging and firing a Cero, stomping and dying.
 // Frames are painted once into pixel buffers (1 pixel = 1 world pixel, dark outline, 3–5 shades) and cached

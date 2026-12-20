@@ -4,10 +4,10 @@ import { BleachGame } from "../game/BleachGame";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Soul Reaper — 2D Zanpakuto Sandbox" },
-      { name: "description", content: "Dig, build and fight Hollows while forging new powers for your randomly granted zanpakuto." },
-      { property: "og:title", content: "Soul Reaper — 2D Zanpakuto Sandbox" },
-      { property: "og:description", content: "Dig, build and fight Hollows while forging new powers for your zanpakuto." },
+      { title: "Soulbound Worlds — 2D Spirit Sandbox" },
+      { name: "description", content: "Dig, build and fight Mukuro while forging new powers for your randomly granted reiken." },
+      { property: "og:title", content: "Soulbound Worlds — 2D Spirit Sandbox" },
+      { property: "og:description", content: "Dig, build and fight Mukuro while forging new powers for your reiken." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],

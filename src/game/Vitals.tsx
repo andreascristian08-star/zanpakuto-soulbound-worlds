@@ -156,7 +156,7 @@ export function ReiatsuBar({ rei, max, color, width = 256 }: { rei: number; max:
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
   }, [LW]);
-  return <canvas ref={ref} style={{ width: LW * S, height: LH * S, imageRendering: "pixelated" }} className="pointer-events-none ml-auto -mt-5 block" aria-label={`Reiatsu ${Math.floor(rei)} of ${max}`} role="img" data-testid="reiatsu-bar" />;
+  return <canvas ref={ref} style={{ width: LW * S, height: LH * S, imageRendering: "pixelated" }} className="pointer-events-none ml-auto -mt-5 block" aria-label={`Reiki ${Math.floor(rei)} of ${max}`} role="img" data-testid="reiatsu-bar" />;
 }
 
 /** Experience: a level crest, and a framed bar of soul light split into ten notches. The light flows and sparkles;
@@ -250,14 +250,14 @@ export const CREST_TIERS: { name: string; rim: string; face: string; acc: string
   { name: "Ruby", rim: "#ff3a5a", face: "#2a0610", acc: "#ffb3c0" },
   { name: "Obsidian", rim: "#5a4a7a", face: "#06040c", acc: "#c084ff" },
   { name: "Spirit", rim: "#9fe8ff", face: "#081a24", acc: "#ffffff" },
-  { name: "Reishi", rim: "#5fd4ff", face: "#041624", acc: "#e6fbff" },
-  { name: "Hollow", rim: "#f1ead8", face: "#140a0a", acc: "#ff3a5a" },
+  { name: "Seirei", rim: "#5fd4ff", face: "#041624", acc: "#e6fbff" },
+  { name: "Mukuro", rim: "#f1ead8", face: "#140a0a", acc: "#ff3a5a" },
   { name: "Lieutenant", rim: "#e8e4dc", face: "#101018", acc: "#ffd23c" },
   { name: "Captain", rim: "#f4f1e8", face: "#0c0c14", acc: "#c8102e" },
-  { name: "Espada", rim: "#ffffff", face: "#0a0a0a", acc: "#40e0d0" },
-  { name: "Sternritter", rim: "#cfd6ff", face: "#080c20", acc: "#8fd8ff" },
-  { name: "Bankai", rim: "#ff6a2b", face: "#1a0600", acc: "#ffe066" },
-  { name: "Soul King", rim: "#ffe9a0", face: "#1a1406", acc: "#ffffff" },
+  { name: "Fang", rim: "#ffffff", face: "#0a0a0a", acc: "#40e0d0" },
+  { name: "Star Order", rim: "#cfd6ff", face: "#080c20", acc: "#8fd8ff" },
+  { name: "Shinkai", rim: "#ff6a2b", face: "#1a0600", acc: "#ffe066" },
+  { name: "Sky Sovereign", rim: "#ffe9a0", face: "#1a1406", acc: "#ffffff" },
   { name: "Transcendent", rim: "#ffffff", face: "#06060c", acc: "#ffffff" },
 ];
 export const crestTier = (level: number) => Math.max(0, Math.min(CREST_TIERS.length - 1, Math.floor(level / 10)));
