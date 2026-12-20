@@ -116,3 +116,25 @@ describe("scattered breaches move on too", () => {
     expect(again.breachGens[key]).toBe(1);
   });
 });
+
+describe("foes stay in their rooms", () => {
+  it("every foe of every room appears inside its room, under its ceiling, never in the hidden chamber above", () => {
+    const g = make();
+    g.maxHp = 1e9; g.p.hp = 1e9;
+    for (const b of g.shrines().slice(0, 8)) {
+      g.enterBreach(b);
+      const d = g.dungeon!;
+      d.rooms.forEach((rm, i) => {
+        if (rm.kind === "hidden" || rm.kind === "entry") return;
+        go(g, i);
+        for (const e of g.enemies.filter((q) => q.room === i)) {
+          expect(e.y + e.h, `${b.name} room ${i}`).toBeGreaterThan(rm.ceil * TS);
+          expect(e.y + e.h).toBeLessThanOrEqual(rm.floor * TS + 1);
+        }
+        for (const e of g.enemies) if (e.room === i) e.hp = 0;
+        step(g, 0.1);
+      });
+      g.exitBreach(false, true); g.enemies = [];
+    }
+  });
+});

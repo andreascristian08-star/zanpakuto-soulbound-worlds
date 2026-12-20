@@ -4593,7 +4593,7 @@ export class Game {
     const d = this.dungeon!, rm = d.rooms[i]!, b = d.b, info = d.info;
     const pw = breachPower(b, this.rpg.level), scale = pw.hp; // as strong as the player is, whatever their level, and more for each star
     const spawn = (kind: Kind, el?: EliteId, hpMul = 1) => {
-      const x = rm.x0 + 4 + Math.floor(this.r() * Math.max(1, rm.x1 - rm.x0 - 8)), gy = Math.min(rm.floor, this.topAt(x) ?? rm.floor), e = this.mkEnemy(kind, x * TS, gy * TS - KIND[kind].h - 1, true);
+      const x = rm.x0 + 4 + Math.floor(this.r() * Math.max(1, rm.x1 - rm.x0 - 8)), gy = this.roomGround(rm, x), e = this.mkEnemy(kind, x * TS, gy * TS - KIND[kind].h - 1, true);
       e.room = i; e.lost = 1e9; e.hp = e.max = Math.round(KIND[e.kind].hp * scale * hpMul); e.pw = pw.dmg;
       if (el) this.makeElite(e, el); else if (d.mods.includes("reinforced")) { this.initFoe(e); e.arm = e.armMax = Math.max(e.armMax ?? 0, 6); }
       return e;
@@ -4606,6 +4606,13 @@ export class Game {
     else if (rm.kind === "treasure" && d.mods.includes("guarded")) { rm.done = false; spawn(info.boss, "ancient"); this.say("Something ancient guards the treasure."); }
     else if (rm.kind === "trap") this.say("The floor hums. Something falls here: keep moving.");
     else if (rm.kind === "puzzle") this.say("Three lanterns. Light them all [T] before the flames fade.");
+  }
+  /** Where a foe stands in a room at column x: on the room's own floor, or on top of a low pillar there. Never above
+   *  the room's ceiling (a hidden chamber up there is the player's to find, not a place to spawn). */
+  private roomGround(rm: Room, x: number) {
+    let y = rm.floor;
+    while (y > rm.ceil + 4 && this.solid(x, y - 1)) y--;
+    return y;
   }
   private pocketTop(x: number) { const d = this.pocket; if (!d) return; let y = 0; while (y < WH && d.tiles[y * d.w + x] !== AIR) y++; while (y < WH && d.tiles[y * d.w + x] === AIR) y++; d.top[x] = y; }
   /** A room is done: its gate opens; the heart's fall clears the breach. */
