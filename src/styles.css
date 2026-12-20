@@ -11,6 +11,15 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Digits in a clear 5x7 pixel face of our own (public/fonts), so a 5 never reads as a 6 or an 8. Only 0-9 use it;
+   every other character still comes from Pixelify Sans. */
+@font-face {
+  font-family: "Pixel Digits";
+  src: url("/fonts/pixel-digits.woff") format("woff");
+  unicode-range: U+0030-0039;
+  font-display: block;
+}
+
 /*
  * Design system definition.
  *
@@ -30,7 +39,7 @@
  */
 
 @theme inline {
-  --font-pixel: "Pixelify Sans", ui-monospace, monospace;
+  --font-pixel: "Pixel Digits", "Pixelify Sans", ui-monospace, monospace;
   --font-display: "Shippori Mincho", serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);

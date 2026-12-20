@@ -6,6 +6,7 @@ import { lovable } from "@/integrations/lovable";
 import type { Json } from "@/integrations/supabase/types";
 import { CAT_RACE, Game, ITEM_DESC, ITEM_NAME, STATION_NAME, TOOLS, recipes, type AbilityId, type Item, type Recipe, type RecipeCat, type SaveData, type Slot, type Snapshot, type Station } from "./engine";
 import { iconRects, iconUrl, type IconId } from "./icons";
+import { HeartBar, ReiatsuBar } from "./Vitals";
 import { ACCESSORIES, HAIR_COLORS, HAIR_STYLES, OUTFITS, ROBES, SASHES, SKINS, defaultLook, randomLook, type Look } from "./look";
 import { AnimatedSprite } from "./Sprite";
 import { ELEMENT_COLOR, ELEMENT_EFFECT, ZANPAKUTO, type Zanpakuto } from "./zanpakuto";
@@ -584,9 +585,9 @@ function Play({ session, userId, onQuit, onReload }: { session: Session; userId:
           {/* bars */}
           <div className="absolute right-3 top-3 w-64 space-y-1 text-right text-sm">
             <div>Life {Math.ceil(snap.hp)}/{snap.maxHp}</div>
-            <div className="h-3 w-full rounded-sm bg-black/60"><div className="h-full rounded-sm bg-[#d7263d]" style={{ width: `${(snap.hp / snap.maxHp) * 100}%` }} /></div>
+            <HeartBar hp={snap.hp} max={snap.maxHp} />
             <div>Reiatsu {Math.floor(snap.rei)}/{snap.maxRei}</div>
-            <div className="h-3 w-full rounded-sm bg-black/60"><div className="h-full rounded-sm" style={{ width: `${(snap.rei / snap.maxRei) * 100}%`, background: col }} /></div>
+            <ReiatsuBar rei={snap.rei} max={snap.maxRei} color={col} />
             <div className="h-1.5 w-full rounded-sm bg-black/60" title={`Stamina ${Math.floor(snap.stam)}/${snap.maxStam}`} data-testid="stamina"><div className="h-full rounded-sm bg-[#f0c04a]" style={{ width: `${(snap.stam / Math.max(1, snap.maxStam)) * 100}%` }} /></div>
             <div className="flex items-center justify-end gap-1.5 text-xs" data-testid="move-chip" title={`${snap.move.name} mastery ${snap.move.lvl}: ${snap.move.perk}${snap.move.nextPerk ? `\nNext: ${snap.move.nextPerk}` : ""}`}>
               {snap.counter && <span className="animate-pulse rounded-sm bg-[#9fe8ff]/20 px-1 font-bold text-[#9fe8ff]" data-testid="counter-ready">COUNTER</span>}

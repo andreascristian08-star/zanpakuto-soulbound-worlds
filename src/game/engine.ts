@@ -4780,7 +4780,7 @@ export class Game {
     const mark = (x: number, y: number, col: string, label = "", r = 6) => {
       const inView = x > cx + 8 && x < cx + vw - 8 && y > cy + 8 && y < cy + vh - 8;
       c.globalAlpha = a;
-      if (inView) { c.strokeStyle = col; c.lineWidth = 1; c.strokeRect(Math.round(x - r), Math.round(y - r), r * 2, r * 2); if (label) { c.font = "8px 'Pixelify Sans', monospace"; c.textAlign = "center"; c.fillStyle = col; c.fillText(label, x, y - r - 3); } return; }
+      if (inView) { c.strokeStyle = col; c.lineWidth = 1; c.strokeRect(Math.round(x - r), Math.round(y - r), r * 2, r * 2); if (label) { c.font = "8px 'Pixel Digits', 'Pixelify Sans', monospace"; c.textAlign = "center"; c.fillStyle = col; c.fillText(label, x, y - r - 3); } return; }
       const ex = Math.max(cx + 12, Math.min(cx + vw - 12, x)), ey = Math.max(cy + 12, Math.min(cy + vh - 12, y)), an = Math.atan2(y - ey, x - ex);
       c.fillStyle = col; c.save(); c.translate(ex, ey); c.rotate(an); c.beginPath(); c.moveTo(7, 0); c.lineTo(-4, -4); c.lineTo(-4, 4); c.closePath(); c.fill(); c.restore();
     };
@@ -4852,7 +4852,7 @@ export class Game {
     for (let i = 0; i < 10; i++) { const an = (i / 10) * Math.PI * 2 + now * 0.003; c.fillRect(Math.round(cx + Math.cos(an) * (e.w / 2 + 5)) - 1, Math.round(e.y + e.h / 2 + Math.sin(an) * (e.h / 2 + 4)) - 1, 2, 2); }
     if (el === "swift" && Math.abs(e.vx) > 60) { c.globalAlpha = 0.25; c.fillRect(e.x - Math.sign(e.vx) * 8, e.y + 4, e.w, e.h - 8); }
     c.globalAlpha = 1;
-    c.font = "bold 8px 'Pixelify Sans', monospace"; c.textAlign = "center"; c.lineWidth = 2; c.strokeStyle = "#000"; c.fillStyle = col;
+    c.font = "bold 8px 'Pixel Digits', 'Pixelify Sans', monospace"; c.textAlign = "center"; c.lineWidth = 2; c.strokeStyle = "#000"; c.fillStyle = col;
     const tag = `${ELITE_NAME[el]}${e.room !== undefined && this.dungeon?.rooms[e.room]?.kind === "heart" ? " · Heart" : ""}`;
     c.strokeText(tag, cx, e.y - 11); c.fillText(tag, cx, e.y - 11);
   }
@@ -6009,11 +6009,11 @@ export class Game {
       if ((e.mark ?? 0) > 0) { const mx = e.x + e.w / 2, my = e.y - 16 - Math.sin(now * 0.008) * 2; c.fillStyle = "#8fd8ff"; c.fillRect(mx - 1, my - 5, 2, 10); c.fillRect(mx - 5, my - 1, 10, 2); c.fillStyle = "#ffffff"; c.fillRect(mx - 1, my - 1, 2, 2); }
     }
     if (this.senseT > 0) this.drawSense(now, cx, cy, vw, vh);
-    c.font = "bold 9px 'Pixelify Sans', monospace"; c.textAlign = "center"; c.lineWidth = 2; c.strokeStyle = "#000";
+    c.font = "bold 9px 'Pixel Digits', 'Pixelify Sans', monospace"; c.textAlign = "center"; c.lineWidth = 2; c.strokeStyle = "#000";
     for (const t of this.texts) { c.globalAlpha = Math.min(1, t.life * 3); c.strokeText(t.text, t.x, t.y); c.fillStyle = t.color; c.fillText(t.text, t.x, t.y); }
     c.globalAlpha = 1;
     // spoken lines: over the speaker (bosses move, so the line follows the boss that said it)
-    c.font = "bold 10px 'Pixelify Sans', monospace";
+    c.font = "bold 10px 'Pixel Digits', 'Pixelify Sans', monospace";
     for (const q of this.speech) {
       if (this.cine?.kind === "girl" || this.cine?.kind === "mask") continue; // shown as a subtitle under the picture instead
       const b = this.enemies.find((e) => isBoss(e) && Math.abs(e.x + e.w / 2 - q.x) < 400);
@@ -6027,8 +6027,8 @@ export class Game {
     for (const n of this.npcs) { // names, and a mark over anyone with a quest to give (!) or to finish (?)
       if (n.x < cx - 40 || n.x > cx + vw + 40) continue;
       const mark = questsDue(n.id, this.story).some((q) => questReady(q, this.story, this.inv)) ? "?" : questsOffered(n.id, this.story).length ? "!" : "";
-      if (mark) { c.font = "bold 13px 'Pixelify Sans', monospace"; const my = n.y - 15 + Math.sin(now * 4) * 2; c.strokeText(mark, n.x + 6, my); c.fillStyle = mark === "?" ? "#7dffa0" : "#ffd23c"; c.fillText(mark, n.x + 6, my); }
-      if (Math.hypot(n.x - p.x, n.y - p.y) < 150) { c.font = "bold 8px 'Pixelify Sans', monospace"; c.strokeText(n.def.name, n.x + 6, n.y - 4); c.fillStyle = "#ffffff"; c.fillText(n.def.name, n.x + 6, n.y - 4); }
+      if (mark) { c.font = "bold 13px 'Pixel Digits', 'Pixelify Sans', monospace"; const my = n.y - 15 + Math.sin(now * 4) * 2; c.strokeText(mark, n.x + 6, my); c.fillStyle = mark === "?" ? "#7dffa0" : "#ffd23c"; c.fillText(mark, n.x + 6, my); }
+      if (Math.hypot(n.x - p.x, n.y - p.y) < 150) { c.font = "bold 8px 'Pixel Digits', 'Pixelify Sans', monospace"; c.strokeText(n.def.name, n.x + 6, n.y - 4); c.fillStyle = "#ffffff"; c.fillText(n.def.name, n.x + 6, n.y - 4); }
     }
     // cursor tile highlight
     const a = this.aim(), slot = this.hotbar[this.sel];
@@ -6055,7 +6055,7 @@ export class Game {
       const line = (this.cine.kind === "girl" || this.cine.kind === "mask") ? this.speech[this.speech.length - 1] : undefined;
       if (line) { // the spoken line, as a subtitle under the picture
         const fs = Math.round(Math.min(W / 40, 22));
-        c.save(); c.globalAlpha = Math.min(1, line.life * 2); c.textAlign = "center"; c.font = `bold ${fs}px 'Pixelify Sans', monospace`;
+        c.save(); c.globalAlpha = Math.min(1, line.life * 2); c.textAlign = "center"; c.font = `bold ${fs}px 'Pixel Digits', 'Pixelify Sans', monospace`;
         c.lineWidth = 5; c.strokeStyle = "#0a0612"; c.strokeText(line.text, W / 2, H * 0.69);
         c.fillStyle = line.style === "girl" ? "#f4e8ff" : "#ff9ac0"; c.fillText(line.text, W / 2, H * 0.69); c.restore();
       }
@@ -6064,7 +6064,7 @@ export class Game {
       if (tk > 0) {
         const fs = Math.round(Math.min(W / 22, 46) * (window.devicePixelRatio || 1) / (window.devicePixelRatio || 1));
         c.globalAlpha = tk * Math.min(1, this.cine.t * 3); c.textAlign = "center";
-        c.font = `bold ${fs}px 'Pixelify Sans', monospace`; c.lineWidth = 6; c.strokeStyle = "#12051f"; c.strokeText(this.cine.title, W / 2, H * 0.78);
+        c.font = `bold ${fs}px 'Pixel Digits', 'Pixelify Sans', monospace`; c.lineWidth = 6; c.strokeStyle = "#12051f"; c.strokeText(this.cine.title, W / 2, H * 0.78);
         c.fillStyle = "#e9d6ff"; c.fillText(this.cine.title, W / 2, H * 0.78);
         c.globalAlpha = 1;
       }
@@ -7210,7 +7210,7 @@ export class Game {
   drawNameTags() {
     if (!this.others.size) return;
     const c = this.ctx;
-    c.font = "bold 8px 'Pixelify Sans', monospace"; c.textAlign = "center"; c.lineWidth = 2; c.strokeStyle = "#000";
+    c.font = "bold 8px 'Pixel Digits', 'Pixelify Sans', monospace"; c.textAlign = "center"; c.lineWidth = 2; c.strokeStyle = "#000";
     for (const o of this.others.values()) {
       if (o.realm !== this.realm) continue;
       const cx = Math.round(o.x) + 6, top = Math.round(o.y) - 6;
