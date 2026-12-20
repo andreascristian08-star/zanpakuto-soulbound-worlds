@@ -149,7 +149,7 @@ export function XpBar({ level, xp, need, points, color = "#9fe8ff", width = 256 
   const ref = useRef<HTMLCanvasElement>(null);
   const val = useRef({ level, xp, need, points, color });
   val.current = { level, xp, need, points, color };
-  const W = width, H = 30;
+  const W = width, H = 36;
   useEffect(() => {
     const cv = ref.current; if (!cv) return;
     let raf = 0, last = performance.now(), lvl = val.current.level, shown = val.current.need ? val.current.xp / val.current.need : 1, prevXp = val.current.xp;
@@ -160,7 +160,7 @@ export function XpBar({ level, xp, need, points, color = "#9fe8ff", width = 256 
     const frame = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000); last = now; const t = now / 1000;
       const { level: L, xp: X, need: N, points: Pn, color: col } = val.current, target = N ? Math.max(0, Math.min(1, X / N)) : 1;
-      const BX = 30, BY = 9, BW = W - BX - 4, BH = 12; // the bar, right of the crest
+      const BX = 42, BY = 14, BW = W - BX - 4, BH = 12; // the bar, right of the crest
       if (L > lvl) { // a new level
         levelUp = 1.4; crestPop = 0.5; shown = 0; lvl = L;
         for (let k = 0; k < 40; k++) sparks.push({ x: BX + Math.random() * BW, y: BY + BH / 2, vx: (Math.random() - 0.5) * 140, vy: -40 - Math.random() * 90, life: 0.9 + Math.random() * 0.5, gold: true });
@@ -192,16 +192,8 @@ export function XpBar({ level, xp, need, points, color = "#9fe8ff", width = 256 
         if (ox < BX + fw - 2) { R(ox, oy, 2, 2, A(0.9, 180)); R(ox - 1, oy + 0.5, 1, 1, A(0.5, 120)); }
       }
       for (let i = 1; i < 10; i++) { const nx = BX + (BW * i) / 10; R(nx, BY, 1, BH, "rgba(0,0,0,0.45)"); R(nx, BY - 2, 1, 2, "#8a7a5a"); }
-      // the crest: a pixel diamond with the level in it, glowing when points wait to be spent
-      const cx = 14, cy = 15, pop = 1 + crestPop * 0.8, glow = Pn > 0 ? 0.45 + Math.sin(t * 5) * 0.3 : 0;
-      c.save(); c.translate(cx, cy); c.scale(pop, pop);
-      if (glow > 0) for (let r = 15; r > 11; r--) { c.fillStyle = `rgba(164,92,255,${glow / (r - 9)})`; for (let y = -r; y <= r; y++) { const w = r - Math.abs(y); c.fillRect(-w, y, w * 2 + 1, 1); } }
-      const dia = (r: number, f: string) => { c.fillStyle = f; for (let y = -r; y <= r; y++) { const w = r - Math.abs(y); c.fillRect(-w, y, w * 2 + 1, 1); } };
-      dia(13, "#0a0812"); dia(12, gold ? "#ffd23c" : "#8a7a5a"); dia(11, gold ? "#c89a20" : "#3a3024"); dia(10, "#1a1428"); dia(9, gold ? "#3a2a08" : "#241c36");
-      c.fillStyle = "rgba(255,255,255,0.18)"; for (let y = -9; y <= -2; y++) { const w = 9 - Math.abs(y); c.fillRect(-w, y, Math.max(1, w), 1); }
-      c.font = `bold ${L >= 100 ? 9 : 11}px 'Pixel Digits', 'Pixelify Sans', monospace`; c.textAlign = "center"; c.textBaseline = "middle";
-      c.fillStyle = "#000"; c.fillText(String(L), 1, 2); c.fillStyle = gold ? "#fff6cf" : "#ffffff"; c.fillText(String(L), 0, 1);
-      c.restore();
+      // the crest: it grows grander every ten levels, up to level 210
+      drawCrest(c, L, t, gold, Pn > 0 ? 0.45 + Math.sin(t * 5) * 0.3 : 0, 1 + crestPop * 0.8, 20, 19);
       // numbers inside the bar, at the right
       c.font = "bold 8px 'Pixel Digits', 'Pixelify Sans', monospace"; c.textAlign = "right"; c.textBaseline = "middle";
       const label = N ? `${Math.floor(X)}/${N}` : "MAX";
@@ -223,4 +215,71 @@ export function XpBar({ level, xp, need, points, color = "#9fe8ff", width = 256 
     return () => cancelAnimationFrame(raf);
   }, [W]);
   return <canvas ref={ref} style={{ width: W, height: H, imageRendering: "pixelated" }} className="ml-auto block" aria-label={`Level ${level}, ${Math.floor(xp)} of ${need} experience`} role="img" data-testid="xp-bar" />;
+}
+
+/** The crest's look for each ten levels (index = floor(level / 10), up to 21 for level 210 and beyond):
+ *  [rim, face, accent] and a name for its material. */
+export const CREST_TIERS: { name: string; rim: string; face: string; acc: string }[] = [
+  { name: "Wood", rim: "#8a6a3a", face: "#2a1c10", acc: "#c89a5a" },
+  { name: "Stone", rim: "#8a8f9a", face: "#24262c", acc: "#c3c9d4" },
+  { name: "Copper", rim: "#c87a4a", face: "#2a160c", acc: "#f0a870" },
+  { name: "Bronze", rim: "#b0803a", face: "#2a1a08", acc: "#e8b860" },
+  { name: "Iron", rim: "#9aa4b4", face: "#1a1e26", acc: "#dfe6f0" },
+  { name: "Silver", rim: "#d8dde6", face: "#20242e", acc: "#ffffff" },
+  { name: "Gold", rim: "#ffd23c", face: "#2a1e06", acc: "#fff2a0" },
+  { name: "Jade", rim: "#3ac88a", face: "#06241a", acc: "#9affd0" },
+  { name: "Sapphire", rim: "#3a7aff", face: "#08143a", acc: "#9fd0ff" },
+  { name: "Amethyst", rim: "#a45cff", face: "#1c0a34", acc: "#e2c4ff" },
+  { name: "Ruby", rim: "#ff3a5a", face: "#2a0610", acc: "#ffb3c0" },
+  { name: "Obsidian", rim: "#5a4a7a", face: "#06040c", acc: "#c084ff" },
+  { name: "Spirit", rim: "#9fe8ff", face: "#081a24", acc: "#ffffff" },
+  { name: "Reishi", rim: "#5fd4ff", face: "#041624", acc: "#e6fbff" },
+  { name: "Hollow", rim: "#f1ead8", face: "#140a0a", acc: "#ff3a5a" },
+  { name: "Lieutenant", rim: "#e8e4dc", face: "#101018", acc: "#ffd23c" },
+  { name: "Captain", rim: "#f4f1e8", face: "#0c0c14", acc: "#c8102e" },
+  { name: "Espada", rim: "#ffffff", face: "#0a0a0a", acc: "#40e0d0" },
+  { name: "Sternritter", rim: "#cfd6ff", face: "#080c20", acc: "#8fd8ff" },
+  { name: "Bankai", rim: "#ff6a2b", face: "#1a0600", acc: "#ffe066" },
+  { name: "Soul King", rim: "#ffe9a0", face: "#1a1406", acc: "#ffffff" },
+  { name: "Transcendent", rim: "#ffffff", face: "#06060c", acc: "#ffffff" },
+];
+export const crestTier = (level: number) => Math.max(0, Math.min(CREST_TIERS.length - 1, Math.floor(level / 10)));
+
+/** Draw the level crest at (cx, cy). Each tier adds to the last: a gem (20+), notches (40+), side spikes (50+), an
+ *  eight-point star (100+), wings (110+), a crown (130+), orbiting motes (160+), a flame aura (180+), a halo (200+),
+ *  and at 210 the whole crest shimmers through every colour. */
+function drawCrest(c: CanvasRenderingContext2D, L: number, t: number, gold: boolean, glow: number, pop: number, cx: number, cy: number) {
+  const k = crestTier(L), T = CREST_TIERS[k]!, rainbow = k >= 21;
+  const hue = (o = 0) => `hsl(${(t * 80 + o) % 360},90%,65%)`;
+  const rim = gold ? "#ffd23c" : rainbow ? hue() : T.rim, acc = gold ? "#fff2a0" : rainbow ? hue(120) : T.acc, face = gold ? "#3a2a08" : T.face;
+  const dia = (r: number, f: string) => { c.fillStyle = f; for (let y = -r; y <= r; y++) { const w = r - Math.abs(y); c.fillRect(-w, y, w * 2 + 1, 1); } };
+  const sq = (r: number, f: string) => { c.fillStyle = f; c.fillRect(-r, -r, r * 2 + 1, r * 2 + 1); };
+  c.save(); c.translate(cx, cy); c.scale(pop, pop);
+  if (k >= 18) for (let i = 0; i < 10; i++) { // flame aura: tongues licking upward around the crest
+    const a = (i / 10) * Math.PI * 2, fl = 3 + Math.sin(t * 9 + i * 1.7) * 2, x = Math.round(Math.cos(a) * 13), y = Math.round(Math.sin(a) * 13);
+    c.fillStyle = i % 2 ? (rainbow ? hue(i * 30) : T.acc) : rim; c.globalAlpha = 0.55; c.fillRect(x, y - fl, 2, fl + 1);
+  }
+  c.globalAlpha = 1;
+  if (glow > 0) for (let r = 16; r > 12; r--) { c.fillStyle = `rgba(164,92,255,${glow / (r - 10)})`; for (let y = -r; y <= r; y++) { const w = r - Math.abs(y); c.fillRect(-w, y, w * 2 + 1, 1); } }
+  if (k >= 20) { // a halo above
+    c.fillStyle = rainbow ? hue(200) : "#fff6cf";
+    for (let i = 0; i < 28; i++) { const a = (i / 28) * Math.PI * 2; c.fillRect(Math.round(Math.cos(a) * 9), Math.round(-17 + Math.sin(a) * 2.5), 1, 1); }
+  }
+  if (k >= 11) for (const s of [-1, 1]) { // wings: feathers fanning out, beating slowly
+    const beat = Math.sin(t * 2.5) * 1.5;
+    for (let f = 0; f < 4 + (k >= 15 ? 2 : 0); f++) { c.fillStyle = f % 2 ? acc : rim; c.fillRect(s > 0 ? 11 + f * 2 : -13 - f * 2, Math.round(-6 + f * 1.6 - beat * (f / 4)), 2, 8 - f); }
+  }
+  if (k >= 13) { c.fillStyle = rim; for (const x of [-6, 0, 6]) for (let h = 0; h < (x === 0 ? 6 : 4); h++) c.fillRect(x - Math.max(0, 2 - h), -13 - h, Math.max(1, 5 - h * 2) - (h ? 0 : 0), 1); c.fillStyle = acc; c.fillRect(-1, -19, 2, 2); } // crown
+  if (k >= 10) { sq(9, "#0a0812"); sq(8, rim); c.fillStyle = acc; for (const [x, y] of [[-8, -8], [8, -8], [-8, 8], [8, 8]] as const) c.fillRect(x, y, 1, 1); } // a square behind the diamond: an eight-point star
+  if (k >= 5) { c.fillStyle = rim; c.fillRect(-16, -1, 4, 3); c.fillRect(13, -1, 4, 3); c.fillStyle = acc; c.fillRect(-16, 0, 2, 1); c.fillRect(15, 0, 2, 1); } // side spikes
+  dia(13, "#0a0812"); dia(12, rim); dia(11, k >= 3 ? acc : rim); dia(10, "#0a0812"); dia(9, face);
+  if (k >= 4) { c.fillStyle = "#0a0812"; for (const [x, y] of [[0, -11], [0, 11], [-11, 0], [11, 0]] as const) c.fillRect(x - 1, y - 1, 3, 3); c.fillStyle = acc; for (const [x, y] of [[0, -11], [0, 11], [-11, 0], [11, 0]] as const) c.fillRect(x, y, 1, 1); } // notches
+  c.fillStyle = "rgba(255,255,255,0.16)"; for (let y = -9; y <= -2; y++) { const w = 9 - Math.abs(y); c.fillRect(-w, y, Math.max(1, w), 1); } // the face's sheen
+  if (k >= 2) { c.fillStyle = "#0a0812"; c.fillRect(-2, -15, 5, 4); c.fillStyle = acc; c.fillRect(-1, -14, 3, 2); c.fillStyle = "#ffffff"; c.fillRect(-1, -14, 1, 1); } // a gem on top
+  if (k >= 6) { const a = t * 2; c.fillStyle = "#ffffff"; c.fillRect(Math.round(Math.cos(a) * 7), Math.round(Math.sin(a) * 7), 1, 1); } // a glint circling the face
+  if (k >= 8) { c.globalAlpha = 0.25 + Math.sin(t * 3) * 0.15; dia(8, acc); c.globalAlpha = 1; dia(7, face); } // the face glows from within
+  if (k >= 16) for (let i = 0; i < 3; i++) { const a = t * 1.6 + (i * Math.PI * 2) / 3; c.fillStyle = rainbow ? hue(i * 120) : acc; c.fillRect(Math.round(Math.cos(a) * 15), Math.round(Math.sin(a) * 6), 2, 2); } // motes orbiting
+  c.font = `bold ${L >= 100 ? 8 : 11}px 'Pixel Digits', 'Pixelify Sans', monospace`; c.textAlign = "center"; c.textBaseline = "middle";
+  c.fillStyle = "#000"; c.fillText(String(L), 1, 2); c.fillStyle = gold ? "#fff6cf" : k >= 6 ? acc : "#ffffff"; c.fillText(String(L), 0, 1);
+  c.restore();
 }

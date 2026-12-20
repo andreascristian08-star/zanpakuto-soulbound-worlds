@@ -5143,7 +5143,7 @@ export class Game {
   showChest(key: string) {
     const size = CHEST_SIZE[this.tileAtKey(key)] ?? 20, old = this.chests[key];
     this.chests[key] = old && old.cells.length >= size ? old : chestFrom(old, size);
-    this.dialog = { kind: "chest", id: key }; this.paused = this.party <= 1 && !this.shared; this.keys.clear(); this.mouse.down = false; this.mouse.right = false; this.sfx.play("talk");
+    this.dialog = { kind: "chest", id: key }; this.keys.clear(); // the world keeps moving while a chest or crate is open (a crate's minute keeps running too) this.mouse.down = false; this.mouse.right = false; this.sfx.play("talk");
   }
   openedChest() { const d = this.dialog; return d?.kind === "chest" ? this.chests[d.id] : undefined; }
   /** Called after a chest changes, so a shared world can pass it on. */
